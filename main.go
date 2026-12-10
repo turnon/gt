@@ -35,6 +35,11 @@ type app struct {
 	// sessionsDir is where pi stores this project's sessions, for the sidebar.
 	sessionsDir string
 
+	// modelsConfigPath and configuredModels put the models models.json
+	// declares at the front of the model list.
+	modelsConfigPath string
+	configuredModels []string
+
 	// started guards the RPC child and its goroutines.
 	started   bool
 	autoStart bool
@@ -90,6 +95,12 @@ type app struct {
 	pickTitle *ui.Signal[string]
 	pickItems *ui.Signal[[]pickItem]
 
+	// modelOpen and thinkingOpen are the choice sheets raised from the
+	// status bar, with what is typed in the model sheet's filter.
+	modelOpen    *ui.Signal[bool]
+	modelQuery   *ui.Signal[string]
+	thinkingOpen *ui.Signal[bool]
+
 	pending *ui.Signal[*ExtensionUIRequest]
 	uiQueue []ExtensionUIRequest
 
@@ -139,6 +150,9 @@ func newApp(cfg config) *app {
 		pickOpen:       ui.NewSignal(false),
 		pickTitle:      ui.NewSignal(""),
 		pickItems:      ui.NewSignalFunc[[]pickItem](nil, nil),
+		modelOpen:      ui.NewSignal(false),
+		modelQuery:     ui.NewSignal(""),
+		thinkingOpen:   ui.NewSignal(false),
 		pending:        ui.NewSignal[*ExtensionUIRequest](nil),
 		queue:          make(chan func(), 64),
 		drained:        make(chan struct{}),
@@ -147,6 +161,8 @@ func newApp(cfg config) *app {
 		toolEntries:    map[string]*entry{},
 	}
 	a.exec = a.remoteCommand
+	a.modelsConfigPath = modelsConfigPath()
+	a.configuredModels = configuredModelsFrom(a.modelsConfigPath)
 	if cwd, err := os.Getwd(); err == nil {
 		a.sessionsDir = sessionsDirForCwd(cwd)
 	}

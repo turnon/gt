@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -15,9 +16,13 @@ var suggestions = []string{
 	"Run the tests and fix failures",
 }
 
+// sidebarWidth is the width of the sessions sidebar. The model sheet spans
+// the main column, the width the status bar has.
+const sidebarWidth = 244
+
 var (
 	page             = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
-	sidebar          = s.Of(s.Direction(s.Vertical), s.Width(244), s.Height(s.Fill), s.Gap(8), s.Padding(12), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
+	sidebar          = s.Of(s.Direction(s.Vertical), s.Width(sidebarWidth), s.Height(s.Fill), s.Gap(8), s.Padding(12), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
 	sidebarHead      = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Padding(2, 4, 6, 4))
 	newSessionButton = s.Of(s.FontSize(13), s.Padding(7, 10), s.Radius(8), s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
 	sessionList      = s.Of(s.Grow(1), s.MinHeight(0), s.Gap(2))
@@ -49,11 +54,12 @@ var (
 	composerWrap     = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
 	composerBox      = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), s.Background(s.Palette.Surface))
 	composerRow      = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill))
-	composerFoot     = s.Of(s.Direction(s.Horizontal), s.Gap(4), s.Align(s.Center), s.Width(s.Fill))
 	inputStyle       = s.Of(s.Grow(1), s.MinHeight(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
-	chipButton       = s.Of(s.FontSize(12), s.Padding(3, 8), s.Radius(999), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	statusChip       = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(999), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
 	pickRow          = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(8), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
-	statusBar        = s.Of(s.Direction(s.Horizontal), s.Gap(12), s.Align(s.Center), s.Padding(6, 16), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
+	choiceSheetStyle = s.Of(s.Width(s.Fill), s.Padding(14, 16, 16, 16), s.Gap(10), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border), ui.Animate(&ui.Transition{Animation: ui.Snappy}), s.Enter(s.Y(600)), s.Exit(s.Y(600)))
+	sheetInput       = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
+	statusBar        = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Padding(4, 16), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
 	widgetBar        = s.Of(s.Padding(4, 20), s.Gap(2))
 	dialogTitle      = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
 	infoText         = s.Of(s.FontSize(13), s.LineHeight(1.5))
@@ -89,6 +95,8 @@ func (a *app) view() {
 		a.infoDialog()
 		a.nameDialog()
 		a.pickerDialog()
+		a.modelSheet()
+		a.thinkingSheet()
 		ui.DialogFor(a.pending, func(req *ExtensionUIRequest, panel ui.Element) {
 			a.extensionDialog(req, panel)
 		})
@@ -296,72 +304,34 @@ func (a *app) composerArea() {
 						Disabled(func() bool { return strings.TrimSpace(a.input.Get()) == "" }).
 						OnClick(func() { a.submit() })
 				})
-
-				// Model and thinking sit with the prompt, so a turn can be
-				// aimed right where it is written.
-				ui.Row().Style(composerFoot).Children(func() {
-					a.modelSelector()
-					a.thinkingSelector()
-					ui.Spacer()
-					ui.Text("⌘↩ send · ⌘M model · ⌘⇧M thinking").Style(small)
-				})
 			})
 		})
 	})
 }
 
-// modelSelector is the composer's model button: a menu of the models for a
-// quick switch, and the picker for the full list.
+// modelSelector is the status bar's model button: it raises the model
+// sheet from the bottom of the window.
 func (a *app) modelSelector() {
-	ui.Button(a.modelLabel).Style(chipButton).Label("Model").Tooltip("Switch model").Menu(func(m *ui.Menu) {
-		models := a.models.Peek()
-		current := a.modelKey.Peek()
-		if len(models) == 0 {
-			m.Item("No models configured").Disabled(true)
-		}
-		for _, mi := range models {
-			mi := mi
-			label := mi.key()
-			if mi.Name != "" && mi.Name != mi.ID {
-				label += "  " + mi.Name
-			}
-			if mi.Context > 0 {
-				label += "  (" + humanTokens(mi.Context) + " ctx)"
-			}
-			m.Item(label).Checked(mi.key() == current).OnClick(func() {
-				a.applyModel(mi.Provider, mi.ID)
-			})
-		}
-		m.Separator()
-		m.Item("Choose model…").Shortcut(ui.Cmd, ui.KeyM).OnClick(a.showModelPicker)
-	})
+	ui.Button(a.modelLabel).Style(statusChip).Label("Model").Tooltip("Switch model (⌘M)").OnClick(a.showModelSheet)
 }
 
-// thinkingSelector is the composer's thinking button, with a menu of the
-// levels pi offers for the current model.
+// thinkingSelector is the status bar's thinking button: it raises the
+// thinking sheet from the bottom of the window.
 func (a *app) thinkingSelector() {
 	ui.Button(func() string {
 		if t := a.thinking.Get(); t != "" {
 			return "thinking: " + t
 		}
 		return "thinking"
-	}).Style(chipButton).Label("Thinking").Tooltip("Thinking level").Menu(func(m *ui.Menu) {
-		levels := a.thinkingLevels.Peek()
-		current := a.thinking.Peek()
-		if len(levels) == 0 {
-			m.Item("No levels available").Disabled(true)
-		}
-		for _, level := range levels {
-			level := level
-			m.Item(level).Checked(level == current).OnClick(func() { a.setThinking(level) })
-		}
-		m.Separator()
-		m.Item("Choose thinking…").Shortcut(ui.Cmd|ui.Shift, ui.KeyM).OnClick(a.showThinkingPicker)
-	})
+	}).Style(statusChip).Label("Thinking").Tooltip("Thinking level (⌘⇧M)").OnClick(a.showThinkingSheet)
 }
 
 func (a *app) statusArea() {
 	ui.Row().Style(statusBar).Children(func() {
+		// Model and thinking lead the status bar, so a turn can be aimed
+		// without reaching back into the composer.
+		a.modelSelector()
+		a.thinkingSelector()
 		ui.Text(func() string {
 			var parts []string
 			if !a.connected.Get() && a.autoStart {
@@ -369,12 +339,6 @@ func (a *app) statusArea() {
 			}
 			if a.busy.Get() {
 				parts = append(parts, "working…")
-			}
-			if id := a.sessionID.Get(); id != "" {
-				parts = append(parts, "session "+shortSession(id))
-			}
-			if name := a.sessionName.Get(); name != "" {
-				parts = append(parts, name)
 			}
 			if q := a.queueLine.Get(); q != "" {
 				parts = append(parts, q)
@@ -399,6 +363,144 @@ func (a *app) statusArea() {
 	})
 }
 
+// sheetItem is one choice in a bottom sheet: its main label, some detail
+// on the right, whether it is the current one, and what choosing it does.
+type sheetItem struct {
+	key     string
+	label   string
+	detail  string
+	current bool
+	choose  func()
+}
+
+// choiceSheet raises a chooser from the bottom of the window, as wide as
+// the status bar, listing the items with the current one marked: choosing
+// one runs its choose and closes the sheet. A nil query leaves the filter
+// out; given one, a field over the list filters it by name.
+func (a *app) choiceSheet(open *ui.Signal[bool], query *ui.Signal[string], title, placeholder, filterLabel string, items func() []sheetItem) {
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Justify(s.End), s.Padding(0, 0, 0, sidebarWidth), s.Background(s.RGBA(0, 0, 0, 0.35)))
+		panel.Label(title).Style(choiceSheetStyle)
+
+		ui.Text(title).Style(dialogTitle)
+		if query != nil {
+			filter := ui.TextInput(query).Placeholder(placeholder)
+			filter.Style(sheetInput)
+			filter.Label(filterLabel)
+			filter.Focus()
+		}
+
+		matches := ui.NewMemoFunc(func() []sheetItem {
+			list := items()
+			if query == nil {
+				return list
+			}
+			return filterSheetItems(list, query.Get())
+		}, func(x, y []sheetItem) bool {
+			return slices.EqualFunc(x, y, func(p, q sheetItem) bool { return p.key == q.key })
+		})
+		if query != nil {
+			ui.Show(func() bool { return len(matches.Get()) == 0 }, func() {
+				ui.Text("No matches.").Style(small)
+			})
+		}
+		ui.ScrollView().Style(s.MaxHeight(360), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.For(matches, func(it sheetItem) string { return it.key }, func(it sheetItem) {
+					choiceRow(open, it)
+				})
+			})
+		})
+		hint := "Esc to close"
+		if query != nil {
+			hint = "Type to filter · " + hint
+		}
+		ui.Text(hint).Style(small)
+	})
+}
+
+// choiceRow is one choice in a sheet, marked when it is the current one.
+func choiceRow(open *ui.Signal[bool], it sheetItem) {
+	ui.Button("").Style(pickRow).Label(it.label).Children(func() {
+		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Text(func() string {
+				if it.current {
+					return "✓"
+				}
+				return ""
+			}).Style(s.Width(14), s.FontSize(12), s.TextColor(s.Palette.Accent))
+			ui.Text(it.label).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
+			if it.detail != "" {
+				ui.Text(it.detail).Style(small)
+			}
+		})
+	}).OnClick(func() {
+		open.Set(false)
+		if it.choose != nil {
+			it.choose()
+		}
+	})
+}
+
+// filterSheetItems returns the items matching query by label, key or
+// detail, all of them when the query is blank.
+func filterSheetItems(items []sheetItem, query string) []sheetItem {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return items
+	}
+	matches := make([]sheetItem, 0, len(items))
+	for _, it := range items {
+		if strings.Contains(strings.ToLower(it.label), q) ||
+			strings.Contains(strings.ToLower(it.key), q) ||
+			strings.Contains(strings.ToLower(it.detail), q) {
+			matches = append(matches, it)
+		}
+	}
+	return matches
+}
+
+// modelSheet raises the model chooser, with the models models.json
+// declares first.
+func (a *app) modelSheet() {
+	a.choiceSheet(a.modelOpen, a.modelQuery, "Switch model", "Filter models…", "Filter models", func() []sheetItem {
+		models := a.models.Get()
+		current := a.modelKey.Get()
+		items := make([]sheetItem, 0, len(models))
+		for _, mi := range models {
+			mi := mi
+			items = append(items, sheetItem{
+				key:     mi.key(),
+				label:   modelName(mi),
+				detail:  modelDetail(mi),
+				current: mi.key() == current,
+				choose:  func() { a.applyModel(mi.Provider, mi.ID) },
+			})
+		}
+		return items
+	})
+}
+
+// thinkingSheet raises the thinking-level chooser for the current model:
+// the levels are few, so it has no filter.
+func (a *app) thinkingSheet() {
+	a.choiceSheet(a.thinkingOpen, nil, "Thinking level", "", "", func() []sheetItem {
+		levels := a.thinkingLevels.Get()
+		current := a.thinking.Get()
+		items := make([]sheetItem, 0, len(levels))
+		for _, level := range levels {
+			level := level
+			items = append(items, sheetItem{
+				key:     level,
+				label:   level,
+				current: level == current,
+				choose:  func() { a.setThinking(level) },
+			})
+		}
+		return items
+	})
+}
+
 func (a *app) infoDialog() {
 	ui.Dialog(a.infoOpen, func(panel ui.Element) {
 		panel.Label(a.infoTitle.Peek())
@@ -413,8 +515,8 @@ func (a *app) infoDialog() {
 	})
 }
 
-// pickerDialog is the chooser that /model, /thinking and the composer's
-// ⌘M shortcuts open: a scrollable list of choices, the current one marked.
+// pickerDialog is the chooser that /model, /thinking and the ⌘M and ⌘⇧M
+// shortcuts open: a scrollable list of choices, the current one marked.
 func (a *app) pickerDialog() {
 	ui.Dialog(a.pickOpen, func(panel ui.Element) {
 		panel.Label(a.pickTitle.Peek())

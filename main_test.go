@@ -33,6 +33,9 @@ func okResponse(command string, data any) *Response {
 func newTestApp() *app {
 	a := newApp(config{piBin: "pi2", streamingBehavior: "steer"})
 	a.autoStart = false
+	// Tests decide the models and their order, not the machine's models.json.
+	a.modelsConfigPath = ""
+	a.configuredModels = nil
 	a.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
 		if done != nil {
 			done(okResponse(cmdType, nil), nil)
@@ -241,7 +244,64 @@ func TestExtensionDialogsQueue(t *testing.T) {
 	}
 }
 
-func TestComposerModelChipSwitchesModel(t *testing.T) {
+func TestConfiguredModelsComeFirst(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	path := modelsConfigPath()
+	if want := filepath.Join(dir, "models.json"); path != want {
+		t.Fatalf("models config path = %q, want %q", path, want)
+	}
+
+	// Comments are allowed, as pi allows them.
+	content := `{
+		"$schema": "https://example.invalid/models.json",
+		// Mine, from the gateway.
+		"providers": {
+			"glm": {
+				"models": [{ "id": "glm-4.7-flash" }]
+			},
+			"lm-studio": {
+				"models": [
+					{ "id": "google/gemma-4-e4b" },
+					{ "id": "qwen/qwen3.5-9b" }
+				]
+			}
+		}
+	}`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	keys := configuredModelsFrom(path)
+	wantKeys := []string{"glm/glm-4.7-flash", "lm-studio/google/gemma-4-e4b", "lm-studio/qwen/qwen3.5-9b"}
+	if !slices.Equal(keys, wantKeys) {
+		t.Fatalf("configured models = %v, want %v", keys, wantKeys)
+	}
+
+	a := newTestApp()
+	a.configuredModels = keys
+	models := []modelInfo{
+		{Provider: "deepseek", ID: "deepseek-flash"},
+		{Provider: "lm-studio", ID: "qwen/qwen3.5-9b"},
+		{Provider: "anthropic", ID: "claude-sonnet-4-5"},
+		{Provider: "glm", ID: "glm-4.7-flash"},
+	}
+	got := make([]string, 0, len(models))
+	for _, mi := range a.configuredFirst(models) {
+		got = append(got, mi.key())
+	}
+	wantOrder := []string{
+		"glm/glm-4.7-flash",
+		"lm-studio/qwen/qwen3.5-9b",
+		"deepseek/deepseek-flash",
+		"anthropic/claude-sonnet-4-5",
+	}
+	if !slices.Equal(got, wantOrder) {
+		t.Fatalf("ordered models = %v, want %v", got, wantOrder)
+	}
+}
+
+func TestStatusModelChipOpensSheetAndFilters(t *testing.T) {
 	a := newTestApp()
 	var calls []string
 	var setFields map[string]any
@@ -251,7 +311,7 @@ func TestComposerModelChipSwitchesModel(t *testing.T) {
 			setFields = fields
 			if done != nil {
 				done(okResponse(cmdType, map[string]any{
-					"provider": "anthropic", "id": "claude-sonnet-4-5", "name": "Sonnet 4.5",
+					"provider": "anthropic", "id": "claude-opus-4-1", "name": "Opus 4.1",
 				}), nil)
 			}
 			return
@@ -260,35 +320,76 @@ func TestComposerModelChipSwitchesModel(t *testing.T) {
 			done(okResponse(cmdType, nil), nil)
 		}
 	}
-	a.models.Set([]modelInfo{{
-		Provider: "anthropic", ID: "claude-sonnet-4-5", Name: "Sonnet 4.5", Context: 200000,
-	}})
+	a.models.Set([]modelInfo{
+		{Provider: "anthropic", ID: "claude-sonnet-4-5", Name: "Sonnet 4.5", Context: 200000},
+		{Provider: "anthropic", ID: "claude-opus-4-1", Name: "Opus 4.1", Context: 200000},
+	})
 
 	tt := ui.NewTester(a.view, 980, 760)
 	if err := tt.Click("Model"); err != nil {
 		t.Fatal(err)
 	}
-	label := "anthropic/claude-sonnet-4-5  Sonnet 4.5  (200.0k ctx)"
-	if !slices.Contains(tt.Menu(), label) {
-		t.Fatalf("menu = %v", tt.Menu())
+	settle(tt)
+	if !tt.HasText("Sonnet 4.5") || !tt.HasText("Opus 4.1") {
+		t.Fatalf("sheet missing models: %q", tt.Texts())
 	}
-	if err := tt.ChooseMenuItem(label); err != nil {
+	if !tt.Focused("Filter models") {
+		t.Fatalf("the filter does not have the focus: %q", tt.Texts())
+	}
+	if r, ok := tt.Find("Filter models"); !ok || r.X != sidebarWidth+16 || r.W != 980-sidebarWidth-32 {
+		t.Errorf("the sheet is not as wide as the status bar: %v", r)
+	}
+	if r, ok := tt.Find("Type to filter · Esc to close"); !ok || r.Y+r.H != 760-16 {
+		t.Errorf("the sheet does not sit on the bottom edge: %v", r)
+	}
+
+	tt.Type("opus")
+	tt.Frame()
+	if !tt.HasText("Opus 4.1") || tt.HasText("Sonnet 4.5") {
+		t.Fatalf("filter did not narrow the models: %q", tt.Texts())
+	}
+
+	tt.Type("zzz")
+	tt.Frame()
+	if !tt.HasText("No matches.") {
+		t.Fatalf("no message for a filter matching nothing: %q", tt.Texts())
+	}
+
+	// A blank filter lists every model again.
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if !tt.HasText("Sonnet 4.5") || !tt.HasText("Opus 4.1") {
+		t.Fatalf("blank filter does not list all models: %q", tt.Texts())
+	}
+	if err := tt.Click("Opus 4.1"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	settle(tt)
 
-	if setFields["provider"] != "anthropic" || setFields["modelId"] != "claude-sonnet-4-5" {
+	if setFields["provider"] != "anthropic" || setFields["modelId"] != "claude-opus-4-1" {
 		t.Errorf("set_model fields = %v (calls %v)", setFields, calls)
 	}
-	if got := a.modelLabel.Peek(); got != "Sonnet 4.5" {
+	if got := a.modelLabel.Peek(); got != "Opus 4.1" {
 		t.Errorf("model label = %q", got)
 	}
-	if !tt.HasText("Sonnet 4.5") {
-		t.Errorf("composer does not show the model: %q", tt.Texts())
+	if tt.HasText("Sonnet 4.5") {
+		t.Errorf("sheet still open: %q", tt.Texts())
+	}
+	if !tt.HasText("Opus 4.1") {
+		t.Errorf("status bar does not show the model: %q", tt.Texts())
 	}
 }
 
-func TestComposerThinkingChipPicksLevel(t *testing.T) {
+// settle runs frames until nothing animates, as a sheet raised from the
+// bottom takes a moment to arrive and leave.
+func settle(tt *ui.Tester) {
+	for tt.Animating() {
+		tt.Frame()
+	}
+}
+
+func TestStatusThinkingChipOpensSheetAndPicks(t *testing.T) {
 	a := newTestApp()
 	var fields map[string]any
 	a.exec = func(cmdType string, cmdFields map[string]any, done func(*Response, error)) {
@@ -296,7 +397,7 @@ func TestComposerThinkingChipPicksLevel(t *testing.T) {
 			fields = cmdFields
 		}
 		if done != nil {
-			done(okResponse(cmdType, nil), nil)
+			done(okResponse(cmdType, cmdFields), nil)
 		}
 	}
 	a.thinkingLevels.Set([]string{"off", "low", "high"})
@@ -305,13 +406,20 @@ func TestComposerThinkingChipPicksLevel(t *testing.T) {
 	if err := tt.Click("Thinking"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(tt.Menu(), "high") {
-		t.Fatalf("menu = %v", tt.Menu())
+	settle(tt)
+	if !tt.HasText("off") || !tt.HasText("low") || !tt.HasText("high") {
+		t.Fatalf("sheet missing levels: %q", tt.Texts())
 	}
-	if err := tt.ChooseMenuItem("high"); err != nil {
+	if r, ok := tt.Find("Thinking level"); !ok || r.X != sidebarWidth || r.W != 980-sidebarWidth {
+		t.Errorf("the sheet is not as wide as the status bar: %v", r)
+	}
+	if tt.HasText("Filter levels") {
+		t.Errorf("the thinking sheet has a filter: %q", tt.Texts())
+	}
+	if err := tt.Click("high"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	settle(tt)
 
 	if fields["level"] != "high" {
 		t.Errorf("fields = %v", fields)
@@ -319,8 +427,11 @@ func TestComposerThinkingChipPicksLevel(t *testing.T) {
 	if got := a.thinking.Peek(); got != "high" {
 		t.Errorf("thinking = %q", got)
 	}
+	if tt.HasText("low") {
+		t.Errorf("sheet still open: %q", tt.Texts())
+	}
 	if !tt.HasText("thinking: high") {
-		t.Errorf("composer does not show the level: %q", tt.Texts())
+		t.Errorf("status bar does not show the level: %q", tt.Texts())
 	}
 }
 

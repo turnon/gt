@@ -243,11 +243,24 @@ func (a *app) showModels() {
 	})
 }
 
+// showModelSheet raises the model chooser from the status bar, loading the
+// models first if pi's list has not arrived yet.
+func (a *app) showModelSheet() {
+	a.modelQuery.Set("")
+	a.ensureModels(func([]modelInfo) { a.modelOpen.Set(true) })
+}
+
 // showModelPicker opens the model chooser, loading the models first if pi's
 // list has not arrived yet.
 func (a *app) showModelPicker() {
+	a.ensureModels(a.openModelPicker)
+}
+
+// ensureModels gives fn pi's models, asking pi for them if they have not
+// arrived yet.
+func (a *app) ensureModels(fn func([]modelInfo)) {
 	if models := a.models.Peek(); len(models) > 0 {
-		a.openModelPicker(models)
+		fn(models)
 		return
 	}
 	a.exec("get_available_models", nil, func(resp *Response, err error) {
@@ -255,9 +268,9 @@ func (a *app) showModelPicker() {
 		if !ok {
 			return
 		}
-		models := parseModels(data)
+		models := a.configuredFirst(parseModels(data))
 		a.models.Set(models)
-		a.openModelPicker(models)
+		fn(models)
 	})
 }
 
@@ -266,18 +279,10 @@ func (a *app) openModelPicker(models []modelInfo) {
 	items := make([]pickItem, 0, len(models))
 	for _, mi := range models {
 		mi := mi
-		label := mi.ID
-		if mi.Name != "" && mi.Name != mi.ID {
-			label = mi.Name
-		}
-		detail := mi.Provider
-		if mi.Context > 0 {
-			detail += " · " + humanTokens(mi.Context) + " ctx"
-		}
 		items = append(items, pickItem{
 			key:     mi.key(),
-			label:   label,
-			detail:  detail,
+			label:   modelName(mi),
+			detail:  modelDetail(mi),
 			current: mi.key() == current,
 			choose:  func() { a.applyModel(mi.Provider, mi.ID) },
 		})
@@ -285,11 +290,24 @@ func (a *app) openModelPicker(models []modelInfo) {
 	a.openPicker("Model", items)
 }
 
+// showThinkingSheet raises the thinking-level chooser from the status bar,
+// loading the levels pi offers for the current model if they have not
+// arrived yet.
+func (a *app) showThinkingSheet() {
+	a.ensureThinkingLevels(func([]string) { a.thinkingOpen.Set(true) })
+}
+
 // showThinkingPicker opens the thinking chooser, loading the levels pi offers
 // for the current model if they have not arrived yet.
 func (a *app) showThinkingPicker() {
+	a.ensureThinkingLevels(a.openThinkingPicker)
+}
+
+// ensureThinkingLevels gives fn pi's thinking levels, asking pi for them if
+// they have not arrived yet.
+func (a *app) ensureThinkingLevels(fn func([]string)) {
 	if levels := a.thinkingLevels.Peek(); len(levels) > 0 {
-		a.openThinkingPicker(levels)
+		fn(levels)
 		return
 	}
 	a.exec("get_available_thinking_levels", nil, func(resp *Response, err error) {
@@ -299,7 +317,7 @@ func (a *app) showThinkingPicker() {
 		}
 		levels := parseThinkingLevels(data)
 		a.thinkingLevels.Set(levels)
-		a.openThinkingPicker(levels)
+		fn(levels)
 	})
 }
 
@@ -645,7 +663,7 @@ func (a *app) refreshModels() {
 		if !ok {
 			return
 		}
-		a.models.Set(parseModels(data))
+		a.models.Set(a.configuredFirst(parseModels(data)))
 	})
 }
 

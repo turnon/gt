@@ -48,6 +48,25 @@ type modelInfo struct {
 
 func (m modelInfo) key() string { return m.Provider + "/" + m.ID }
 
+// modelName is how a model is named: its display name, or its ID when it
+// has none.
+func modelName(m modelInfo) string {
+	if m.Name != "" && m.Name != m.ID {
+		return m.Name
+	}
+	return m.ID
+}
+
+// modelDetail is what sits beside a model's name: its provider and context
+// window.
+func modelDetail(m modelInfo) string {
+	detail := m.Provider
+	if m.Context > 0 {
+		detail += " · " + humanTokens(m.Context) + " ctx"
+	}
+	return detail
+}
+
 // pickItem is one choice in the model or thinking picker: the main label,
 // some detail on the right, and what choosing it does.
 type pickItem struct {

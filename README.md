@@ -19,9 +19,8 @@ calls, extension dialogs, and a model/thinking picker.
 │ 2h · 2 msgs         │  — 3.4s · 1.2k tokens · $0.0023         │
 │                     ├─────────────────────────────────────────┤
 │                     │ [ Message gt…                   ] [Send]│
-│                     │ (Sonnet 4.5) (thinking: medium)         │
 │ [Session]           ├─────────────────────────────────────────┤
-│                     │ session 01a25f6c · rpc-review   12.4k   │
+│                     │ Sonnet 4.5  thinking: high  12k          │
 └────────────────────┴─────────────────────────────────────────┘
 ```
 
@@ -87,20 +86,25 @@ Anything after `--` is forwarded to pi, for example:
 - **Composer.** Type a prompt and press `⌘↩` (Ctrl+Enter elsewhere) or click
   **Send**. While pi works, **Stop** aborts the run, and sending again steers
   the current run instead of rejecting the message.
-- **Model and thinking** are chips in the composer footer, right under the
-  prompt: each opens a menu of the choices pi reports through
-  `get_available_models` and `get_available_thinking_levels`, the current one
-  checked, and both menus end with a chooser listing every option with its
-  provider and context window. `⌘M` and `⌘⇧M` open the choosers from
-  anywhere, and `/model` and `/thinking` with no argument do the same.
+- **Model and thinking** are chips in the status bar, below the prompt.
+  Either raises a sheet from the bottom, as wide as the status bar and
+  with square corners, listing the choices with the current one checked;
+  choosing an entry switches to it and closes the sheet. The model sheet
+  has a field to filter by name (blank lists everything) and lists what
+  pi reports through `get_available_models`, with the models declared in
+  pi's `models.json` (`$PI_CODING_AGENT_DIR/models.json`, or
+  `~/.pi/agent/models.json`) first; the thinking sheet lists the levels
+  from `get_available_thinking_levels`, with no filter. `⌘M` and `⌘⇧M`
+  open the full choosers from anywhere, and `/model` and `/thinking` with
+  no argument do the same.
 - **Session** menu (bottom of the sidebar): new session, rename, stats,
   conversation messages, help, quit. `⌘N` starts a new session and `⌘K`
   focuses the composer.
 - **Transcript.** Assistant text is Markdown streamed as tokens arrive.
   Thinking blocks are collapsed by default; tool calls show their arguments,
   status, duration, and an expandable output. A summary line ends each run.
-- **Status bar.** Session id and name, working/queued state, extension status
-  entries, tokens, cost, and context-window usage.
+- **Status bar.** The model and thinking-level chips, working/queued
+  state, extension status entries, tokens, cost, and context-window usage.
 - **Notifications** from extensions appear as toasts. `select`, `confirm`,
   `input`, and `editor` requests open a modal dialog and are always answered,
   including when the window closes.
