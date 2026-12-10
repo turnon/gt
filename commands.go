@@ -17,8 +17,8 @@ const helpText = `Commands
   /state                     session state summary
   /stats                     token, cost, and context usage
   /models                    list configured models
-  /model [provider/id]       show or switch the model
-  /thinking [level]          show or set the thinking level
+  /model [provider/id]       choose or switch the model (⌘M)
+  /thinking [level]          choose or set the thinking level (⌘⇧M)
   /compact [instructions]    compact the conversation
   /bash <command>            run a shell command through pi
   /name <name>               set the session display name
@@ -169,6 +169,7 @@ func (a *app) newSession() {
 		a.pushNotice("Started a new session")
 		a.refreshState()
 		a.refreshStats()
+		a.refreshSessions()
 	})
 }
 
@@ -242,6 +243,85 @@ func (a *app) showModels() {
 	})
 }
 
+// showModelPicker opens the model chooser, loading the models first if pi's
+// list has not arrived yet.
+func (a *app) showModelPicker() {
+	if models := a.models.Peek(); len(models) > 0 {
+		a.openModelPicker(models)
+		return
+	}
+	a.exec("get_available_models", nil, func(resp *Response, err error) {
+		data, ok := a.expectData(resp, err, "get_available_models")
+		if !ok {
+			return
+		}
+		models := parseModels(data)
+		a.models.Set(models)
+		a.openModelPicker(models)
+	})
+}
+
+func (a *app) openModelPicker(models []modelInfo) {
+	current := a.modelKey.Peek()
+	items := make([]pickItem, 0, len(models))
+	for _, mi := range models {
+		mi := mi
+		label := mi.ID
+		if mi.Name != "" && mi.Name != mi.ID {
+			label = mi.Name
+		}
+		detail := mi.Provider
+		if mi.Context > 0 {
+			detail += " · " + humanTokens(mi.Context) + " ctx"
+		}
+		items = append(items, pickItem{
+			key:     mi.key(),
+			label:   label,
+			detail:  detail,
+			current: mi.key() == current,
+			choose:  func() { a.applyModel(mi.Provider, mi.ID) },
+		})
+	}
+	a.openPicker("Model", items)
+}
+
+// showThinkingPicker opens the thinking chooser, loading the levels pi offers
+// for the current model if they have not arrived yet.
+func (a *app) showThinkingPicker() {
+	if levels := a.thinkingLevels.Peek(); len(levels) > 0 {
+		a.openThinkingPicker(levels)
+		return
+	}
+	a.exec("get_available_thinking_levels", nil, func(resp *Response, err error) {
+		data, ok := a.expectData(resp, err, "get_available_thinking_levels")
+		if !ok {
+			return
+		}
+		levels := parseThinkingLevels(data)
+		a.thinkingLevels.Set(levels)
+		a.openThinkingPicker(levels)
+	})
+}
+
+func (a *app) openThinkingPicker(levels []string) {
+	current := a.thinking.Peek()
+	items := make([]pickItem, 0, len(levels))
+	for _, level := range levels {
+		level := level
+		items = append(items, pickItem{
+			key: level, label: level, current: level == current,
+			choose: func() { a.setThinking(level) },
+		})
+	}
+	a.openPicker("Thinking", items)
+}
+
+func (a *app) openPicker(title string, items []pickItem) {
+	a.pickTitle.Set(title)
+	a.pickItems.Set(items)
+	a.pickOpen.Set(true)
+}
+
 func modelListText(raw any, current string) string {
 	models, _ := raw.([]any)
 	if len(models) == 0 {
@@ -270,11 +350,7 @@ func modelListText(raw any, current string) string {
 
 func (a *app) setModel(target string) {
 	if target == "" {
-		model := a.modelKey.Peek()
-		if model == "" {
-			model = "none"
-		}
-		a.showInfo("Model", fmt.Sprintf("current: %s\n\nUse /model <provider/id> or the Model menu.", model))
+		a.showModelPicker()
 		return
 	}
 
@@ -344,12 +420,7 @@ func (a *app) applyModel(provider, id string) {
 
 func (a *app) setThinking(level string) {
 	if level == "" {
-		levels := a.thinkingLevels.Peek()
-		if len(levels) == 0 {
-			levels = []string{"off", "minimal", "low", "medium", "high"}
-		}
-		a.showInfo("Thinking", fmt.Sprintf("current: %s\n\nlevels: %s\n\nSet one with /thinking <level> or the Thinking menu.",
-			firstNonEmpty(a.thinking.Peek(), "unknown"), strings.Join(levels, ", ")))
+		a.showThinkingPicker()
 		return
 	}
 
@@ -424,6 +495,7 @@ func (a *app) setName(name string) {
 			a.nameOpen.Set(false)
 			a.pushNotice("Session name set to %q", name)
 			a.toast("Session renamed")
+			a.refreshSessions()
 		}
 	})
 }
@@ -552,9 +624,14 @@ func (a *app) applyState(data map[string]any) {
 	if id, _ := data["sessionId"].(string); id != "" {
 		a.sessionID.Set(id)
 	}
+	if path, _ := data["sessionFile"].(string); path != "" {
+		a.sessionPath.Set(path)
+	}
 	if name, _ := data["sessionName"].(string); name != "" {
 		a.sessionName.Set(name)
 	}
+	a.selectCurrentSession()
+	a.sessions.Set(a.withCurrentSession(a.sessions.Peek()))
 	// A run's start and settle events own this signal; refresh only
 	// catches a run that was already going.
 	if streaming, ok := data["isStreaming"].(bool); ok && streaming {
@@ -568,25 +645,29 @@ func (a *app) refreshModels() {
 		if !ok {
 			return
 		}
-		raw, _ := data["models"].([]any)
-		models := make([]modelInfo, 0, len(raw))
-		for _, item := range raw {
-			m, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			provider, _ := m["provider"].(string)
-			id, _ := m["id"].(string)
-			name, _ := m["name"].(string)
-			models = append(models, modelInfo{
-				Provider: provider,
-				ID:       id,
-				Name:     name,
-				Context:  asInt(m["contextWindow"]),
-			})
-		}
-		a.models.Set(models)
+		a.models.Set(parseModels(data))
 	})
+}
+
+func parseModels(data map[string]any) []modelInfo {
+	raw, _ := data["models"].([]any)
+	models := make([]modelInfo, 0, len(raw))
+	for _, item := range raw {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		provider, _ := m["provider"].(string)
+		id, _ := m["id"].(string)
+		name, _ := m["name"].(string)
+		models = append(models, modelInfo{
+			Provider: provider,
+			ID:       id,
+			Name:     name,
+			Context:  asInt(m["contextWindow"]),
+		})
+	}
+	return models
 }
 
 func (a *app) refreshThinkingLevels() {
@@ -595,15 +676,19 @@ func (a *app) refreshThinkingLevels() {
 		if !ok {
 			return
 		}
-		raw, _ := data["levels"].([]any)
-		levels := make([]string, 0, len(raw))
-		for _, l := range raw {
-			if s, ok := l.(string); ok {
-				levels = append(levels, s)
-			}
-		}
-		a.thinkingLevels.Set(levels)
+		a.thinkingLevels.Set(parseThinkingLevels(data))
 	})
+}
+
+func parseThinkingLevels(data map[string]any) []string {
+	raw, _ := data["levels"].([]any)
+	levels := make([]string, 0, len(raw))
+	for _, l := range raw {
+		if s, ok := l.(string); ok {
+			levels = append(levels, s)
+		}
+	}
+	return levels
 }
 
 func (a *app) refreshStats() {

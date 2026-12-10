@@ -32,6 +32,9 @@ type app struct {
 	md   markdown.Options
 	next int
 
+	// sessionsDir is where pi stores this project's sessions, for the sidebar.
+	sessionsDir string
+
 	// started guards the RPC child and its goroutines.
 	started   bool
 	autoStart bool
@@ -66,7 +69,10 @@ type app struct {
 	thinkingLevels *ui.Signal[[]string]
 
 	sessionID   *ui.Signal[string]
+	sessionPath *ui.Signal[string]
 	sessionName *ui.Signal[string]
+	sessions    *ui.Signal[[]sessionInfo]
+	sessionSel  *ui.Signal[string]
 	stats       *ui.Signal[statsInfo]
 	queueLine   *ui.Signal[string]
 	statuses    *ui.Signal[map[string]string]
@@ -78,8 +84,14 @@ type app struct {
 	infoBody  *ui.Signal[string]
 	nameOpen  *ui.Signal[bool]
 	nameDraft *ui.Signal[string]
-	pending   *ui.Signal[*ExtensionUIRequest]
-	uiQueue   []ExtensionUIRequest
+
+	// picker is the model/thinking chooser opened from the composer.
+	pickOpen  *ui.Signal[bool]
+	pickTitle *ui.Signal[string]
+	pickItems *ui.Signal[[]pickItem]
+
+	pending *ui.Signal[*ExtensionUIRequest]
+	uiQueue []ExtensionUIRequest
 
 	// Streaming state of the assistant message being received.
 	textEntries  map[int]*entry
@@ -111,7 +123,10 @@ func newApp(cfg config) *app {
 		thinking:       ui.NewSignal(""),
 		thinkingLevels: ui.NewSignalFunc[[]string](nil, nil),
 		sessionID:      ui.NewSignal(""),
+		sessionPath:    ui.NewSignal(""),
 		sessionName:    ui.NewSignal(""),
+		sessions:       ui.NewSignalFunc[[]sessionInfo](nil, nil),
+		sessionSel:     ui.NewSignal(""),
 		stats:          ui.NewSignal(statsInfo{}),
 		queueLine:      ui.NewSignal(""),
 		statuses:       ui.NewSignalFunc(map[string]string{}, nil),
@@ -121,6 +136,9 @@ func newApp(cfg config) *app {
 		infoBody:       ui.NewSignal(""),
 		nameOpen:       ui.NewSignal(false),
 		nameDraft:      ui.NewSignal(""),
+		pickOpen:       ui.NewSignal(false),
+		pickTitle:      ui.NewSignal(""),
+		pickItems:      ui.NewSignalFunc[[]pickItem](nil, nil),
 		pending:        ui.NewSignal[*ExtensionUIRequest](nil),
 		queue:          make(chan func(), 64),
 		drained:        make(chan struct{}),
@@ -129,6 +147,9 @@ func newApp(cfg config) *app {
 		toolEntries:    map[string]*entry{},
 	}
 	a.exec = a.remoteCommand
+	if cwd, err := os.Getwd(); err == nil {
+		a.sessionsDir = sessionsDirForCwd(cwd)
+	}
 	return a
 }
 
@@ -260,6 +281,7 @@ func (a *app) start() {
 	a.refreshModels()
 	a.refreshThinkingLevels()
 	a.refreshStats()
+	a.refreshSessions()
 }
 
 func (a *app) readEvents() {

@@ -106,8 +106,14 @@ type Message struct {
 	Command      string          `json:"command"`
 	Output       string          `json:"output"`
 	ExitCode     *int            `json:"exitCode"`
+	Cancelled    bool            `json:"cancelled"`
+	Truncated    bool            `json:"truncated"`
+	ToolCallID   string          `json:"toolCallId"`
 	ToolName     string          `json:"toolName"`
 	IsError      bool            `json:"isError"`
+	Summary      string          `json:"summary"`
+	TokensBefore int             `json:"tokensBefore"`
+	Timestamp    float64         `json:"timestamp"`
 }
 
 // Block is a content block inside a message.

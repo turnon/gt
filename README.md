@@ -2,28 +2,27 @@
 
 A native desktop window for [pi](../../pi)'s RPC mode. `gt` starts pi as a
 long-lived child process and speaks the JSONL RPC protocol over its
-stdin/stdout, then draws the conversation with MyGo's native UI: streamed
-Markdown replies, thinking blocks, live tool calls, extension dialogs, and a
-model/thinking picker.
+stdin/stdout, then draws the conversation with MyGo's native UI: a sidebar
+of saved sessions, streamed Markdown replies, thinking blocks, live tool
+calls, extension dialogs, and a model/thinking picker.
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│ gt  pi agent              Claude Sonnet  thinking: medium  Session │
-├──────────────────────────────────────────────────────────────┤
-│  You                                     Review the RPC client  │
-│                                                              │
-│  I read rpc.go and found two things:                         │
-│  • framed reads split only on LF                             │
-│  • responses correlate by id                                 │
-│                                                              │
-│  ✓ read  rpc.go                                   0.8s       │
-│  — 3.4s · 1.2k tokens · $0.0023                              │
-├──────────────────────────────────────────────────────────────┤
-│ [ Message gt…                                      ] [Send]  │
-│ ⌘↩ to send · ⌘K to focus · /help for commands                 │
-├──────────────────────────────────────────────────────────────┤
-│ session 01a25f6c · rpc-review                12.4k · $0.0234 │
-└──────────────────────────────────────────────────────────────┘
+┌────────────────────┬─────────────────────────────────────────┐
+│ gt         sessions │  You                    Review the RPC  │
+│                     │                         client          │
+│ [+ New session]     │                                         │
+│                     │  I read rpc.go and found two things:    │
+│ Fix the parser      │  • framed reads split only on LF        │
+│ now · 4 msgs        │  • responses correlate by id            │
+│                     │                                         │
+│ Review the RPC…     │  ✓ read  rpc.go                0.8s     │
+│ 2h · 2 msgs         │  — 3.4s · 1.2k tokens · $0.0023         │
+│                     ├─────────────────────────────────────────┤
+│                     │ [ Message gt…                   ] [Send]│
+│                     │ (Sonnet 4.5) (thinking: medium)         │
+│ [Session]           ├─────────────────────────────────────────┤
+│                     │ session 01a25f6c · rpc-review   12.4k   │
+└────────────────────┴─────────────────────────────────────────┘
 ```
 
 ## Requirements
@@ -77,13 +76,26 @@ Anything after `--` is forwarded to pi, for example:
 
 ## Using the window
 
+- **Sessions sidebar.** The left side lists this project's saved pi
+  sessions, newest first, showing the name or first message and when it
+  last changed. Clicking one switches pi to that session and redraws its
+  history. The selected row is the session in use; **New session** starts
+  another. Sessions come from pi's session directory
+  (`$PI_CODING_AGENT_SESSION_DIR`, or
+  `$PI_CODING_AGENT_DIR/sessions/<cwd>` under `~/.pi/agent` by default), so
+  `-no-session` leaves the sidebar empty.
 - **Composer.** Type a prompt and press `⌘↩` (Ctrl+Enter elsewhere) or click
   **Send**. While pi works, **Stop** aborts the run, and sending again steers
   the current run instead of rejecting the message.
-- **Model and thinking** are menus in the top bar, populated from pi's
-  `get_available_models` and `get_available_thinking_levels`.
-- **Session** menu: new session, rename, stats, conversation messages, help,
-  quit. `⌘N` starts a new session and `⌘K` focuses the composer.
+- **Model and thinking** are chips in the composer footer, right under the
+  prompt: each opens a menu of the choices pi reports through
+  `get_available_models` and `get_available_thinking_levels`, the current one
+  checked, and both menus end with a chooser listing every option with its
+  provider and context window. `⌘M` and `⌘⇧M` open the choosers from
+  anywhere, and `/model` and `/thinking` with no argument do the same.
+- **Session** menu (bottom of the sidebar): new session, rename, stats,
+  conversation messages, help, quit. `⌘N` starts a new session and `⌘K`
+  focuses the composer.
 - **Transcript.** Assistant text is Markdown streamed as tokens arrive.
   Thinking blocks are collapsed by default; tool calls show their arguments,
   status, duration, and an expandable output. A summary line ends each run.
@@ -109,8 +121,8 @@ templates keep working.
 | `/state` | model, thinking level, streaming state, session |
 | `/stats` | token, cost, and context-window usage |
 | `/models` | list configured models (current marked `←`) |
-| `/model [provider/id]` | show the model, or switch to it (also fuzzy-matches ids) |
-| `/thinking [level]` | show available levels, or set one |
+| `/model [provider/id]` | open the model chooser, or switch to it (also fuzzy-matches ids) |
+| `/thinking [level]` | open the thinking chooser, or set one |
 | `/compact [instructions]` | compact the conversation |
 | `/bash <command>` | run a shell command through pi (output streams live) |
 | `/name <name>` | set the session display name |
@@ -139,6 +151,7 @@ templates keep working.
 | `main.go` | flags, window startup, RPC process, event delivery, shutdown |
 | `rpc.go` | RPC child process client: framing, command/response correlation, events |
 | `model.go` | conversation model: message/tool/thinking/compaction events → rows |
+| `sessions.go` | sidebar sessions on disk, switching, and history rows |
 | `view.go` | native UI: transcript, composer, bars, dialogs |
 | `commands.go` | slash commands, model/state/stats requests |
 | `extension.go` | `extension_ui_request` handling and modal dialogs |

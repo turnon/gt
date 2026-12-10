@@ -16,36 +16,47 @@ var suggestions = []string{
 }
 
 var (
-	page         = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
-	topBar       = s.Of(s.Direction(s.Horizontal), s.Gap(10), s.Align(s.Center), s.Padding(10, 16), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
-	title        = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
-	muted        = s.TextColor(s.Palette.TextMuted)
-	small        = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	toolButton   = s.Of(s.FontSize(13), s.Padding(6, 10), s.Radius(8))
-	body         = s.Of(s.Grow(1), s.MinHeight(0))
-	welcome      = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(40, 24))
-	greeting     = s.Of(s.FontSize(30), s.FontWeight(s.Bold))
-	chips        = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Justify(s.Center), s.Padding(16, 0, 0, 0))
-	chip         = s.Of(s.Padding(9, 14), s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(13), s.Hover(s.Background(s.Palette.SurfaceHover)))
-	listStyle    = s.Of(s.Grow(1), s.Padding(18, 20, 8, 20), s.Gap(14))
-	rowStyle     = s.Of(s.Width(s.Fill))
-	columnStyle  = s.Of(s.Width(s.Fill), s.MaxWidth(760), s.Gap(6))
-	userBubble   = s.Of(s.Padding(9, 13), s.Radius(14), s.Background(s.Palette.Surface), s.MaxWidth(560))
-	noticeText   = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-	errorText    = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
-	thinkingBox  = s.Of(s.Padding(8, 10), s.Radius(10), s.Background(s.Palette.Surface), s.Gap(6))
-	thinkingTxt  = s.Of(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
-	card         = s.Of(s.Padding(8, 10), s.Radius(10), s.Background(s.Palette.Surface), s.Gap(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	toolName     = s.Of(s.FontSize(13), s.FontWeight(s.Bold))
-	outputTxt    = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(6))
-	linkButton   = s.Of(s.FontSize(12), s.Padding(2, 6), s.Radius(6))
-	composerWrap = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
-	composerBox  = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), s.Background(s.Palette.Surface))
-	inputStyle   = s.Of(s.Grow(1), s.MinHeight(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
-	statusBar    = s.Of(s.Direction(s.Horizontal), s.Gap(12), s.Align(s.Center), s.Padding(6, 16), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
-	widgetBar    = s.Of(s.Padding(4, 20), s.Gap(2))
-	dialogTitle  = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
-	infoText     = s.Of(s.FontSize(13), s.LineHeight(1.5))
+	page             = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
+	sidebar          = s.Of(s.Direction(s.Vertical), s.Width(244), s.Height(s.Fill), s.Gap(8), s.Padding(12), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
+	sidebarHead      = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Padding(2, 4, 6, 4))
+	newSessionButton = s.Of(s.FontSize(13), s.Padding(7, 10), s.Radius(8), s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	sessionList      = s.Of(s.Grow(1), s.MinHeight(0), s.Gap(2))
+	sessionRowStyle  = s.Of(s.Width(s.Fill), s.Padding(7, 8), s.Gap(2), s.Radius(8))
+	sessionHead      = s.Of(s.FontSize(13), s.MaxLines(1))
+	sessionSub       = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+	mainColumn       = s.Of(s.Grow(1), s.MinWidth(0.01), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Vertical))
+	title            = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
+	muted            = s.TextColor(s.Palette.TextMuted)
+	small            = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	toolButton       = s.Of(s.FontSize(13), s.Padding(6, 10), s.Radius(8), s.Width(s.Fill))
+	body             = s.Of(s.Grow(1), s.MinHeight(0))
+	welcome          = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(40, 24))
+	greeting         = s.Of(s.FontSize(30), s.FontWeight(s.Bold))
+	chips            = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Justify(s.Center), s.Padding(16, 0, 0, 0))
+	chip             = s.Of(s.Padding(9, 14), s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(13), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	listStyle        = s.Of(s.Grow(1), s.Padding(18, 20, 8, 20), s.Gap(14))
+	rowStyle         = s.Of(s.Width(s.Fill))
+	columnStyle      = s.Of(s.Width(s.Fill), s.MaxWidth(760), s.Gap(6))
+	userBubble       = s.Of(s.Padding(9, 13), s.Radius(14), s.Background(s.Palette.Surface), s.MaxWidth(560))
+	noticeText       = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+	errorText        = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
+	thinkingBox      = s.Of(s.Padding(8, 10), s.Radius(10), s.Background(s.Palette.Surface), s.Gap(6))
+	thinkingTxt      = s.Of(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+	card             = s.Of(s.Padding(8, 10), s.Radius(10), s.Background(s.Palette.Surface), s.Gap(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	toolName         = s.Of(s.FontSize(13), s.FontWeight(s.Bold))
+	outputTxt        = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(6))
+	linkButton       = s.Of(s.FontSize(12), s.Padding(2, 6), s.Radius(6))
+	composerWrap     = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
+	composerBox      = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), s.Background(s.Palette.Surface))
+	composerRow      = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill))
+	composerFoot     = s.Of(s.Direction(s.Horizontal), s.Gap(4), s.Align(s.Center), s.Width(s.Fill))
+	inputStyle       = s.Of(s.Grow(1), s.MinHeight(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
+	chipButton       = s.Of(s.FontSize(12), s.Padding(3, 8), s.Radius(999), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	pickRow          = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(8), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	statusBar        = s.Of(s.Direction(s.Horizontal), s.Gap(12), s.Align(s.Center), s.Padding(6, 16), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
+	widgetBar        = s.Of(s.Padding(4, 20), s.Gap(2))
+	dialogTitle      = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
+	infoText         = s.Of(s.FontSize(13), s.LineHeight(1.5))
 )
 
 func (a *app) view() {
@@ -62,15 +73,22 @@ func (a *app) view() {
 			a.abort()
 		}
 	})
+	ui.Shortcut(ui.Cmd, ui.KeyM, a.showModelPicker)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, a.showThinkingPicker)
 
 	ui.Column().Style(page).Children(func() {
-		a.topBar()
-		a.body()
-		a.widgetArea()
-		a.composerArea()
-		a.statusArea()
+		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+			a.sidebar()
+			ui.Column().Style(mainColumn).Children(func() {
+				a.body()
+				a.widgetArea()
+				a.composerArea()
+				a.statusArea()
+			})
+		})
 		a.infoDialog()
 		a.nameDialog()
+		a.pickerDialog()
 		ui.DialogFor(a.pending, func(req *ExtensionUIRequest, panel ui.Element) {
 			a.extensionDialog(req, panel)
 		})
@@ -83,51 +101,19 @@ func (a *app) view() {
 	}
 }
 
-func (a *app) topBar() {
-	ui.Row().Style(topBar).Children(func() {
-		ui.Text("gt").Style(title)
-		ui.Text("pi agent").Style(small)
-		ui.Spacer()
-
-		ui.Button(a.modelLabel).Style(toolButton).Tooltip("Switch model").Menu(func(m *ui.Menu) {
-			models := a.models.Peek()
-			current := a.modelKey.Peek()
-			if len(models) == 0 {
-				m.Item("No models configured").Disabled(true)
-			}
-			for _, mi := range models {
-				mi := mi
-				label := mi.key()
-				if mi.Name != "" && mi.Name != mi.ID {
-					label += "  " + mi.Name
-				}
-				if mi.Context > 0 {
-					label += "  (" + humanTokens(mi.Context) + " ctx)"
-				}
-				m.Item(label).Checked(mi.key() == current).OnClick(func() {
-					a.applyModel(mi.Provider, mi.ID)
-				})
-			}
-			m.Separator()
-			m.Item("All models…").OnClick(a.showModels)
+func (a *app) sidebar() {
+	ui.Column().Style(sidebar).Children(func() {
+		ui.Row().Style(sidebarHead).Children(func() {
+			ui.Text("gt").Style(title)
+			ui.Spacer()
+			ui.Text("sessions").Style(small)
 		})
 
-		ui.Button(func() string {
-			if t := a.thinking.Get(); t != "" {
-				return "thinking: " + t
-			}
-			return "thinking"
-		}).Style(toolButton).Tooltip("Thinking level").Menu(func(m *ui.Menu) {
-			levels := a.thinkingLevels.Peek()
-			current := a.thinking.Peek()
-			if len(levels) == 0 {
-				m.Item("No levels available").Disabled(true)
-			}
-			for _, level := range levels {
-				level := level
-				m.Item(level).Checked(level == current).OnClick(func() { a.setThinking(level) })
-			}
-		})
+		ui.Button("New session").Style(newSessionButton).Label("New session").OnClick(a.newSession)
+
+		ui.List(a.sessions, func(s sessionInfo) string { return s.ID }, func(s sessionInfo, r ui.ListRow) {
+			a.sessionRow(s, r)
+		}).Style(sessionList).RowStyle(sessionRowStyle).Select(a.sessionSel).Label("Sessions")
 
 		ui.Button("Session").Style(toolButton).Menu(func(m *ui.Menu) {
 			m.Item("New session").Shortcut(ui.Cmd, ui.KeyN).OnClick(a.newSession)
@@ -143,6 +129,14 @@ func (a *app) topBar() {
 			m.Item("Quit").OnClick(a.quit)
 		})
 	})
+}
+
+func (a *app) sessionRow(s sessionInfo, r ui.ListRow) {
+	ui.Column().Style(sessionRowStyle).Children(func() {
+		ui.Text(sessionTitle(s)).Style(sessionHead)
+		ui.Text(sessionMeta(s)).Style(sessionSub)
+	})
+	r.Element().OnClick(func() { a.switchSession(s) })
 }
 
 func (a *app) body() {
@@ -284,25 +278,85 @@ func (a *app) widgetArea() {
 func (a *app) composerArea() {
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(composerWrap).Children(func() {
-			ui.Row().Style(composerBox).Children(func() {
-				area := ui.TextArea(a.input).
-					Placeholder("Message gt…  (/help for commands)").
-					Lines(1, 8).
-					OnSubmit(func() { a.submit() })
-				area.Style(inputStyle)
-				area.Label("Message")
-				area.Focus()
-				a.composer = area
+			ui.Column().Style(composerBox).Children(func() {
+				ui.Row().Style(composerRow).Children(func() {
+					area := ui.TextArea(a.input).
+						Placeholder("Message gt…  (/help for commands)").
+						Lines(1, 8).
+						OnSubmit(func() { a.submit() })
+					area.Style(inputStyle)
+					area.Label("Message")
+					area.Focus()
+					a.composer = area
 
-				ui.Show(a.busy, func() {
-					ui.Button("Stop").Tooltip("Abort the running turn").OnClick(func() { a.abort() })
+					ui.Show(a.busy, func() {
+						ui.Button("Stop").Tooltip("Abort the running turn").OnClick(func() { a.abort() })
+					})
+					ui.PrimaryButton("Send").
+						Disabled(func() bool { return strings.TrimSpace(a.input.Get()) == "" }).
+						OnClick(func() { a.submit() })
 				})
-				ui.PrimaryButton("Send").
-					Disabled(func() bool { return strings.TrimSpace(a.input.Get()) == "" }).
-					OnClick(func() { a.submit() })
+
+				// Model and thinking sit with the prompt, so a turn can be
+				// aimed right where it is written.
+				ui.Row().Style(composerFoot).Children(func() {
+					a.modelSelector()
+					a.thinkingSelector()
+					ui.Spacer()
+					ui.Text("⌘↩ send · ⌘M model · ⌘⇧M thinking").Style(small)
+				})
 			})
 		})
-		ui.Text("⌘↩ to send · ⌘K to focus · /help for commands").Style(s.AlignSelf(s.Center))
+	})
+}
+
+// modelSelector is the composer's model button: a menu of the models for a
+// quick switch, and the picker for the full list.
+func (a *app) modelSelector() {
+	ui.Button(a.modelLabel).Style(chipButton).Label("Model").Tooltip("Switch model").Menu(func(m *ui.Menu) {
+		models := a.models.Peek()
+		current := a.modelKey.Peek()
+		if len(models) == 0 {
+			m.Item("No models configured").Disabled(true)
+		}
+		for _, mi := range models {
+			mi := mi
+			label := mi.key()
+			if mi.Name != "" && mi.Name != mi.ID {
+				label += "  " + mi.Name
+			}
+			if mi.Context > 0 {
+				label += "  (" + humanTokens(mi.Context) + " ctx)"
+			}
+			m.Item(label).Checked(mi.key() == current).OnClick(func() {
+				a.applyModel(mi.Provider, mi.ID)
+			})
+		}
+		m.Separator()
+		m.Item("Choose model…").Shortcut(ui.Cmd, ui.KeyM).OnClick(a.showModelPicker)
+	})
+}
+
+// thinkingSelector is the composer's thinking button, with a menu of the
+// levels pi offers for the current model.
+func (a *app) thinkingSelector() {
+	ui.Button(func() string {
+		if t := a.thinking.Get(); t != "" {
+			return "thinking: " + t
+		}
+		return "thinking"
+	}).Style(chipButton).Label("Thinking").Tooltip("Thinking level").Menu(func(m *ui.Menu) {
+		levels := a.thinkingLevels.Peek()
+		current := a.thinking.Peek()
+		if len(levels) == 0 {
+			m.Item("No levels available").Disabled(true)
+		}
+		for _, level := range levels {
+			level := level
+			m.Item(level).Checked(level == current).OnClick(func() { a.setThinking(level) })
+		}
+		m.Separator()
+		m.Item("Choose thinking…").Shortcut(ui.Cmd|ui.Shift, ui.KeyM).OnClick(a.showThinkingPicker)
 	})
 }
 
@@ -355,6 +409,44 @@ func (a *app) infoDialog() {
 		})
 		ui.Row().Style(s.Justify(s.End), s.Padding(4, 0, 0, 0)).Children(func() {
 			ui.PrimaryButton("Close").OnClick(func() { a.infoOpen.Set(false) })
+		})
+	})
+}
+
+// pickerDialog is the chooser that /model, /thinking and the composer's
+// ⌘M shortcuts open: a scrollable list of choices, the current one marked.
+func (a *app) pickerDialog() {
+	ui.Dialog(a.pickOpen, func(panel ui.Element) {
+		panel.Label(a.pickTitle.Peek())
+		panel.Style(s.Width(560), s.MaxWidth(680))
+		ui.Text(a.pickTitle).Style(dialogTitle)
+		ui.ScrollView().Style(s.MaxHeight(420), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.For(a.pickItems, func(it pickItem) string { return it.key }, func(it pickItem) {
+					ui.Button("").Style(pickRow).Label(it.label).Children(func() {
+						ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+							ui.Text(func() string {
+								if it.current {
+									return "✓"
+								}
+								return ""
+							}).Style(s.Width(14), s.FontSize(12), s.TextColor(s.Palette.Accent))
+							ui.Text(it.label).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
+							if it.detail != "" {
+								ui.Text(it.detail).Style(small)
+							}
+						})
+					}).OnClick(func() {
+						a.pickOpen.Set(false)
+						if it.choose != nil {
+							it.choose()
+						}
+					})
+				})
+			})
+		})
+		ui.Row().Style(s.Justify(s.End), s.Padding(4, 0, 0, 0)).Children(func() {
+			ui.Button("Close").OnClick(func() { a.pickOpen.Set(false) })
 		})
 	})
 }

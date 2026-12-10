@@ -48,6 +48,16 @@ type modelInfo struct {
 
 func (m modelInfo) key() string { return m.Provider + "/" + m.ID }
 
+// pickItem is one choice in the model or thinking picker: the main label,
+// some detail on the right, and what choosing it does.
+type pickItem struct {
+	key     string
+	label   string
+	detail  string
+	current bool
+	choose  func()
+}
+
 type statsInfo struct {
 	Tokens  string
 	Cost    string
@@ -123,6 +133,7 @@ func (a *app) handleEvent(ev Event) {
 		a.finishStreams()
 		a.printRunSummary()
 		a.refreshStats()
+		a.refreshSessions()
 
 	case "message_start":
 		if msg := decodeMessage(ev.Message); msg != nil && msg.Role == "assistant" {
@@ -228,6 +239,7 @@ func (a *app) handleEvent(ev Event) {
 
 	case "session_info_changed":
 		a.sessionName.Set(ev.Name)
+		a.sessions.Set(a.withCurrentSession(a.sessions.Peek()))
 
 	case "extension_error":
 		a.pushError("Extension error (%s, %s): %s", ev.ExtensionPath, ev.EventName, ev.Error)

@@ -2,6 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -234,5 +238,318 @@ func TestExtensionDialogsQueue(t *testing.T) {
 	}
 	if replies[1]["value"] != "hello" {
 		t.Errorf("second reply = %v", replies[1])
+	}
+}
+
+func TestComposerModelChipSwitchesModel(t *testing.T) {
+	a := newTestApp()
+	var calls []string
+	var setFields map[string]any
+	a.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
+		calls = append(calls, cmdType)
+		if cmdType == "set_model" {
+			setFields = fields
+			if done != nil {
+				done(okResponse(cmdType, map[string]any{
+					"provider": "anthropic", "id": "claude-sonnet-4-5", "name": "Sonnet 4.5",
+				}), nil)
+			}
+			return
+		}
+		if done != nil {
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+	a.models.Set([]modelInfo{{
+		Provider: "anthropic", ID: "claude-sonnet-4-5", Name: "Sonnet 4.5", Context: 200000,
+	}})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	if err := tt.Click("Model"); err != nil {
+		t.Fatal(err)
+	}
+	label := "anthropic/claude-sonnet-4-5  Sonnet 4.5  (200.0k ctx)"
+	if !slices.Contains(tt.Menu(), label) {
+		t.Fatalf("menu = %v", tt.Menu())
+	}
+	if err := tt.ChooseMenuItem(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if setFields["provider"] != "anthropic" || setFields["modelId"] != "claude-sonnet-4-5" {
+		t.Errorf("set_model fields = %v (calls %v)", setFields, calls)
+	}
+	if got := a.modelLabel.Peek(); got != "Sonnet 4.5" {
+		t.Errorf("model label = %q", got)
+	}
+	if !tt.HasText("Sonnet 4.5") {
+		t.Errorf("composer does not show the model: %q", tt.Texts())
+	}
+}
+
+func TestComposerThinkingChipPicksLevel(t *testing.T) {
+	a := newTestApp()
+	var fields map[string]any
+	a.exec = func(cmdType string, cmdFields map[string]any, done func(*Response, error)) {
+		if cmdType == "set_thinking_level" {
+			fields = cmdFields
+		}
+		if done != nil {
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+	a.thinkingLevels.Set([]string{"off", "low", "high"})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	if err := tt.Click("Thinking"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(tt.Menu(), "high") {
+		t.Fatalf("menu = %v", tt.Menu())
+	}
+	if err := tt.ChooseMenuItem("high"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if fields["level"] != "high" {
+		t.Errorf("fields = %v", fields)
+	}
+	if got := a.thinking.Peek(); got != "high" {
+		t.Errorf("thinking = %q", got)
+	}
+	if !tt.HasText("thinking: high") {
+		t.Errorf("composer does not show the level: %q", tt.Texts())
+	}
+}
+
+func TestSlashModelOpensPicker(t *testing.T) {
+	a := newTestApp()
+	var setFields map[string]any
+	a.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
+		if done == nil {
+			return
+		}
+		switch cmdType {
+		case "get_available_models":
+			done(okResponse(cmdType, map[string]any{"models": []any{
+				map[string]any{"provider": "anthropic", "id": "claude-opus-4-1", "name": "Opus 4.1", "contextWindow": 200000},
+				map[string]any{"provider": "anthropic", "id": "claude-sonnet-4-5", "name": "Sonnet 4.5", "contextWindow": 200000},
+			}}), nil)
+		case "set_model":
+			setFields = fields
+			done(okResponse(cmdType, map[string]any{"provider": "anthropic", "id": "claude-opus-4-1", "name": "Opus 4.1"}), nil)
+		default:
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Type("/model")
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if !tt.HasText("Sonnet 4.5") || !tt.HasText("Opus 4.1") {
+		t.Fatalf("picker missing models: %q", tt.Texts())
+	}
+	if err := tt.Click("Opus 4.1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if setFields["modelId"] != "claude-opus-4-1" {
+		t.Errorf("set_model fields = %v", setFields)
+	}
+	if tt.HasText("Sonnet 4.5") {
+		t.Errorf("picker still open: %q", tt.Texts())
+	}
+	if a.modelLabel.Peek() != "Opus 4.1" {
+		t.Errorf("model label = %q", a.modelLabel.Peek())
+	}
+}
+
+func TestSlashThinkingOpensPicker(t *testing.T) {
+	a := newTestApp()
+	var fields map[string]any
+	a.exec = func(cmdType string, cmdFields map[string]any, done func(*Response, error)) {
+		if done == nil {
+			return
+		}
+		switch cmdType {
+		case "get_available_thinking_levels":
+			done(okResponse(cmdType, map[string]any{"levels": []any{"off", "medium", "high"}}), nil)
+		case "set_thinking_level":
+			fields = cmdFields
+			done(okResponse(cmdType, nil), nil)
+		default:
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Type("/thinking")
+	if err := tt.Click("Send"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if !tt.HasText("medium") || !tt.HasText("off") {
+		t.Fatalf("picker missing levels: %q", tt.Texts())
+	}
+	if err := tt.Click("medium"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if fields["level"] != "medium" {
+		t.Errorf("fields = %v", fields)
+	}
+	if got := a.thinking.Peek(); got != "medium" {
+		t.Errorf("thinking = %q", got)
+	}
+}
+
+func TestSidebarListsSessionsAndOpensOne(t *testing.T) {
+	a := newTestApp()
+	a.sessions.Set([]sessionInfo{
+		{Path: "/tmp/one.jsonl", ID: "s1", Name: "Fix the parser", Modified: time.Now(), Messages: 4},
+		{Path: "/tmp/two.jsonl", ID: "s2", FirstMessage: "Review the RPC client", Modified: time.Now().Add(-2 * time.Hour), Messages: 2},
+	})
+
+	var switched string
+	a.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
+		if done == nil {
+			return
+		}
+		switch cmdType {
+		case "switch_session":
+			switched, _ = fields["sessionPath"].(string)
+			done(okResponse(cmdType, map[string]any{"cancelled": false}), nil)
+		case "get_messages":
+			done(okResponse(cmdType, map[string]any{"messages": []any{
+				map[string]any{"role": "user", "content": "hello from history"},
+				map[string]any{"role": "assistant", "content": []any{
+					map[string]any{"type": "text", "text": "welcome back"},
+				}},
+			}}), nil)
+		default:
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+
+	for _, want := range []string{"Fix the parser", "Review the RPC client"} {
+		if !tt.HasText(want) {
+			t.Fatalf("sidebar missing %q in %q", want, tt.Texts())
+		}
+	}
+	if tt.HasText("pi agent") {
+		t.Errorf("header still shows: %q", tt.Texts())
+	}
+
+	if err := tt.Click("Fix the parser"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if switched != "/tmp/one.jsonl" {
+		t.Fatalf("switched to %q", switched)
+	}
+	for _, want := range []string{"hello from history", "welcome back"} {
+		if !tt.HasText(want) {
+			t.Errorf("history missing %q in %q", want, tt.Texts())
+		}
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
+
+func TestListSessionsFromDisk(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	header := func(id string, ts time.Time, cwd string) string {
+		return `{"type":"session","version":3,"id":"` + id + `","timestamp":"` + ts.Format(time.RFC3339Nano) + `","cwd":"` + cwd + `"}` + "\n"
+	}
+	write("older.jsonl", header("old", now.Add(-3*time.Hour), "/work")+
+		`{"type":"message","id":"m1","parentId":null,"timestamp":"`+now.Add(-3*time.Hour).Format(time.RFC3339Nano)+`","message":{"role":"user","content":"old question","timestamp":`+fmt.Sprint(now.Add(-3*time.Hour).UnixMilli())+`}}`+"\n")
+	write("newer.jsonl", header("new", now.Add(-time.Hour), "/work")+
+		`{"type":"session_info","id":"n1","parentId":null,"timestamp":"`+now.Add(-50*time.Minute).Format(time.RFC3339Nano)+`","name":"Named session"}`+"\n"+
+		`{"type":"message","id":"m1","parentId":null,"timestamp":"`+now.Add(-10*time.Minute).Format(time.RFC3339Nano)+`","message":{"role":"user","content":[{"type":"text","text":"new question\nsecond line"}],"timestamp":`+fmt.Sprint(now.Add(-10*time.Minute).UnixMilli())+`}}`+"\n")
+
+	sessions := listSessions(dir)
+	if len(sessions) != 2 {
+		t.Fatalf("sessions = %+v", sessions)
+	}
+	if sessions[0].ID != "new" || sessions[1].ID != "old" {
+		t.Errorf("order = %q, %q", sessions[0].ID, sessions[1].ID)
+	}
+	if sessions[0].Name != "Named session" {
+		t.Errorf("name = %q", sessions[0].Name)
+	}
+	if sessions[0].FirstMessage != "new question" {
+		t.Errorf("first message = %q", sessions[0].FirstMessage)
+	}
+	if sessions[0].Messages != 1 {
+		t.Errorf("messages = %d", sessions[0].Messages)
+	}
+}
+
+func TestSwitchedSessionScrollsAndKeepsComposer(t *testing.T) {
+	a := newTestApp()
+	a.sessions.Set([]sessionInfo{{Path: "/tmp/long.jsonl", ID: "s1", Name: "Long session", Modified: time.Now(), Messages: 40}})
+
+	var messages []any
+	for i := 0; i < 40; i++ {
+		messages = append(messages,
+			map[string]any{"role": "user", "content": fmt.Sprintf("question %d", i)},
+			map[string]any{"role": "assistant", "content": []any{
+				map[string]any{"type": "text", "text": fmt.Sprintf("answer %d", i)},
+			}},
+		)
+	}
+	a.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
+		if done == nil {
+			return
+		}
+		switch cmdType {
+		case "switch_session":
+			done(okResponse(cmdType, map[string]any{"cancelled": false}), nil)
+		case "get_messages":
+			done(okResponse(cmdType, map[string]any{"messages": messages}), nil)
+		default:
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if err := tt.Click("Long session"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if _, ok := tt.Find("Send"); !ok {
+		t.Fatalf("composer is not visible after switching: %q", tt.Texts())
+	}
+	rect, ok := tt.Find("Conversation")
+	if !ok {
+		t.Fatal("no conversation list")
+	}
+	first, last := a.list.Visible()
+	tt.Scroll(rect.Center(), 0, -100)
+	afterFirst, afterLast := a.list.Visible()
+	if afterFirst == first && afterLast == last {
+		t.Fatalf("transcript did not scroll up: rows %d..%d", first, last)
 	}
 }
