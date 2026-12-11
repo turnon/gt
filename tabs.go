@@ -113,8 +113,10 @@ func (a *app) createWorkspaceTab() {
 	a.addTabForPath(path)
 }
 
-// ensureWorkspace adds a workspace with the default layout when it is not
-// in the configuration, and checks that the folder exists.
+// ensureWorkspace adds a workspace when it is not in the configuration,
+// and checks that the folder exists. A new workspace holds one sub-window
+// that lists the kinds it can become, so the user picks what it opens
+// with.
 func (a *app) ensureWorkspace(path string) (workspace, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -128,7 +130,7 @@ func (a *app) ensureWorkspace(path string) (workspace, error) {
 	if existing := workspaceByPath(list, path); existing != nil {
 		return *existing, nil
 	}
-	ws := workspace{Path: path, Layout: defaultLayout()}
+	ws := workspace{Path: path, Layout: newWorkspaceLayout()}
 	list = append(list, ws)
 	a.workspaces.Set(list)
 	a.rebuildRoots(list)

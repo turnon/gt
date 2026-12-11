@@ -46,7 +46,9 @@ The header is a row of tabs, one per workspace, with a `×` on each tab and a
 `+` on the right. Choosing a tab shows its workspace's layout. Pressing `+`
 raises a panel listing the configured workspaces; choosing one opens another
 tab for it, and the panel's field creates a workspace from any folder (with
-**Browse…** to pick one in the system's dialog) and opens it in a new tab.
+**Browse…** to pick one in the system's dialog) and opens it in a new tab. A
+new workspace starts with a single sub-window that lists the kinds it can
+become, so the first thing it shows is the choice of what to open.
 Closing a tab with its `×` asks for confirmation; the workspace stays in the
 configuration, only the tab goes. Each sub-window also has a `×` in its top
 right corner, which asks before removing that pane from the workspace layout.
@@ -93,9 +95,10 @@ started in when it is missing:
   column of an editor over a conversation. `id` names a node; gt fills in
   unique ids for nodes that lack one, and keeps them in the file. A split
   first makes a pane of type `new`, which lists the other types in its center;
-  choosing one gives the pane that type. Each `conversation` pane is a separate
-  conversation with its own pi agent, so a workspace can hold two panes talking
-  to two agents.
+  choosing one gives the pane that type. A newly created workspace starts as a
+  single pane of type `new` for the same reason. Each `conversation` pane is a
+  separate conversation with its own pi agent, so a workspace can hold two
+  panes talking to two agents.
 
 The default layout is a tree beside the conversation. Folders in the tree open
 when clicked and their contents are read off the main thread; hidden entries

@@ -108,6 +108,13 @@ func defaultLayout() *layoutNode {
 	}}
 }
 
+// newWorkspaceLayout is what a workspace gt has just created shows: one
+// sub-window of type new, which lists the kinds it can become, so the user
+// chooses what the new workspace opens with.
+func newWorkspaceLayout() *layoutNode {
+	return &layoutNode{ID: "root", Type: paneNew}
+}
+
 // writeConfig writes path, creating its parent directory if needed.
 func writeConfig(path string, cfg workspaceConfig) error {
 	cfg = normalizeConfig(cfg)

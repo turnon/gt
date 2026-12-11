@@ -154,6 +154,50 @@ func TestPlusCreatesWorkspaceFromFolder(t *testing.T) {
 	}
 }
 
+func TestNewWorkspaceOpensWithOneChooserPane(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	a := newTestApp()
+	first := t.TempDir()
+	a.setWorkspaces([]workspace{{Path: first}})
+	second := t.TempDir()
+
+	a.addTabPath.Set(second)
+	a.createWorkspaceTab()
+
+	ws := workspaceByPath(a.workspaces.Peek(), second)
+	if ws == nil || ws.Layout == nil {
+		t.Fatalf("workspace %s not added: %+v", second, a.workspaces.Peek())
+	}
+	if layout := ws.Layout; !layout.isLeaf() || layout.Type != paneNew {
+		t.Fatalf("new workspace layout = %+v, want one %q pane", layout, paneNew)
+	}
+
+	// The one sub-window asks what it should show, and the choice sticks.
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	for _, choice := range []string{"Open a pane", "Tree", "Conversation", "Editor", "Terminal"} {
+		if !tt.HasText(choice) {
+			t.Fatalf("the new workspace does not list %q: %q", choice, tt.Texts())
+		}
+	}
+	if err := tt.Click("Terminal"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if ws := workspaceByPath(a.workspaces.Peek(), second); ws == nil || ws.Layout == nil || !ws.Layout.isLeaf() || ws.Layout.Type != paneTerminal {
+		t.Fatalf("chosen layout = %+v", ws)
+	}
+	cfg, err := loadConfig(gtConfigPath(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws := workspaceByPath(cfg.Workspaces, second); ws == nil || ws.Layout == nil || ws.Layout.Type != paneTerminal {
+		t.Errorf("saved workspace = %+v", ws)
+	}
+}
+
 func TestCloseTabAsksThenCloses(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
