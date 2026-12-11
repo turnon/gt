@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -39,6 +40,14 @@ type app struct {
 	// are the dividers of the layout splits, by tab and node.
 	agents     map[paneKey]*agent
 	splitSizes map[paneKey]*ui.Signal[float32]
+
+	// terms are the terminal panes' shells, made when a pane is first drawn
+	// and closed with the pane, its tab, or the window. termErrs is why a
+	// pane has no terminal, kept so a failed start is not retried on every
+	// frame, and newTerminal starts one, which tests replace.
+	terms       map[paneKey]*terminal.Terminal
+	termErrs    map[paneKey]string
+	newTerminal func(dir string) (*terminal.Terminal, error)
 
 	// sheetAgent is the pane whose status bar raised the model, thinking, or
 	// session sheet; dialogAgent falls back to the active tab's first
@@ -123,9 +132,10 @@ type app struct {
 	uiQueue []*uiAsk
 }
 
-// paneKey names one conversation pane: a tab and a layout node of that
-// tab's workspace. Each conversation pane has its own agent, so two panes
-// in one workspace talk to two pi processes.
+// paneKey names one sub-window with a process of its own: a tab and a
+// layout node of that tab's workspace. Each conversation pane has its own
+// agent, and each terminal pane its own shell, so two panes in one
+// workspace talk to two pi processes, or run two shells.
 type paneKey struct {
 	tab  int
 	cell string
@@ -176,6 +186,7 @@ func newApp(cfg config) *app {
 		pending:          ui.NewSignal[*uiAsk](nil),
 	}
 	a.newWorkspaceSignals()
+	a.initTerminals()
 	a.configPath = gtConfigPath()
 	a.modelsConfigPath = modelsConfigPath()
 	a.configuredModels = configuredModelsFrom(a.modelsConfigPath)
@@ -262,8 +273,11 @@ func (a *app) askClosePane(key paneKey, kind string) {
 	a.pendingPane = &paneRef{key: key, path: path}
 	a.closePaneTitle.Set(fmt.Sprintf("Close %s pane?", kind))
 	message := path + "\nThe sub-window is removed from the workspace layout."
-	if kind == paneConversation {
+	switch kind {
+	case paneConversation:
 		message = path + "\nThe sub-window is removed, and its pi agent stops."
+	case paneTerminal:
+		message = path + "\nThe sub-window is removed, and its shell hangs up."
 	}
 	a.closePaneMessage.Set(message)
 	a.closePaneOpen.Set(true)
@@ -305,6 +319,9 @@ func (a *app) closePane(key paneKey, path string) {
 		}
 		a.stopAgent(k, g)
 	}
+	a.stopTerminals(func(k paneKey) bool {
+		return k.cell == key.cell && a.panePath(k) == path
+	})
 }
 
 // resetSplitSizes forgets the divider positions of the tabs showing a
@@ -402,15 +419,16 @@ func (a *app) stopAgent(key paneKey, g *agent) {
 	go g.shutdown()
 }
 
-// closeTabAgents stops the agents of a tab that is closing, and forgets
-// its split sizes.
-func (a *app) closeTabAgents(id int) {
+// closeTabProcesses stops the agents and terminals of a tab that is
+// closing, and forgets its split sizes.
+func (a *app) closeTabProcesses(id int) {
 	for k, g := range a.agents {
 		if k.tab != id {
 			continue
 		}
 		a.stopAgent(k, g)
 	}
+	a.stopTerminals(func(k paneKey) bool { return k.tab == id })
 	for k := range a.splitSizes {
 		if k.tab == id {
 			delete(a.splitSizes, k)
@@ -557,8 +575,10 @@ func run(cfg config) error {
 	return mygo.App.Run()
 }
 
-// shutdown closes every agent's pi process, waiting for them together.
+// shutdown closes every agent's pi process and every terminal, waiting
+// for the agents together.
 func (a *app) shutdown() {
+	a.stopTerminals(func(paneKey) bool { return true })
 	list := make([]*agent, 0, len(a.agents))
 	for _, g := range a.agents {
 		g.closing = true

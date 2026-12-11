@@ -253,7 +253,7 @@ func (a *app) pane(tabID int, node layoutNode) {
 		case paneEditor:
 			a.editorBody()
 		case paneTerminal:
-			a.terminalBody()
+			a.terminalBody(key)
 		case paneNew:
 			a.choosePaneBody(key)
 		default:
@@ -341,10 +341,6 @@ func (a *app) editorBody() {
 	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Text(a.editorText).Selectable().Style(outputTxt, s.Width(s.Fill))
 	})
-}
-
-func (a *app) terminalBody() {
-	ui.Text("Run /bash <command> from the composer.").Style(emptySub)
 }
 
 // activeTreeRoots is the tab's workspace root, or every root when no tab

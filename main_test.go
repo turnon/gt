@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,6 +21,10 @@ func raw(v any) json.RawMessage {
 	}
 	return b
 }
+
+// errNoTerminalTest is what terminals fail with in tests, which draw the
+// panes without starting shells.
+var errNoTerminalTest = errors.New("terminal: libghostty-vt is not available")
 
 func okResponse(command string, data any) *Response {
 	r := &Response{Type: "response", Command: command, Success: true}
@@ -40,6 +46,11 @@ func newTestApp() *app {
 	// Tests decide the models and their order, not the machine's models.json.
 	a.modelsConfigPath = ""
 	a.configuredModels = nil
+	// Tests draw the panes without starting shells. The error is what a
+	// terminal pane shows without libghostty-vt.
+	a.newTerminal = func(string) (*terminal.Terminal, error) {
+		return nil, errNoTerminalTest
+	}
 	g := a.primaryAgent()
 	g.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
 		if done != nil {

@@ -183,7 +183,7 @@ func (a *app) closePendingTab() {
 	}
 	a.tabs.Set(tabs)
 	a.activeTab.Set(active)
-	a.closeTabAgents(id)
+	a.closeTabProcesses(id)
 	a.persistConfig()
 }
 

@@ -155,13 +155,25 @@ Anything after `--` is forwarded to pi, for example:
   a new sub-window on that side and lists the pane types (`Tree`,
   `Conversation`, `Editor`, `Terminal`) in its center; choosing one fills the
   sub-window. **Close** asks for confirmation before removing the pane and
-  saving the change. Closing a conversation pane stops its pi agent; closing a
-  tab stops all of that tab's agents.
+  saving the change. Closing a conversation pane stops its pi agent and closing
+  a terminal pane hangs up its shell; closing a tab stops all of that tab's
+  agents and shells.
 - **Tree pane.** The workspace's folders open and close when clicked, and
   their files show indented below. Hidden entries are left out.
 - **Editor and terminal panes.** Choosing a file in the tree shows its text in
-  an `editor` pane (off the main thread, cut at 512 KiB). A `terminal` pane
-  names the composer command that streams shell output, `/bash <command>`.
+  an `editor` pane (off the main thread, cut at 512 KiB). A `terminal` pane is
+  a real terminal: the user's login shell in the workspace folder, with
+  Ghostty's emulator (`github.com/egoist/mygo/plugins/terminal`), its
+  scrollback, colors, selection, copy and paste, and links. Each terminal pane
+  has a shell of its own, started when the pane is first drawn and hung up when
+  the pane, its tab, or the window closes. Click a pane to type in it; `⌘K`
+  clears it, and the shell's own prompt is the composer's, not gt's. The
+  terminal draws with `monospace` at 12 DIPs and takes the window's light or
+  dark appearance. The plugin loads libghostty-vt at run time: `mygo dev` and
+  `mygo build` put the library into the app, and `go run` and `go test`
+  download it once into `~/Library/Caches/mygo/natives`, so `mygo.json` sets
+  macOS's `minimumSystemVersion` to 13.0. A pane whose terminal cannot start
+  says why in place of the shell.
 - **Composer.** Type a prompt and press `⌘↩` (Ctrl+Enter elsewhere) or click
   **Send**. While pi works, **Stop** aborts the run, and sending again steers
   the current run instead of rejecting the message. Each conversation pane
