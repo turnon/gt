@@ -29,6 +29,33 @@ type editorTab struct {
 	Truncated *ui.Signal[bool]
 }
 
+// editorKey names one editor pane: its workspace's folder and the layout
+// node of that workspace. The files open there follow the workspace rather
+// than the tab, so two tabs showing the same workspace show the same
+// editors, and closing a tab loses none of them.
+type editorKey struct {
+	path string
+	cell string
+}
+
+// editorPane is one editor pane's files: the tags open in it, the one
+// showing, and where its tag strip scrolls.
+type editorPane struct {
+	Tabs      *ui.Signal[[]*editorTab]
+	Active    *ui.Signal[int]
+	TagScroll *ui.ScrollState
+}
+
+// activeTab returns the file the pane shows, nil when it has none open.
+func (p *editorPane) activeTab() *editorTab {
+	tabs := p.Tabs.Get()
+	i := p.Active.Get()
+	if i < 0 || i >= len(tabs) {
+		return nil
+	}
+	return tabs[i]
+}
+
 // tabTitle is the label of a tab: the workspace folder's name.
 func tabTitle(t tab) string { return workspaceLabel(t.Path) }
 
@@ -225,8 +252,7 @@ func (a *app) persistConfig() {
 	}
 }
 
-// newWorkspaceSignals makes the tab, workspace, and editor state of an
-// app.
+// newWorkspaceSignals makes the tab and workspace state of an app.
 func (a *app) newWorkspaceSignals() {
 	a.tabs = ui.NewSignalFunc[[]tab](nil, nil)
 	a.activeTab = ui.NewSignal(0)
@@ -237,20 +263,110 @@ func (a *app) newWorkspaceSignals() {
 	a.closeTabOpen = ui.NewSignal(false)
 	a.closeTabTitle = ui.NewSignal("")
 	a.closeTabMessage = ui.NewSignal("")
-	a.editorTabs = ui.NewSignalFunc[[]*editorTab](nil, nil)
-	a.editorActive = ui.NewSignal(-1)
-	a.editorTagScroll = ui.NewScrollState()
 }
 
-// activeEditorTab returns the file showing in the editor panes, nil when
-// none is open. It follows editorTabs and editorActive.
-func (a *app) activeEditorTab() *editorTab {
-	tabs := a.editorTabs.Get()
-	i := a.editorActive.Get()
+// editorPaneAt returns the state of one editor pane, making it on first
+// use.
+func (a *app) editorPaneAt(key editorKey) *editorPane {
+	if p := a.editors[key]; p != nil {
+		return p
+	}
+	if a.editors == nil {
+		a.editors = map[editorKey]*editorPane{}
+	}
+	p := &editorPane{
+		Tabs:      ui.NewSignalFunc[[]*editorTab](nil, nil),
+		Active:    ui.NewSignal(-1),
+		TagScroll: ui.NewScrollState(),
+	}
+	a.editors[key] = p
+	return p
+}
+
+// editorKeyAt names the editor pane a layout pane is.
+func (a *app) editorKeyAt(key paneKey) editorKey {
+	return editorKey{path: a.panePath(key), cell: key.cell}
+}
+
+// noteEditor remembers the editor pane the user viewed or edited last, so
+// the next file opened from the tree comes to it.
+func (a *app) noteEditor(key editorKey) {
+	if key.path == "" || key.cell == "" {
+		return
+	}
+	if a.lastEditor == nil {
+		a.lastEditor = map[string]string{}
+	}
+	a.lastEditor[key.path] = key.cell
+}
+
+// editorPaneKeys lists the editor panes of a workspace, in reading order.
+func (a *app) editorPaneKeys(path string) []editorKey {
+	var keys []editorKey
+	for _, node := range editorPanes(a.workspaceLayout(path)) {
+		if node.ID == "" {
+			continue
+		}
+		keys = append(keys, editorKey{path: path, cell: node.ID})
+	}
+	return keys
+}
+
+// rememberedEditor returns the editor pane a file opened from the tree goes
+// to in a workspace: the one viewed or edited last, else the first one.
+func (a *app) rememberedEditor(path string) (editorKey, bool) {
+	keys := a.editorPaneKeys(path)
+	if len(keys) == 0 {
+		return editorKey{}, false
+	}
+	if cell, ok := a.lastEditor[path]; ok {
+		for _, key := range keys {
+			if key.cell == cell {
+				return key, true
+			}
+		}
+	}
+	return keys[0], true
+}
+
+// fileEditorKey returns the editor pane a file opened from the tree goes to:
+// the one the active tab's workspace remembers, else the first editor of an
+// open tab.
+func (a *app) fileEditorKey() (editorKey, bool) {
+	tabs := a.tabs.Peek()
+	if len(tabs) == 0 {
+		return editorKey{}, false
+	}
+	i := a.activeTab.Peek()
 	if i < 0 || i >= len(tabs) {
+		i = 0
+	}
+	active := tabs[i]
+	if key, ok := a.rememberedEditor(active.Path); ok {
+		return key, true
+	}
+	for _, t := range tabs {
+		if t.Path == active.Path {
+			continue
+		}
+		if key, ok := a.rememberedEditor(t.Path); ok {
+			return key, true
+		}
+	}
+	return editorKey{}, false
+}
+
+// activeEditorTab returns the file showing in the editor pane the next
+// opened file comes to, nil when there is none.
+func (a *app) activeEditorTab() *editorTab {
+	key, ok := a.fileEditorKey()
+	if !ok {
 		return nil
 	}
-	return tabs[i]
+	if p := a.editors[key]; p != nil {
+		return p.activeTab()
+	}
+	return nil
 }
 
 // watchSelectedFile opens the file the tree chooses in an editor pane.
@@ -267,13 +383,20 @@ func (a *app) watchSelectedFile() {
 // shown cut short.
 const editorReadLimit = 512 * 1024
 
-// openEditorFile shows path in an editor pane, as a new tag when it is not
-// open yet, and as the one chosen when it is.
+// openEditorFile shows path in the editor pane the user viewed or edited
+// last, as a new tag when it is not open there yet, and as the one chosen
+// when it is.
 func (a *app) openEditorFile(path string) {
-	tabs := a.editorTabs.Peek()
+	key, ok := a.fileEditorKey()
+	if !ok {
+		return
+	}
+	a.noteEditor(key)
+	p := a.editorPaneAt(key)
+	tabs := p.Tabs.Peek()
 	for i, open := range tabs {
 		if open.Path == path {
-			a.editorActive.Set(i)
+			p.Active.Set(i)
 			return
 		}
 	}
@@ -296,24 +419,28 @@ func (a *app) openEditorFile(path string) {
 	next := make([]*editorTab, 0, len(tabs)+1)
 	next = append(next, tabs...)
 	next = append(next, f)
-	a.editorTabs.Set(next)
-	a.editorActive.Set(len(next) - 1)
-	a.editorTagScroll.ScrollTo(math.MaxFloat32, 0)
+	p.Tabs.Set(next)
+	p.Active.Set(len(next) - 1)
+	p.TagScroll.ScrollTo(math.MaxFloat32, 0)
 	go a.loadEditorFile(f)
 }
 
-// closeEditorFile closes tab i, choosing the file after it, or the one
-// before when it was the last.
-func (a *app) closeEditorFile(i int) {
-	tabs := a.editorTabs.Peek()
+// closeEditorFile closes tag i of an editor pane, choosing the file after
+// it, or the one before when it was the last.
+func (a *app) closeEditorFile(key editorKey, i int) {
+	p := a.editors[key]
+	if p == nil {
+		return
+	}
+	tabs := p.Tabs.Peek()
 	if i < 0 || i >= len(tabs) {
 		return
 	}
-	active := a.editorActive.Peek()
+	active := p.Active.Peek()
 	next := make([]*editorTab, 0, len(tabs)-1)
 	next = append(next, tabs[:i]...)
 	next = append(next, tabs[i+1:]...)
-	a.editorTabs.Set(next)
+	p.Tabs.Set(next)
 	switch {
 	case len(next) == 0:
 		active = -1
@@ -322,7 +449,7 @@ func (a *app) closeEditorFile(i int) {
 	case active == i && active >= len(next):
 		active = len(next) - 1
 	}
-	a.editorActive.Set(active)
+	p.Active.Set(active)
 }
 
 // loadEditorFile reads a file off the main thread into its editor.
@@ -412,9 +539,13 @@ func (a *app) saveEditorFile(f *editorTab) error {
 	return nil
 }
 
-// editorTabIndex finds the tag of an open file.
-func (a *app) editorTabIndex(f *editorTab) int {
-	for i, open := range a.editorTabs.Peek() {
+// editorTabIndex finds the tag of an open file in an editor pane.
+func (a *app) editorTabIndex(key editorKey, f *editorTab) int {
+	p := a.editors[key]
+	if p == nil {
+		return -1
+	}
+	for i, open := range p.Tabs.Peek() {
 		if open == f {
 			return i
 		}
@@ -424,17 +555,22 @@ func (a *app) editorTabIndex(f *editorTab) int {
 
 // askCloseEditorFile closes a tag, asking first when its file has unsaved
 // changes.
-func (a *app) askCloseEditorFile(i int) {
-	tabs := a.editorTabs.Peek()
+func (a *app) askCloseEditorFile(key editorKey, i int) {
+	p := a.editors[key]
+	if p == nil {
+		return
+	}
+	tabs := p.Tabs.Peek()
 	if i < 0 || i >= len(tabs) {
 		return
 	}
 	f := tabs[i]
 	if !f.State.Buffer.Modified() {
-		a.closeEditorFile(i)
+		a.closeEditorFile(key, i)
 		return
 	}
 	a.pendingCloseFile = f
+	a.pendingCloseKey = key
 	a.closeFileTitle.Set("Close " + f.Name + "?")
 	a.closeFileMessage.Set(f.Path + "\nIt has unsaved changes.")
 	a.closeFileOpen.Set(true)
@@ -444,12 +580,13 @@ func (a *app) askCloseEditorFile(i int) {
 // throwing them away.
 func (a *app) discardPendingEditorFile() {
 	f := a.pendingCloseFile
+	key := a.pendingCloseKey
 	a.pendingCloseFile = nil
 	if f == nil {
 		return
 	}
-	if i := a.editorTabIndex(f); i >= 0 {
-		a.closeEditorFile(i)
+	if i := a.editorTabIndex(key, f); i >= 0 {
+		a.closeEditorFile(key, i)
 	}
 }
 
@@ -457,6 +594,7 @@ func (a *app) discardPendingEditorFile() {
 // closes its tag.
 func (a *app) savePendingEditorFile() {
 	f := a.pendingCloseFile
+	key := a.pendingCloseKey
 	a.pendingCloseFile = nil
 	if f == nil {
 		return
@@ -465,7 +603,7 @@ func (a *app) savePendingEditorFile() {
 		a.toast(fmt.Sprintf("Cannot save %s: %v", f.Name, err))
 		return
 	}
-	if i := a.editorTabIndex(f); i >= 0 {
-		a.closeEditorFile(i)
+	if i := a.editorTabIndex(key, f); i >= 0 {
+		a.closeEditorFile(key, i)
 	}
 }

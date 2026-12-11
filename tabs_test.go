@@ -627,6 +627,200 @@ func TestEditorPaneTagsOpenAndCloseFiles(t *testing.T) {
 	}
 }
 
+func TestFileOpensInLastViewedEditor(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	one := write("one.go", "package one\n")
+	two := write("two.go", "package two\n")
+	three := write("three.go", "package three\n")
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+	panes := editorPanes(a.workspaceLayout(dir))
+	if len(panes) != 2 {
+		t.Fatalf("editor panes = %d, want 2", len(panes))
+	}
+	first := editorKey{path: dir, cell: panes[0].ID}
+	second := editorKey{path: dir, cell: panes[1].ID}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+
+	// The first file goes to the first editor, which the workspace remembers.
+	a.openEditorFile(one)
+	waitForAccessText(t, tt, "package one")
+	if p := a.editors[second]; p != nil && len(p.Tabs.Peek()) != 0 {
+		t.Fatalf("the first file opened in the second editor: %d tags", len(p.Tabs.Peek()))
+	}
+	if got := a.lastEditor[dir]; got != first.cell {
+		t.Fatalf("last editor = %q, want %q", got, first.cell)
+	}
+
+	// Viewing the second editor brings the next file there, leaving the first
+	// with the file it showed.
+	a.noteEditor(second)
+	a.openEditorFile(two)
+	waitForAccessText(t, tt, "package two")
+	if got := len(a.editors[first].Tabs.Peek()); got != 1 {
+		t.Errorf("the first editor has %d tags, want 1", got)
+	}
+	if got := len(a.editors[second].Tabs.Peek()); got != 1 {
+		t.Fatalf("the second editor has %d tags, want 1", got)
+	}
+
+	// Pressing a tag of the first editor makes it the one viewed last, so the
+	// next file comes back to it.
+	if err := tt.Click("Open one.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	a.openEditorFile(three)
+	waitForAccessText(t, tt, "package three")
+	if got := len(a.editors[first].Tabs.Peek()); got != 2 {
+		t.Errorf("the first editor has %d tags, want 2", got)
+	}
+	if got := len(a.editors[second].Tabs.Peek()); got != 1 {
+		t.Errorf("the second editor has %d tags, want 1", got)
+	}
+}
+
+func TestEditingEditorRemembersIt(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	one := write("one.go", "package one\n")
+	two := write("two.go", "package two\n")
+	three := write("three.go", "package three\n")
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+	panes := editorPanes(a.workspaceLayout(dir))
+	if len(panes) != 2 {
+		t.Fatalf("editor panes = %d, want 2", len(panes))
+	}
+	first := editorKey{path: dir, cell: panes[0].ID}
+	second := editorKey{path: dir, cell: panes[1].ID}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.openEditorFile(one)
+	waitForAccessText(t, tt, "package one")
+	a.noteEditor(second)
+	a.openEditorFile(two)
+	waitForAccessText(t, tt, "package two")
+
+	// Editing the first editor makes it the one edited last, so the next file
+	// opened shows there too.
+	a.editors[first].Tabs.Peek()[0].State.Buffer.Set("package changed\n")
+	for i := 0; i < 200 && a.lastEditor[dir] != first.cell; i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if got := a.lastEditor[dir]; got != first.cell {
+		t.Fatalf("last editor = %q, want the edited %q", got, first.cell)
+	}
+	a.openEditorFile(three)
+	waitForAccessText(t, tt, "package three")
+	if got := len(a.editors[first].Tabs.Peek()); got != 2 {
+		t.Errorf("the first editor has %d tags, want 2", got)
+	}
+	if got := len(a.editors[second].Tabs.Peek()); got != 1 {
+		t.Errorf("the second editor has %d tags, want 1", got)
+	}
+}
+
+func TestEmptyEditorClickRemembersIt(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "one.go")
+	if err := os.WriteFile(path, []byte("package one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+	panes := editorPanes(a.workspaceLayout(dir))
+	if len(panes) != 2 {
+		t.Fatalf("editor panes = %d, want 2", len(panes))
+	}
+	first := editorKey{path: dir, cell: panes[0].ID}
+	second := editorKey{path: dir, cell: panes[1].ID}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+
+	// Both editors are empty. Clicking the second one's empty state makes it
+	// the editor viewed last, with nothing opened in it yet.
+	var empty []ui.Rect
+	for _, info := range tt.AccessAll() {
+		if strings.Contains(info.Name, "Select a file in the tree.") || strings.Contains(info.Value, "Select a file in the tree.") {
+			empty = append(empty, info.Bounds)
+		}
+	}
+	if len(empty) != 2 {
+		t.Fatalf("empty editor states = %d, want 2: %q", len(empty), tt.Texts())
+	}
+	rightmost := empty[0]
+	for _, r := range empty[1:] {
+		if r.X > rightmost.X {
+			rightmost = r
+		}
+	}
+	tt.ClickAt(rightmost.Center())
+	tt.Frame()
+	if got := a.lastEditor[dir]; got != second.cell {
+		t.Fatalf("last editor = %q, want the clicked empty %q", got, second.cell)
+	}
+
+	a.openEditorFile(path)
+	waitForAccessText(t, tt, "package one")
+	if p := a.editors[first]; p != nil && len(p.Tabs.Peek()) != 0 {
+		t.Errorf("the first file went to the first editor")
+	}
+	if got := len(a.editors[second].Tabs.Peek()); got != 1 {
+		t.Fatalf("the second editor has %d tags, want 1", got)
+	}
+}
+
 func TestEditorTagsScrollSideways(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()

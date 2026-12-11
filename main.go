@@ -85,12 +85,13 @@ type app struct {
 	closeTabMessage *ui.Signal[string]
 	pendingCloseID  int
 
-	// The editor panes show the files opened from the tree: editorTabs are
-	// the files open, each with its own editor, editorActive is the one
-	// showing, and editorTagScroll is where the tags of them show.
-	editorTabs      *ui.Signal[[]*editorTab]
-	editorActive    *ui.Signal[int]
-	editorTagScroll *ui.ScrollState
+	// The editor panes show the files opened from the tree: editors keeps,
+	// per editor pane of a workspace, the files open there, the one showing,
+	// and where their tags scroll. lastEditor remembers, per workspace, the
+	// pane the user viewed or edited last, where a file opened from the tree
+	// shows.
+	editors    map[editorKey]*editorPane
+	lastEditor map[string]string
 
 	// modelsConfigPath and configuredModels put the models models.json
 	// declares at the front of the model list.
@@ -127,11 +128,13 @@ type app struct {
 	pendingPane      *paneRef
 
 	// closeFile* is the confirmation closing an edited file raises;
-	// pendingCloseFile is the file it closes.
+	// pendingCloseFile is the file it closes, in the editor pane pendingCloseKey
+	// names.
 	closeFileOpen    *ui.Signal[bool]
 	closeFileTitle   *ui.Signal[string]
 	closeFileMessage *ui.Signal[string]
 	pendingCloseFile *editorTab
+	pendingCloseKey  editorKey
 
 	// pending is the extension dialog showing, and uiQueue the ones waiting
 	// their turn, each tied to the agent that asked.
@@ -171,6 +174,8 @@ func newApp(cfg config) *app {
 		autoStart:        true,
 		md:               markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
 		agents:           map[paneKey]*agent{},
+		editors:          map[editorKey]*editorPane{},
+		lastEditor:       map[string]string{},
 		splitSizes:       map[paneKey]*ui.Signal[float32]{},
 		infoOpen:         ui.NewSignal(false),
 		infoTitle:        ui.NewSignal(""),
@@ -321,6 +326,9 @@ func (a *app) closePane(key paneKey, path string) {
 	}
 	a.resetSplitSizes(path)
 	a.workspaces.Set(list)
+	if a.lastEditor[path] == key.cell {
+		delete(a.lastEditor, path)
+	}
 	a.persistConfig()
 
 	for k, g := range a.agents {

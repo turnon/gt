@@ -165,13 +165,18 @@ Anything after `--` is forwarded to pi, for example:
   their files show indented below. Hidden entries are left out.
 - **Editor and terminal panes.** Choosing a file in the tree shows it in an
   `editor` pane (`github.com/egoist/mygo/ui/editor`), read off the main thread,
-  with syntax highlighting, line numbers, and selection. Files up to 512 KiB
-  open for editing; larger files show a read-only copy. Every file opened there
-  gets a tag in the pane's header: choosing a tag shows that file again, its `×`
+  with syntax highlighting, line numbers, and selection. A workspace may hold
+  several editor panes, each with its own tags; gt remembers the editor pane
+  the user viewed or edited last, clicking a pane even when it is empty, and
+  shows the next file opened there, so a file goes to the editor the user is
+  working in rather than to every editor. Files up to 512 KiB open for
+  editing; larger files show a read-only copy. Every file opened there gets a
+  tag in the pane's header: choosing a tag shows that file again, its `×`
   closes it, and the tags scroll sideways with a horizontal scroll bar when they
   outgrow the pane. Each tag keeps its own carets, folds, and scroll, and a dot
-  marks unsaved changes. `⌘S` saves the file showing; closing an edited tag asks
-  whether to save, discard, or cancel. A `terminal` pane is a real terminal: the
+  marks unsaved changes. `⌘S` saves the file showing in the remembered editor;
+  closing an edited tag asks whether to save, discard, or cancel. A `terminal`
+  pane is a real terminal: the
   user's login shell in the workspace folder, with Ghostty's emulator
   (`github.com/egoist/mygo/plugins/terminal`), its
   scrollback, colors, selection, copy and paste, and links. Each terminal pane

@@ -47,6 +47,18 @@ func conversationPanes(n layoutNode) []layoutNode {
 	return panes
 }
 
+// editorPanes lists a layout's editor panes, in reading order.
+func editorPanes(n layoutNode) []layoutNode {
+	if n.Type == paneEditor {
+		return []layoutNode{n}
+	}
+	var panes []layoutNode
+	for _, child := range n.Children {
+		panes = append(panes, editorPanes(child)...)
+	}
+	return panes
+}
+
 // paneNew is the type of a pane a split has just made: it lists the kinds
 // it can become, and takes one when the user chooses it.
 const paneNew = "new"

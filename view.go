@@ -260,7 +260,7 @@ func (a *app) pane(tabID int, node layoutNode) {
 		case paneConversation:
 			a.conversationBody(key)
 		case paneEditor:
-			a.editorBody()
+			a.editorBody(key)
 		case paneTerminal:
 			a.terminalBody(key)
 		case paneNew:
@@ -281,7 +281,7 @@ func (a *app) paneHeader(node layoutNode, key paneKey) {
 	ui.Row().Style(paneHeaderRow).Children(func() {
 		ui.Text(title).Style(paneTitle)
 		if node.Type == paneEditor {
-			a.editorTags()
+			a.editorTags(key)
 		} else {
 			ui.Spacer()
 		}
@@ -344,13 +344,20 @@ func (a *app) conversationBody(key paneKey) {
 // editorTags is the strip of open files in an editor pane's header: one
 // tag per file, the chosen one checked, each with the cross that closes
 // it. The strip scrolls sideways when the tags need more room than the
-// pane has.
-func (a *app) editorTags() {
-	tabs := ui.TabsBase(a.editorActive)
-	tabs.List.Style(editorTagList).KeepScrollbars(true).TrackScroll(a.editorTagScroll).Children(func() {
-		for i, f := range a.editorTabs.Get() {
+// pane has. Choosing or pressing a tag makes the pane the last one viewed.
+func (a *app) editorTags(key paneKey) {
+	ek := a.editorKeyAt(key)
+	p := a.editorPaneAt(ek)
+	tabs := ui.TabsBase(p.Active)
+	tabs.List.Style(editorTagList).KeepScrollbars(true).TrackScroll(p.TagScroll).Children(func() {
+		for i, f := range p.Tabs.Get() {
 			i, f := i, f
 			el := tabs.Tab().Style(editorTag).Label("Open " + f.Name).Tooltip(f.Path)
+			el.OnPress(func(down bool) {
+				if down {
+					a.noteEditor(ek)
+				}
+			})
 			el.Children(func() {
 				ui.Show(f.Modified, func() {
 					ui.Text("●").Label("Unsaved changes").Style(editorTagDirty)
@@ -363,34 +370,52 @@ func (a *app) editorTags() {
 						}
 						return "Close " + f.Name
 					}).
-					OnClick(func() { a.askCloseEditorFile(i) })
+					OnClick(func() { a.askCloseEditorFile(ek, i) })
 			})
 		}
 	})
 }
 
-func (a *app) editorBody() {
-	tab := a.activeEditorTab()
-	if tab == nil {
-		ui.Text("Select a file in the tree.").Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted))
-		return
-	}
-	ui.Text(tab.Path).Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted))
-	ui.Show(func() bool { return tab.Err.Get() != "" }, func() {
-		ui.Text(tab.Err).Style(errorText)
-	})
-	ui.Show(func() bool { return tab.Truncated.Get() }, func() {
-		ui.Text("This file is larger than 512 KiB; showing a read-only copy.").Style(small)
-	})
-	// The tag's mark follows the buffer's saved text, as undo can take an
-	// edit back to it.
-	ui.Watch(func() uint64 { return tab.State.Version() }, func(_, _ uint64) {
-		tab.Modified.Set(tab.State.Buffer.Modified())
-	})
-	ui.Dynamic(func() {
-		if tab := a.activeEditorTab(); tab != nil {
-			editor.View(tab.State).Style(editorBox)
+// editorBody shows the file the editor pane's chosen tag holds.
+func (a *app) editorBody(key paneKey) {
+	ek := a.editorKeyAt(key)
+	p := a.editorPaneAt(ek)
+	body := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(6))
+	// A press anywhere in the pane, on its path, or on its empty state makes
+	// it the editor viewed last; the editor itself says so on its own presses.
+	body.OnPointer(func(ui.PointerEvent) { a.noteEditor(ek) })
+	body.Children(func() {
+		tab := p.activeTab()
+		if tab == nil {
+			ui.Text("Select a file in the tree.").Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted))
+			return
 		}
+		ui.Text(tab.Path).Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted))
+		ui.Show(func() bool { return tab.Err.Get() != "" }, func() {
+			ui.Text(tab.Err).Style(errorText)
+		})
+		ui.Show(func() bool { return tab.Truncated.Get() }, func() {
+			ui.Text("This file is larger than 512 KiB; showing a read-only copy.").Style(small)
+		})
+		// The tag's mark follows the buffer's saved text, as undo can take an
+		// edit back to it. Moving the caret or editing also makes the pane the
+		// one viewed last, where the next file opened shows.
+		used := false
+		ui.Watch(func() uint64 { return tab.State.Version() }, func(_, _ uint64) {
+			tab.Modified.Set(tab.State.Buffer.Modified())
+			if used {
+				a.noteEditor(ek)
+			}
+			used = true
+		})
+		ui.Dynamic(func() {
+			if tab := a.editorPaneAt(ek).activeTab(); tab != nil {
+				ed := editor.View(tab.State).Style(editorBox)
+				// A press anywhere in the editor makes its pane the last one
+				// viewed, even before the caret moves.
+				ed.OnPointer(func(ui.PointerEvent) { a.noteEditor(ek) })
+			}
+		})
 	})
 }
 
