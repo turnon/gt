@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -23,65 +22,74 @@ type config struct {
 	streamingBehavior string
 }
 
-// app is the window's state: signals the view follows, and the long-lived
-// pi child process they describe.
+// app is the window: the tabs and workspaces it shows, the dialogs over
+// them, and one pi agent per conversation pane.
 type app struct {
-	cfg  config
-	win  *mygo.Window
-	c    *ui.Context
-	md   markdown.Options
-	next int
+	cfg config
+	win *mygo.Window
+	c   *ui.Context
+	md  markdown.Options
 
-	// sessionsDir is where pi stores this project's sessions, for the sidebar.
-	sessionsDir string
+	// defaultPath is the folder gt was started in, which the conversation
+	// falls back to when no tab is open.
+	defaultPath string
+
+	// agents are the conversation panes' pi processes, made when a pane is
+	// first drawn and stopped when the pane or its tab closes. splitSizes
+	// are the dividers of the layout splits, by tab and node.
+	agents     map[paneKey]*agent
+	splitSizes map[paneKey]*ui.Signal[float32]
+
+	// sheetAgent is the pane whose status bar raised the model, thinking, or
+	// session sheet; dialogAgent falls back to the active tab's first
+	// conversation.
+	sheetAgent *agent
+
+	// configPath is ~/.gt97.json. configured says the file has been read,
+	// so an empty tab list shows the empty state rather than the test and
+	// first-run conversation view.
+	configPath string
+	configured bool
+
+	// tabs are the open tabs, and activeTab the one showing. workspaces are
+	// the configured workspaces, each with its layout. workspaceRoots is the
+	// file tree of those workspaces; filesExpanded holds the folders the tree
+	// has open, and fileSel the row the user chose. workspaceErr says why the
+	// workspace file could not be read.
+	tabs           *ui.Signal[[]tab]
+	activeTab      *ui.Signal[int]
+	workspaces     *ui.Signal[[]workspace]
+	workspaceRoots *ui.Signal[[]*fileNode]
+	filesExpanded  *ui.Set[string]
+	fileSel        *ui.Signal[string]
+	workspaceErr   string
+	nextTabID      int
+
+	// addTabOpen, addTabPath and addTabErr are the new-tab panel. closeTab*
+	// is the confirmation that closing a tab raises; pendingCloseID names
+	// the tab it closes.
+	addTabOpen      *ui.Signal[bool]
+	addTabPath      *ui.Signal[string]
+	addTabErr       *ui.Signal[string]
+	closeTabOpen    *ui.Signal[bool]
+	closeTabTitle   *ui.Signal[string]
+	closeTabMessage *ui.Signal[string]
+	pendingCloseID  int
+
+	// The editor pane shows the file chosen in the tree: editorPath names
+	// it, editorText holds what it read, and editorErr why it could not.
+	editorPath *ui.Signal[string]
+	editorText *ui.Signal[string]
+	editorErr  *ui.Signal[string]
+	editorLoad int
 
 	// modelsConfigPath and configuredModels put the models models.json
 	// declares at the front of the model list.
 	modelsConfigPath string
 	configuredModels []string
 
-	// started guards the RPC child and its goroutines.
-	started   bool
 	autoStart bool
 	closing   bool
-
-	client *Client
-
-	// exec sends one command. The real one queues it on a worker so the
-	// main thread, which answers extension dialogs, never waits for pi.
-	exec func(cmdType string, fields map[string]any, done func(*Response, error))
-
-	// replyHook sees extension UI answers before they go to pi, for tests.
-	replyHook func(id string, payload map[string]any)
-
-	queue       chan func()
-	queueMu     sync.Mutex
-	queueClosed bool
-	drained     chan struct{}
-
-	entries *ui.Signal[[]*entry]
-	input   *ui.Signal[string]
-	busy    *ui.Signal[bool]
-
-	connected *ui.Signal[bool]
-	fatal     *ui.Signal[string]
-
-	modelKey   *ui.Signal[string]
-	modelLabel *ui.Signal[string]
-	models     *ui.Signal[[]modelInfo]
-
-	thinking       *ui.Signal[string]
-	thinkingLevels *ui.Signal[[]string]
-
-	sessionID   *ui.Signal[string]
-	sessionPath *ui.Signal[string]
-	sessionName *ui.Signal[string]
-	sessions    *ui.Signal[[]sessionInfo]
-	sessionSel  *ui.Signal[string]
-	stats       *ui.Signal[statsInfo]
-	queueLine   *ui.Signal[string]
-	statuses    *ui.Signal[map[string]string]
-	widgets     *ui.Signal[[]string]
 
 	// Overlays.
 	infoOpen  *ui.Signal[bool]
@@ -95,78 +103,334 @@ type app struct {
 	pickTitle *ui.Signal[string]
 	pickItems *ui.Signal[[]pickItem]
 
-	// modelOpen and thinkingOpen are the choice sheets raised from the
-	// status bar, with what is typed in the model sheet's filter.
+	// modelOpen, thinkingOpen and sessionOpen are the choice sheets raised
+	// from the status bar, with what is typed in the model sheet's filter.
 	modelOpen    *ui.Signal[bool]
 	modelQuery   *ui.Signal[string]
 	thinkingOpen *ui.Signal[bool]
+	sessionOpen  *ui.Signal[bool]
 
-	pending *ui.Signal[*ExtensionUIRequest]
-	uiQueue []ExtensionUIRequest
+	// closePane* is the confirmation closing a sub-window raises; pendingPane
+	// names the pane and workspace it closes.
+	closePaneOpen    *ui.Signal[bool]
+	closePaneTitle   *ui.Signal[string]
+	closePaneMessage *ui.Signal[string]
+	pendingPane      *paneRef
 
-	// Streaming state of the assistant message being received.
-	textEntries  map[int]*entry
-	thinkEntries map[int]*entry
-	toolEntries  map[string]*entry
-	liveBash     *entry
+	// pending is the extension dialog showing, and uiQueue the ones waiting
+	// their turn, each tied to the agent that asked.
+	pending *ui.Signal[*uiAsk]
+	uiQueue []*uiAsk
+}
 
-	list     *ui.ListElement[*entry, int]
-	composer *ui.TextAreaElement
+// paneKey names one conversation pane: a tab and a layout node of that
+// tab's workspace. Each conversation pane has its own agent, so two panes
+// in one workspace talk to two pi processes.
+type paneKey struct {
+	tab  int
+	cell string
+}
 
-	runStart time.Time
-	runUsage Usage
-	haveUse  bool
+// defaultPaneKey is the conversation of a window with no tabs: the folder
+// gt was started in.
+var defaultPaneKey = paneKey{tab: 0, cell: "conversation"}
+
+// paneRef is one pane's place, kept while its closure is confirmed.
+type paneRef struct {
+	key  paneKey
+	path string
+}
+
+// uiAsk is one extension dialog, with the agent whose extension asked, so
+// the answer goes back to the right pi process.
+type uiAsk struct {
+	ag  *agent
+	req ExtensionUIRequest
 }
 
 func newApp(cfg config) *app {
 	a := &app{
-		cfg:            cfg,
-		autoStart:      true,
-		md:             markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
-		entries:        ui.NewSignalFunc[[]*entry](nil, nil),
-		input:          ui.NewSignal(""),
-		busy:           ui.NewSignal(false),
-		connected:      ui.NewSignal(false),
-		fatal:          ui.NewSignal(""),
-		modelKey:       ui.NewSignal(""),
-		modelLabel:     ui.NewSignal("model"),
-		models:         ui.NewSignalFunc[[]modelInfo](nil, nil),
-		thinking:       ui.NewSignal(""),
-		thinkingLevels: ui.NewSignalFunc[[]string](nil, nil),
-		sessionID:      ui.NewSignal(""),
-		sessionPath:    ui.NewSignal(""),
-		sessionName:    ui.NewSignal(""),
-		sessions:       ui.NewSignalFunc[[]sessionInfo](nil, nil),
-		sessionSel:     ui.NewSignal(""),
-		stats:          ui.NewSignal(statsInfo{}),
-		queueLine:      ui.NewSignal(""),
-		statuses:       ui.NewSignalFunc(map[string]string{}, nil),
-		widgets:        ui.NewSignalFunc[[]string](nil, nil),
-		infoOpen:       ui.NewSignal(false),
-		infoTitle:      ui.NewSignal(""),
-		infoBody:       ui.NewSignal(""),
-		nameOpen:       ui.NewSignal(false),
-		nameDraft:      ui.NewSignal(""),
-		pickOpen:       ui.NewSignal(false),
-		pickTitle:      ui.NewSignal(""),
-		pickItems:      ui.NewSignalFunc[[]pickItem](nil, nil),
-		modelOpen:      ui.NewSignal(false),
-		modelQuery:     ui.NewSignal(""),
-		thinkingOpen:   ui.NewSignal(false),
-		pending:        ui.NewSignal[*ExtensionUIRequest](nil),
-		queue:          make(chan func(), 64),
-		drained:        make(chan struct{}),
-		textEntries:    map[int]*entry{},
-		thinkEntries:   map[int]*entry{},
-		toolEntries:    map[string]*entry{},
+		cfg:              cfg,
+		autoStart:        true,
+		md:               markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
+		agents:           map[paneKey]*agent{},
+		splitSizes:       map[paneKey]*ui.Signal[float32]{},
+		infoOpen:         ui.NewSignal(false),
+		infoTitle:        ui.NewSignal(""),
+		infoBody:         ui.NewSignal(""),
+		nameOpen:         ui.NewSignal(false),
+		nameDraft:        ui.NewSignal(""),
+		pickOpen:         ui.NewSignal(false),
+		pickTitle:        ui.NewSignal(""),
+		pickItems:        ui.NewSignalFunc[[]pickItem](nil, nil),
+		modelOpen:        ui.NewSignal(false),
+		modelQuery:       ui.NewSignal(""),
+		thinkingOpen:     ui.NewSignal(false),
+		sessionOpen:      ui.NewSignal(false),
+		closePaneOpen:    ui.NewSignal(false),
+		closePaneTitle:   ui.NewSignal(""),
+		closePaneMessage: ui.NewSignal(""),
+		workspaceRoots:   ui.NewSignalFunc[[]*fileNode](nil, nil),
+		filesExpanded:    ui.NewSet[string](),
+		fileSel:          ui.NewSignal(""),
+		pending:          ui.NewSignal[*uiAsk](nil),
 	}
-	a.exec = a.remoteCommand
+	a.newWorkspaceSignals()
+	a.configPath = gtConfigPath()
 	a.modelsConfigPath = modelsConfigPath()
 	a.configuredModels = configuredModelsFrom(a.modelsConfigPath)
 	if cwd, err := os.Getwd(); err == nil {
-		a.sessionsDir = sessionsDirForCwd(cwd)
+		a.defaultPath = cwd
 	}
 	return a
+}
+
+// agentAt returns the agent of one conversation pane, making it on first
+// use. A tab of 0 is the window without tabs, which talks in the folder gt
+// was started in.
+func (a *app) agentAt(key paneKey) *agent {
+	if g := a.agents[key]; g != nil {
+		return g
+	}
+	path := a.defaultPath
+	if key.tab != 0 {
+		if t := a.tabByID(key.tab); t != nil {
+			path = t.Path
+		}
+	}
+	g := newAgent(a, path)
+	g.key = key
+	a.agents[key] = g
+	return g
+}
+
+// primaryAgent returns the conversation the window's shortcuts act on: the
+// active tab's first conversation pane, or the folder gt was started in
+// when no tab is open. There is none while a configured window has no tabs.
+func (a *app) primaryAgent() *agent {
+	tabs := a.tabs.Peek()
+	if len(tabs) == 0 {
+		if a.configured {
+			return nil
+		}
+		return a.agentAt(defaultPaneKey)
+	}
+	i := a.activeTab.Peek()
+	if i < 0 || i >= len(tabs) {
+		i = 0
+	}
+	t := tabs[i]
+	for _, node := range conversationPanes(a.workspaceLayout(t.Path)) {
+		if node.ID == "" {
+			continue
+		}
+		return a.agentAt(paneKey{tab: t.ID, cell: node.ID})
+	}
+	return nil
+}
+
+// dialogAgent returns the agent a model, thinking, or session sheet speaks
+// for: the pane that raised it, else the primary conversation.
+func (a *app) dialogAgent() *agent {
+	if a.sheetAgent != nil {
+		return a.sheetAgent
+	}
+	return a.primaryAgent()
+}
+
+// withAgent runs fn on the primary agent, if there is one.
+func (a *app) withAgent(fn func(*agent)) {
+	if g := a.primaryAgent(); g != nil {
+		fn(g)
+	}
+}
+
+// panePath is the workspace folder a pane belongs to.
+func (a *app) panePath(key paneKey) string {
+	if key.tab == 0 {
+		return a.defaultPath
+	}
+	if t := a.tabByID(key.tab); t != nil {
+		return t.Path
+	}
+	return ""
+}
+
+// askClosePane asks before closing one sub-window.
+func (a *app) askClosePane(key paneKey, kind string) {
+	path := a.panePath(key)
+	a.pendingPane = &paneRef{key: key, path: path}
+	a.closePaneTitle.Set(fmt.Sprintf("Close %s pane?", kind))
+	message := path + "\nThe sub-window is removed from the workspace layout."
+	if kind == paneConversation {
+		message = path + "\nThe sub-window is removed, and its pi agent stops."
+	}
+	a.closePaneMessage.Set(message)
+	a.closePaneOpen.Set(true)
+}
+
+// closePendingPane closes the sub-window the confirmation dialog named.
+func (a *app) closePendingPane() {
+	ref := a.pendingPane
+	a.pendingPane = nil
+	if ref == nil {
+		return
+	}
+	a.closePane(ref.key, ref.path)
+}
+
+// closePane removes a pane from its workspace's layout, saves the change,
+// and stops the agents that pane owned in every tab showing the workspace.
+func (a *app) closePane(key paneKey, path string) {
+	list := append([]workspace(nil), a.workspaces.Peek()...)
+	for i := range list {
+		if list[i].Path != path {
+			continue
+		}
+		root := *defaultLayout()
+		if list[i].Layout != nil {
+			root = *list[i].Layout
+		}
+		root = removeLayoutNode(root, key.cell)
+		list[i].Layout = &root
+		break
+	}
+	a.resetSplitSizes(path)
+	a.workspaces.Set(list)
+	a.persistConfig()
+
+	for k, g := range a.agents {
+		if k.cell != key.cell || a.panePath(k) != path {
+			continue
+		}
+		a.stopAgent(k, g)
+	}
+}
+
+// resetSplitSizes forgets the divider positions of the tabs showing a
+// workspace, so that after a pane closes the panes left share their room
+// anew instead of keeping the shares the closing pane left behind.
+func (a *app) resetSplitSizes(path string) {
+	for key := range a.splitSizes {
+		if key.tab == 0 {
+			continue
+		}
+		if t := a.tabByID(key.tab); t != nil && t.Path == path {
+			delete(a.splitSizes, key)
+		}
+	}
+}
+
+// splitPane wraps one pane in a new split, placing a new pane on side of
+// it, and saves the layout. The new pane lists what it can become.
+func (a *app) splitPane(key paneKey, side splitDirection) {
+	if key.tab == 0 || key.cell == "" {
+		return
+	}
+	t := a.tabByID(key.tab)
+	if t == nil {
+		return
+	}
+
+	list := append([]workspace(nil), a.workspaces.Peek()...)
+	for i := range list {
+		if list[i].Path != t.Path {
+			continue
+		}
+		root := *defaultLayout()
+		if list[i].Layout != nil {
+			root = *list[i].Layout
+		}
+		next, ok := splitLayoutNode(root, key.cell, paneNew, side)
+		if !ok {
+			return
+		}
+		list[i].Layout = &next
+		a.workspaces.Set(list)
+		a.persistConfig()
+		return
+	}
+}
+
+// choosePaneType turns a freshly split pane into the kind the user picked
+// from its centered list, and saves the layout.
+func (a *app) choosePaneType(key paneKey, kind string) {
+	if key.tab == 0 || key.cell == "" {
+		return
+	}
+	kind = normalizePaneType(kind)
+	if kind == "" || kind == paneNew {
+		return
+	}
+	t := a.tabByID(key.tab)
+	if t == nil {
+		return
+	}
+
+	list := append([]workspace(nil), a.workspaces.Peek()...)
+	for i := range list {
+		if list[i].Path != t.Path {
+			continue
+		}
+		root := *defaultLayout()
+		if list[i].Layout != nil {
+			root = *list[i].Layout
+		}
+		pane, ok := findLayoutNode(root, key.cell)
+		if !ok || pane.Type != paneNew {
+			return
+		}
+		pane.Type = kind
+		next, ok := replaceLayoutNode(root, key.cell, pane)
+		if !ok {
+			return
+		}
+		list[i].Layout = &next
+		a.workspaces.Set(list)
+		a.persistConfig()
+		return
+	}
+}
+
+// stopAgent forgets an agent and closes its pi process off the main thread.
+func (a *app) stopAgent(key paneKey, g *agent) {
+	delete(a.agents, key)
+	if a.sheetAgent == g {
+		a.sheetAgent = nil
+	}
+	g.closing = true
+	go g.shutdown()
+}
+
+// closeTabAgents stops the agents of a tab that is closing, and forgets
+// its split sizes.
+func (a *app) closeTabAgents(id int) {
+	for k, g := range a.agents {
+		if k.tab != id {
+			continue
+		}
+		a.stopAgent(k, g)
+	}
+	for k := range a.splitSizes {
+		if k.tab == id {
+			delete(a.splitSizes, k)
+		}
+	}
+}
+
+// post hands fn to the main thread.
+func (a *app) post(fn func()) {
+	if a.c == nil {
+		return
+	}
+	a.c.Post(fn)
+}
+
+// toast shows a transient message over the window.
+func (a *app) toast(msg string) {
+	if a.c != nil {
+		a.c.Toast(msg)
+	}
 }
 
 func main() {
@@ -254,7 +518,27 @@ func run(cfg config) error {
 		}
 	}
 
+	cwd, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("working directory: %w", err)
+	}
+	configPath := gtConfigPath()
+	wsCfg, workspaceErr := loadConfig(configPath, cwd)
+
 	a := newApp(cfg)
+	a.defaultPath = cwd
+	a.configPath = configPath
+	if workspaceErr != nil {
+		a.workspaceErr = workspaceErr.Error()
+	}
+	a.setConfig(wsCfg)
+	if workspaceErr == nil && configPath != "" {
+		// Save the normalized file, so an old workspaces-only file gains
+		// its tabs and layouts.
+		if err := writeConfig(configPath, wsCfg); err != nil && a.workspaceErr == "" {
+			a.workspaceErr = err.Error()
+		}
+	}
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "gt",
@@ -273,115 +557,28 @@ func run(cfg config) error {
 	return mygo.App.Run()
 }
 
-// start launches pi and the goroutines that deliver its records to the
-// main thread. It runs once, from the view.
-func (a *app) start() {
-	if a.started || !a.autoStart {
-		return
-	}
-	a.started = true
-
-	client, err := StartRPC(a.cfg.piBin, a.cfg.piArgs)
-	if err != nil {
-		a.fatal.Set(err.Error())
-		a.pushError("could not start pi: %v", err)
-		return
-	}
-	a.client = client
-	a.connected.Set(true)
-	a.pushNotice("Connected to %s %s", a.cfg.piBin, strings.Join(a.cfg.piArgs, " "))
-
-	go a.worker()
-	go a.readEvents()
-	a.refreshState()
-	a.refreshModels()
-	a.refreshThinkingLevels()
-	a.refreshStats()
-	a.refreshSessions()
-}
-
-func (a *app) readEvents() {
-	c := a.client
-	go func() {
-		for ev := range c.Events {
-			ev := ev
-			a.post(func() { a.handleEvent(ev) })
-		}
-	}()
-	go func() {
-		for req := range c.UI {
-			req := req
-			a.post(func() { a.handleUI(req) })
-		}
-	}()
-	go func() {
-		<-c.ReadDone
-		a.post(a.disconnected)
-	}()
-}
-
-func (a *app) disconnected() {
-	if a.closing {
-		return
-	}
-	a.connected.Set(false)
-	a.busy.Set(false)
-	a.pushError("pi exited")
-}
-
-func (a *app) post(fn func()) {
-	if a.c == nil {
-		return
-	}
-	a.c.Post(fn)
-}
-
-func (a *app) remoteCommand(cmdType string, fields map[string]any, done func(*Response, error)) {
-	job := func() {
-		if a.client == nil {
-			if done != nil {
-				a.post(func() { done(nil, errors.New("pi is not running")) })
-			}
-			return
-		}
-		resp, err := a.client.Command(cmdType, fields)
-		if done != nil {
-			a.post(func() { done(resp, err) })
-		}
-	}
-	a.enqueue(job)
-}
-
-func (a *app) enqueue(job func()) {
-	a.queueMu.Lock()
-	defer a.queueMu.Unlock()
-	if a.queueClosed {
-		return
-	}
-	a.queue <- job
-}
-
-func (a *app) worker() {
-	for job := range a.queue {
-		job()
-	}
-	close(a.drained)
-}
-
-// shutdown stops taking work, lets queued commands finish, and closes pi.
+// shutdown closes every agent's pi process, waiting for them together.
 func (a *app) shutdown() {
-	a.queueMu.Lock()
-	if !a.queueClosed {
-		a.queueClosed = true
-		close(a.queue)
+	list := make([]*agent, 0, len(a.agents))
+	for _, g := range a.agents {
+		g.closing = true
+		list = append(list, g)
 	}
-	a.queueMu.Unlock()
-
+	var wg sync.WaitGroup
+	for _, g := range list {
+		wg.Add(1)
+		go func(g *agent) {
+			defer wg.Done()
+			g.shutdown()
+		}(g)
+	}
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
 	select {
-	case <-a.drained:
-	case <-time.After(5 * time.Second):
-	}
-	if a.client != nil {
-		a.client.Close()
+	case <-done:
+	case <-time.After(20 * time.Second):
 	}
 }

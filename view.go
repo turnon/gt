@@ -16,24 +16,28 @@ var suggestions = []string{
 	"Run the tests and fix failures",
 }
 
-// sidebarWidth is the width of the sessions sidebar. The model sheet spans
-// the main column, the width the status bar has.
-const sidebarWidth = 244
-
 var (
 	page             = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
-	sidebar          = s.Of(s.Direction(s.Vertical), s.Width(sidebarWidth), s.Height(s.Fill), s.Gap(8), s.Padding(12), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
-	sidebarHead      = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Padding(2, 4, 6, 4))
-	newSessionButton = s.Of(s.FontSize(13), s.Padding(7, 10), s.Radius(8), s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
-	sessionList      = s.Of(s.Grow(1), s.MinHeight(0), s.Gap(2))
-	sessionRowStyle  = s.Of(s.Width(s.Fill), s.Padding(7, 8), s.Gap(2), s.Radius(8))
-	sessionHead      = s.Of(s.FontSize(13), s.MaxLines(1))
-	sessionSub       = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+	header           = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.Padding(6, 10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
+	tabList          = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.MinWidth(0.01))
+	tabStyle         = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(6, 10), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
+	tabText          = s.Of(s.FontSize(13), s.MaxLines(1), s.MaxWidth(220))
+	tabClose         = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
+	addTabButton     = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+	pane             = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(6), s.Padding(10), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	paneTitle        = s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+	paneHeaderRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill))
+	paneClose        = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
+	mainEmpty        = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
+	workspaceList    = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
+	workspaceRoot    = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
+	workspaceDir     = s.Of(s.FontSize(12), s.MaxLines(1))
+	workspaceFile    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+	emptyHead        = s.Of(s.FontSize(13), s.MaxLines(1))
+	emptySub         = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
 	mainColumn       = s.Of(s.Grow(1), s.MinWidth(0.01), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Vertical))
-	title            = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
 	muted            = s.TextColor(s.Palette.TextMuted)
 	small            = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	toolButton       = s.Of(s.FontSize(13), s.Padding(6, 10), s.Radius(8), s.Width(s.Fill))
 	body             = s.Of(s.Grow(1), s.MinHeight(0))
 	welcome          = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(40, 24))
 	greeting         = s.Of(s.FontSize(30), s.FontWeight(s.Bold))
@@ -68,28 +72,30 @@ var (
 func (a *app) view() {
 	a.c = ui.Current()
 
-	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.newSession() })
+	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.withAgent((*agent).newSession) })
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
-		if a.composer != nil {
-			a.composer.Focus()
-		}
+		a.withAgent(func(g *agent) {
+			if g.composer != nil {
+				g.composer.Focus()
+			}
+		})
 	})
 	ui.Shortcut(0, ui.KeyEscape, func() {
-		if a.busy.Peek() {
-			a.abort()
-		}
+		a.withAgent(func(g *agent) {
+			if g.busy.Peek() {
+				g.abort()
+			}
+		})
 	})
-	ui.Shortcut(ui.Cmd, ui.KeyM, a.showModelPicker)
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, a.showThinkingPicker)
+	ui.Shortcut(ui.Cmd, ui.KeyM, func() { a.withAgent((*agent).showModelPicker) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, func() { a.withAgent((*agent).showThinkingPicker) })
+	a.watchSelectedFile()
 
 	ui.Column().Style(page).Children(func() {
+		a.header()
 		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-			a.sidebar()
 			ui.Column().Style(mainColumn).Children(func() {
-				a.body()
-				a.widgetArea()
-				a.composerArea()
-				a.statusArea()
+				ui.Dynamic(a.layoutBody)
 			})
 		})
 		a.infoDialog()
@@ -97,63 +103,318 @@ func (a *app) view() {
 		a.pickerDialog()
 		a.modelSheet()
 		a.thinkingSheet()
-		ui.DialogFor(a.pending, func(req *ExtensionUIRequest, panel ui.Element) {
-			a.extensionDialog(req, panel)
+		a.sessionSheet()
+		a.addTabDialog()
+		a.closeTabDialog()
+		a.closePaneDialog()
+		ui.DialogFor(a.pending, func(ask *uiAsk, panel ui.Element) {
+			a.extensionDialog(ask, panel)
 		})
 	})
 
-	// Start after the view is made: starting writes signals, which a view's
-	// own body may not do.
+}
+
+// header is the row of tabs, with the button that opens another.
+func (a *app) header() {
+	ui.Row().Style(header).Children(func() {
+		ui.Dynamic(func() {
+			open := a.tabs.Get()
+			tabs := ui.TabsBase(a.activeTab)
+			tabs.List.Style(tabList).Children(func() {
+				for _, t := range open {
+					t := t
+					el := tabs.Tab().Style(tabStyle).Label(tabTitle(t))
+					el.Children(func() {
+						ui.Text(tabTitle(t)).Style(tabText).Tooltip(t.Path)
+						ui.Button("×").Style(tabClose).Label("Close tab").Tooltip("Close tab").
+							OnClick(func() { a.askCloseTab(t.ID) })
+					})
+				}
+			})
+		})
+		ui.Spacer()
+		ui.Button("+").Style(addTabButton).Label("New tab").Tooltip("New tab").OnClick(a.showAddTab)
+	})
+}
+
+// layoutBody draws the active tab's sub-windows, or the welcome view when
+// there is no tab yet.
+func (a *app) layoutBody() {
+	tabs := a.tabs.Get()
+	if len(tabs) == 0 {
+		if a.configured {
+			ui.Column().Style(mainEmpty).Children(func() {
+				ui.Text("No tabs open").Style(emptyHead)
+				ui.Text("Press + to open a workspace in a tab.").Style(emptySub)
+			})
+			return
+		}
+		a.pane(0, layoutNode{ID: defaultPaneKey.cell, Type: paneConversation})
+		return
+	}
+
+	i := a.activeTab.Get()
+	if i < 0 || i >= len(tabs) {
+		i = 0
+	}
+	ws := workspaceByPath(a.workspaces.Get(), tabs[i].Path)
+	layout := *defaultLayout()
+	if ws != nil && ws.Layout != nil {
+		layout = *ws.Layout
+	}
+	a.renderLayout(layout, tabs[i].ID)
+}
+
+// renderLayout lays the sub-windows out as the layout tree says: a split
+// divides its room between its children, and each pane takes the room its
+// split gives it. tabID names the tab the panes belong to, so their
+// conversations have their own agents.
+func (a *app) renderLayout(root layoutNode, tabID int) {
+	if !hasLayoutPanes(root) {
+		ui.Column().Style(mainEmpty).Children(func() {
+			ui.Text("No sub-windows").Style(emptyHead)
+			ui.Text("Use a pane's menu to split it, or add panes to ~/.gt97.json.").Style(emptySub)
+		})
+		return
+	}
+	ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Padding(8))).Children(func() {
+		a.renderLayoutNode(root, tabID)
+	})
+}
+
+// renderLayoutNode draws one node of a layout: a pane, or a split of its
+// children.
+func (a *app) renderLayoutNode(node layoutNode, tabID int) {
+	if node.isLeaf() {
+		a.pane(tabID, node)
+		return
+	}
+	if len(node.Children) == 0 {
+		return
+	}
+	a.renderLayoutChildren(tabID, node.ID, node.Children, node.Layout == "vertical")
+}
+
+// renderLayoutChildren divides the room between children with mygo's
+// Split, the first child against the rest: size is a percentage, and a
+// split with more than two children nests another split for the rest.
+func (a *app) renderLayoutChildren(tabID int, key string, children []layoutNode, vertical bool) {
+	if len(children) == 1 {
+		a.renderLayoutNode(children[0], tabID)
+		return
+	}
+	first, rest := children[0], children[1:]
+	size := a.splitSize(tabID, key, len(children))
+	restKey := key + "/" + first.ID
+	second := func() {
+		a.renderLayoutChildren(tabID, restKey, rest, vertical)
+	}
+	var split *ui.SplitElement
+	if vertical {
+		split = ui.SplitVerticalPercent(size, func() { a.renderLayoutNode(first, tabID) }, second)
+	} else {
+		split = ui.SplitPercent(size, func() { a.renderLayoutNode(first, tabID) }, second)
+	}
+	split.Style(s.Width(s.Fill), s.Height(s.Fill))
+	split.Gap(8).Reset(float32(100) / float32(len(children)))
+}
+
+// splitSize is the divider size of one split, kept across redraws so a
+// divider the user dragged stays where they left it. Its percentage starts
+// even: one share of the room for each child.
+func (a *app) splitSize(tabID int, key string, children int) *ui.Signal[float32] {
+	if a.splitSizes == nil {
+		a.splitSizes = map[paneKey]*ui.Signal[float32]{}
+	}
+	at := paneKey{tab: tabID, cell: key}
+	if size := a.splitSizes[at]; size != nil {
+		return size
+	}
+	size := ui.NewSignal(float32(100) / float32(children))
+	a.splitSizes[at] = size
+	return size
+}
+
+// pane makes one sub-window of the layout: a column titled with its type,
+// carrying a context menu and the cross that closes it.
+func (a *app) pane(tabID int, node layoutNode) {
+	key := paneKey{tab: tabID, cell: node.ID}
+	el := ui.Column().Style(pane)
+	if key.tab != 0 && key.cell != "" {
+		el.PopoverMenu(func(m *ui.Menu) { a.paneMenu(m, key, node.Type) })
+	}
+	el.Children(func() {
+		a.paneHeader(node, key)
+		switch node.Type {
+		case paneTree:
+			a.workspaceTree()
+		case paneConversation:
+			a.conversationBody(key)
+		case paneEditor:
+			a.editorBody()
+		case paneTerminal:
+			a.terminalBody()
+		case paneNew:
+			a.choosePaneBody(key)
+		default:
+			ui.Text("Unknown sub-window type.").Style(emptySub)
+		}
+	})
+}
+
+// paneHeader is a sub-window's title bar: its menu, and the cross that
+// closes it.
+func (a *app) paneHeader(node layoutNode, key paneKey) {
+	title := node.Type
+	if node.Type == paneNew {
+		title = "new pane"
+	}
+	ui.Row().Style(paneHeaderRow).Children(func() {
+		ui.Text(title).Style(paneTitle)
+		ui.Spacer()
+		if key.tab == 0 || key.cell == "" {
+			return
+		}
+		ui.Button("⋯").Style(paneClose).Label("Pane menu").
+			Tooltip("Split or close this sub-window").
+			PopoverMenuButton(func(m *ui.Menu) { a.paneMenu(m, key, node.Type) })
+		ui.Button("×").Style(paneClose).Label("Close " + node.Type + " pane").
+			Tooltip("Close this " + node.Type + " sub-window").
+			OnClick(func() { a.askClosePane(key, node.Type) })
+	})
+}
+
+// paneMenu is the context menu of a sub-window: split it on a side, or
+// close it.
+func (a *app) paneMenu(m *ui.Menu, key paneKey, kind string) {
+	m.Submenu("Split", func(m *ui.Menu) {
+		for _, side := range []splitDirection{splitLeft, splitRight, splitUp, splitDown} {
+			side := side
+			m.Item(side.label()).OnClick(func() { a.splitPane(key, side) })
+		}
+	})
+	m.Separator()
+	m.Item("Close").OnClick(func() { a.askClosePane(key, kind) })
+}
+
+// choosePaneBody fills a freshly split pane with the kinds it can show,
+// centered in its room. Choosing one turns the pane into that kind.
+func (a *app) choosePaneBody(key paneKey) {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
+		ui.Text("Open a pane").Style(s.FontSize(16), s.FontWeight(s.Bold))
+		ui.Text("Choose what this sub-window shows.").Style(emptySub)
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(260), s.Gap(4)).Children(func() {
+			for i, kind := range layoutPaneKinds {
+				kind := kind
+				choice := ui.Button(paneKindLabel(kind)).Style(pickRow, s.Width(s.Fill)).Label(paneKindLabel(kind))
+				choice.OnClick(func() { a.choosePaneType(key, kind) })
+				if i == 0 {
+					choice.Focus()
+				}
+			}
+		})
+	})
+}
+
+// conversationBody makes one conversation sub-window. Each talks to its
+// own pi agent, started in the workspace folder of the tab that shows it.
+func (a *app) conversationBody(key paneKey) {
+	g := a.agentAt(key)
+	g.paneBody()
+	// Starting writes signals, so it goes through the main thread after the
+	// pane is made.
 	if a.autoStart {
-		a.c.Post(a.start)
+		a.c.Post(g.start)
 	}
 }
 
-func (a *app) sidebar() {
-	ui.Column().Style(sidebar).Children(func() {
-		ui.Row().Style(sidebarHead).Children(func() {
-			ui.Text("gt").Style(title)
-			ui.Spacer()
-			ui.Text("sessions").Style(small)
-		})
-
-		ui.Button("New session").Style(newSessionButton).Label("New session").OnClick(a.newSession)
-
-		ui.List(a.sessions, func(s sessionInfo) string { return s.ID }, func(s sessionInfo, r ui.ListRow) {
-			a.sessionRow(s, r)
-		}).Style(sessionList).RowStyle(sessionRowStyle).Select(a.sessionSel).Label("Sessions")
-
-		ui.Button("Session").Style(toolButton).Menu(func(m *ui.Menu) {
-			m.Item("New session").Shortcut(ui.Cmd, ui.KeyN).OnClick(a.newSession)
-			m.Item("Rename session…").OnClick(func() {
-				a.nameDraft.Set(a.sessionName.Peek())
-				a.nameOpen.Set(true)
-			})
-			m.Separator()
-			m.Item("Session stats…").OnClick(a.showStats)
-			m.Item("Conversation messages…").OnClick(a.showMessages)
-			m.Separator()
-			m.Item("Help").OnClick(func() { a.showInfo("Help", helpText) })
-			m.Item("Quit").OnClick(a.quit)
-		})
+func (a *app) editorBody() {
+	ui.Text(func() string {
+		if path := a.editorPath.Get(); path != "" {
+			return path
+		}
+		return "Select a file in the tree."
+	}).Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted))
+	ui.Show(func() bool { return a.editorErr.Get() != "" }, func() {
+		ui.Text(a.editorErr).Style(errorText)
+	})
+	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.Text(a.editorText).Selectable().Style(outputTxt, s.Width(s.Fill))
 	})
 }
 
-func (a *app) sessionRow(s sessionInfo, r ui.ListRow) {
-	ui.Column().Style(sessionRowStyle).Children(func() {
-		ui.Text(sessionTitle(s)).Style(sessionHead)
-		ui.Text(sessionMeta(s)).Style(sessionSub)
-	})
-	r.Element().OnClick(func() { a.switchSession(s) })
+func (a *app) terminalBody() {
+	ui.Text("Run /bash <command> from the composer.").Style(emptySub)
 }
 
-func (a *app) body() {
+// activeTreeRoots is the tab's workspace root, or every root when no tab
+// is open.
+func (a *app) activeTreeRoots() []*fileNode {
+	tabs := a.tabs.Get()
+	roots := a.workspaceRoots.Get()
+	if len(tabs) == 0 {
+		return roots
+	}
+	i := a.activeTab.Get()
+	if i < 0 || i >= len(tabs) {
+		return nil
+	}
+	path := tabs[i].Path
+	for _, root := range roots {
+		if root.Path == path {
+			return []*fileNode{root}
+		}
+	}
+	return nil
+}
+
+// workspaceTree is the tree pane's file tree: the active tab's workspace at
+// its root, its folders opening to the files inside.
+func (a *app) workspaceTree() {
+	roots := ui.NewMemoFunc(a.activeTreeRoots, func(x, y []*fileNode) bool {
+		return slices.Equal(x, y)
+	})
+	ui.Show(func() bool { return len(roots.Get()) == 0 }, func() {
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			ui.Text("No workspaces").Style(emptyHead)
+			ui.Text("Add a workspace with the + in the header").Style(emptySub)
+		})
+	})
+	ui.Show(func() bool { return len(roots.Get()) > 0 }, func() {
+		ui.Tree(roots, func(n *fileNode) string { return n.Path }, func(n *fileNode) []*fileNode {
+			return n.children()
+		}, func(n *fileNode, r ui.TreeRow) {
+			a.workspaceRow(n, r)
+		}).Select(a.fileSel).Expanded(a.filesExpanded).
+			RowLabel(func(n *fileNode) string { return n.Name }).
+			Label("Workspaces").Style(workspaceList)
+	})
+}
+
+func (a *app) workspaceRow(n *fileNode, r ui.TreeRow) {
+	// A folder is listed the first time it opens, off the main thread.
+	ui.Effect(func() {
+		if r.Expanded() {
+			a.loadDir(n)
+		}
+	})
+	switch {
+	case n.Root:
+		ui.Text(n.Name).Style(workspaceRoot, s.MinWidth(0.01)).Tooltip(n.Path)
+	case n.Dir:
+		ui.Text(n.Name).Style(workspaceDir, s.MinWidth(0.01)).Tooltip(n.Path)
+	default:
+		ui.Text(n.Name).Style(workspaceFile, s.MinWidth(0.01)).Tooltip(n.Path)
+	}
+}
+
+func (g *agent) body() {
 	ui.Column().Style(body).Children(func() {
-		ui.Show(func() bool { return len(a.entries.Get()) == 0 }, a.welcome, a.conversation)
+		ui.Show(func() bool { return len(g.entries.Get()) == 0 }, g.welcome, g.conversation)
 	})
 }
 
-func (a *app) welcome() {
+func (g *agent) welcome() {
 	ui.Column().Style(welcome).Children(func() {
 		ui.Text("How can I help?").Style(greeting)
 		ui.Text("gt is a window for pi's agent. Ask below, or start with one of these.").Style(muted)
@@ -161,9 +422,9 @@ func (a *app) welcome() {
 			for _, q := range suggestions {
 				q := q
 				ui.Button(q).Style(chip).OnClick(func() {
-					a.input.Set(q)
-					if a.composer != nil {
-						a.composer.Focus()
+					g.input.Set(q)
+					if g.composer != nil {
+						g.composer.Focus()
 					}
 				})
 			}
@@ -172,14 +433,14 @@ func (a *app) welcome() {
 	})
 }
 
-func (a *app) conversation() {
-	a.list = ui.List(a.entries, func(e *entry) int { return e.id }, func(e *entry, _ ui.ListRow) {
-		a.entryRow(e)
+func (g *agent) conversation() {
+	g.list = ui.List(g.entries, func(e *entry) int { return e.id }, func(e *entry, _ ui.ListRow) {
+		g.entryRow(e)
 	}).Style(listStyle).RowStyle(rowStyle).FollowEnd().Label("Conversation")
-	a.list.ScrollToEnd()
+	g.list.ScrollToEnd()
 }
 
-func (a *app) entryRow(e *entry) {
+func (g *agent) entryRow(e *entry) {
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(columnStyle).Children(func() {
 			switch e.kind {
@@ -189,16 +450,16 @@ func (a *app) entryRow(e *entry) {
 				})
 
 			case entryAssistant:
-				markdown.Stream(e.text, e.done, &a.md)
+				markdown.Stream(e.text, e.done, &g.a.md)
 
 			case entryThinking:
-				a.thinkingRow(e)
+				g.thinkingRow(e)
 
 			case entryTool:
-				a.toolRow(e, "⚙")
+				g.toolRow(e, "⚙")
 
 			case entryCommand:
-				a.toolRow(e, "$")
+				g.toolRow(e, "$")
 
 			case entryError:
 				ui.Text(e.text).Selectable().Style(errorText)
@@ -210,7 +471,7 @@ func (a *app) entryRow(e *entry) {
 	})
 }
 
-func (a *app) thinkingRow(e *entry) {
+func (g *agent) thinkingRow(e *entry) {
 	ui.Column().Style(thinkingBox).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
@@ -235,7 +496,7 @@ func (a *app) thinkingRow(e *entry) {
 	})
 }
 
-func (a *app) toolRow(e *entry, icon string) {
+func (g *agent) toolRow(e *entry, icon string) {
 	ui.Column().Style(card).Children(func() {
 		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
@@ -275,75 +536,96 @@ func (a *app) toolRow(e *entry, icon string) {
 	})
 }
 
-func (a *app) widgetArea() {
-	ui.Show(func() bool { return len(a.widgets.Get()) > 0 }, func() {
+func (g *agent) widgetArea() {
+	ui.Show(func() bool { return len(g.widgets.Get()) > 0 }, func() {
 		ui.Column().Style(widgetBar).Children(func() {
-			ui.Text(func() string { return strings.Join(a.widgets.Get(), "\n") }).Style(small)
+			ui.Text(func() string { return strings.Join(g.widgets.Get(), "\n") }).Style(small)
 		})
 	})
 }
 
-func (a *app) composerArea() {
+func (g *agent) composerArea() {
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(composerWrap).Children(func() {
 			ui.Column().Style(composerBox).Children(func() {
 				ui.Row().Style(composerRow).Children(func() {
-					area := ui.TextArea(a.input).
+					area := ui.TextArea(g.input).
 						Placeholder("Message gt…  (/help for commands)").
 						Lines(1, 8).
-						OnSubmit(func() { a.submit() })
+						OnSubmit(func() { g.submit() })
 					area.Style(inputStyle)
 					area.Label("Message")
 					area.Focus()
-					a.composer = area
+					g.composer = area
 
-					ui.Show(a.busy, func() {
-						ui.Button("Stop").Tooltip("Abort the running turn").OnClick(func() { a.abort() })
+					ui.Show(g.busy, func() {
+						ui.Button("Stop").Tooltip("Abort the running turn").OnClick(func() { g.abort() })
 					})
 					ui.PrimaryButton("Send").
-						Disabled(func() bool { return strings.TrimSpace(a.input.Get()) == "" }).
-						OnClick(func() { a.submit() })
+						Disabled(func() bool { return strings.TrimSpace(g.input.Get()) == "" }).
+						OnClick(func() { g.submit() })
 				})
 			})
 		})
 	})
 }
 
+// paneBody draws the conversation: the transcript, composer, and status bar
+// of this pane's agent.
+func (g *agent) paneBody() {
+	g.body()
+	g.widgetArea()
+	g.composerArea()
+	g.statusArea()
+}
+
 // modelSelector is the status bar's model button: it raises the model
 // sheet from the bottom of the window.
-func (a *app) modelSelector() {
-	ui.Button(a.modelLabel).Style(statusChip).Label("Model").Tooltip("Switch model (⌘M)").OnClick(a.showModelSheet)
+func (g *agent) modelSelector() {
+	ui.Button(g.modelLabel).Style(statusChip).Label("Model").Tooltip("Switch model (⌘M)").OnClick(g.showModelSheet)
 }
 
 // thinkingSelector is the status bar's thinking button: it raises the
 // thinking sheet from the bottom of the window.
-func (a *app) thinkingSelector() {
+func (g *agent) thinkingSelector() {
 	ui.Button(func() string {
-		if t := a.thinking.Get(); t != "" {
+		if t := g.thinking.Get(); t != "" {
 			return "thinking: " + t
 		}
 		return "thinking"
-	}).Style(statusChip).Label("Thinking").Tooltip("Thinking level (⌘⇧M)").OnClick(a.showThinkingSheet)
+	}).Style(statusChip).Label("Thinking").Tooltip("Thinking level (⌘⇧M)").OnClick(g.showThinkingSheet)
 }
 
-func (a *app) statusArea() {
+// sessionSelector is the status bar's session button: it names the session
+// in use and raises the session panel.
+func (g *agent) sessionSelector() {
+	ui.Button(func() string { return g.currentSessionTitle() }).
+		Style(statusChip, s.MaxWidth(280)).
+		Label("Session").
+		Tooltip("Switch session").
+		OnClick(g.showSessionSheet)
+}
+
+func (g *agent) statusArea() {
 	ui.Row().Style(statusBar).Children(func() {
 		// Model and thinking lead the status bar, so a turn can be aimed
-		// without reaching back into the composer.
-		a.modelSelector()
-		a.thinkingSelector()
+		// without reaching back into the composer; the session follows,
+		// with its first prompt as its name.
+		g.modelSelector()
+		g.thinkingSelector()
+		g.sessionSelector()
 		ui.Text(func() string {
 			var parts []string
-			if !a.connected.Get() && a.autoStart {
+			if !g.connected.Get() && g.a.autoStart {
 				parts = append(parts, "offline")
 			}
-			if a.busy.Get() {
+			if g.busy.Get() {
 				parts = append(parts, "working…")
 			}
-			if q := a.queueLine.Get(); q != "" {
+			if q := g.queueLine.Get(); q != "" {
 				parts = append(parts, q)
 			}
-			if st := a.statuses.Get(); len(st) > 0 {
+			if st := g.statuses.Get(); len(st) > 0 {
 				keys := make([]string, 0, len(st))
 				for k := range st {
 					keys = append(keys, k)
@@ -356,10 +638,10 @@ func (a *app) statusArea() {
 			return strings.Join(parts, " · ")
 		}).Style(small)
 		ui.Spacer()
-		ui.Show(func() bool { return a.fatal.Get() != "" }, func() {
-			ui.Text(a.fatal).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+		ui.Show(func() bool { return g.fatal.Get() != "" }, func() {
+			ui.Text(g.fatal).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 		})
-		ui.Text(func() string { return a.stats.Get().line() }).Style(small)
+		ui.Text(func() string { return g.stats.Get().line() }).Style(small)
 	})
 }
 
@@ -379,7 +661,7 @@ type sheetItem struct {
 // out; given one, a field over the list filters it by name.
 func (a *app) choiceSheet(open *ui.Signal[bool], query *ui.Signal[string], title, placeholder, filterLabel string, items func() []sheetItem) {
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Justify(s.End), s.Padding(0, 0, 0, sidebarWidth), s.Background(s.RGBA(0, 0, 0, 0.35)))
+		backdrop.Style(s.Justify(s.End), s.Background(s.RGBA(0, 0, 0, 0.35)))
 		panel.Label(title).Style(choiceSheetStyle)
 
 		ui.Text(title).Style(dialogTitle)
@@ -464,8 +746,12 @@ func filterSheetItems(items []sheetItem, query string) []sheetItem {
 // declares first.
 func (a *app) modelSheet() {
 	a.choiceSheet(a.modelOpen, a.modelQuery, "Switch model", "Filter models…", "Filter models", func() []sheetItem {
-		models := a.models.Get()
-		current := a.modelKey.Get()
+		g := a.dialogAgent()
+		if g == nil {
+			return nil
+		}
+		models := g.models.Get()
+		current := g.modelKey.Get()
 		items := make([]sheetItem, 0, len(models))
 		for _, mi := range models {
 			mi := mi
@@ -474,7 +760,7 @@ func (a *app) modelSheet() {
 				label:   modelName(mi),
 				detail:  modelDetail(mi),
 				current: mi.key() == current,
-				choose:  func() { a.applyModel(mi.Provider, mi.ID) },
+				choose:  func() { g.applyModel(mi.Provider, mi.ID) },
 			})
 		}
 		return items
@@ -485,8 +771,12 @@ func (a *app) modelSheet() {
 // the levels are few, so it has no filter.
 func (a *app) thinkingSheet() {
 	a.choiceSheet(a.thinkingOpen, nil, "Thinking level", "", "", func() []sheetItem {
-		levels := a.thinkingLevels.Get()
-		current := a.thinking.Get()
+		g := a.dialogAgent()
+		if g == nil {
+			return nil
+		}
+		levels := g.thinkingLevels.Get()
+		current := g.thinking.Get()
 		items := make([]sheetItem, 0, len(levels))
 		for _, level := range levels {
 			level := level
@@ -494,11 +784,115 @@ func (a *app) thinkingSheet() {
 				key:     level,
 				label:   level,
 				current: level == current,
-				choose:  func() { a.setThinking(level) },
+				choose:  func() { g.setThinking(level) },
 			})
 		}
 		return items
 	})
+}
+
+// sessionSheet raises the session chooser from the status bar: this
+// project's saved sessions, newest first, with the one in use marked, and
+// a row to start another.
+func (a *app) sessionSheet() {
+	a.choiceSheet(a.sessionOpen, nil, "Switch session", "", "", func() []sheetItem {
+		g := a.dialogAgent()
+		if g == nil {
+			return nil
+		}
+		list := g.sessions.Get()
+		id, path := g.sessionID.Get(), g.sessionPath.Get()
+		items := make([]sheetItem, 0, len(list)+1)
+		items = append(items, sheetItem{
+			key:    "\x00new",
+			label:  "New session",
+			detail: "⌘N",
+			choose: g.newSession,
+		})
+		for _, s := range list {
+			s := s
+			key := s.ID
+			if key == "" {
+				key = s.Path
+			}
+			items = append(items, sheetItem{
+				key:     key,
+				label:   sessionTitle(s),
+				detail:  sessionMeta(s),
+				current: id != "" && s.ID == id || path != "" && s.Path == path,
+				choose:  func() { g.switchSession(s) },
+			})
+		}
+		return items
+	})
+}
+
+// addTabDialog is the panel the plus opens: existing workspaces, and a
+// field to make a new one from a folder.
+func (a *app) addTabDialog() {
+	ui.Dialog(a.addTabOpen, func(panel ui.Element) {
+		panel.Label("New tab")
+		panel.Style(s.Width(580), s.MaxWidth(720))
+
+		ui.Text("New tab").Style(dialogTitle)
+		ui.Text("Choose a workspace, or create one from a folder.").Style(small)
+
+		ui.ScrollView().Style(s.MaxHeight(240), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Show(func() bool { return len(a.workspaces.Get()) == 0 }, func() {
+					ui.Text("No workspaces yet.").Style(small)
+				})
+				ui.For(a.workspaces, func(w workspace) string { return w.Path }, func(w workspace) {
+					path := w.Path
+					ui.Button("").Style(pickRow).Label(workspaceLabel(path)).Children(func() {
+						ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+							ui.Column().Style(s.Grow(1), s.MinWidth(0.01), s.Gap(1)).Children(func() {
+								ui.Text(workspaceLabel(path)).Style(s.FontSize(13), s.MaxLines(1))
+								ui.Text(path).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+							})
+							ui.Text("Open").Style(small)
+						})
+					}).OnClick(func() { a.addTabForPath(path) })
+				})
+			})
+		})
+
+		ui.Divider()
+		ui.Text("Create a workspace").Style(s.FontSize(13), s.FontWeight(s.Bold))
+		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill)).Children(func() {
+			field := ui.TextInput(a.addTabPath)
+			field.Placeholder("/path/to/folder").
+				OnSubmit(func() { a.createWorkspaceTab() })
+			field.Label("Workspace folder")
+			field.Style(sheetInput, s.Grow(1), s.MinWidth(0.01))
+			field.Focus()
+			ui.Button("Browse…").OnClick(a.browseWorkspace)
+		})
+		ui.Show(func() bool { return strings.TrimSpace(a.addTabErr.Get()) != "" }, func() {
+			ui.Text(a.addTabErr).Style(errorText)
+		})
+		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Padding(4, 0, 0, 0)).Children(func() {
+			ui.Button("Cancel").OnClick(func() { a.addTabOpen.Set(false) })
+			ui.PrimaryButton("Create workspace").OnClick(a.createWorkspaceTab)
+		})
+	})
+}
+
+// closeTabDialog confirms closing a tab; the workspace stays configured.
+func (a *app) closeTabDialog() {
+	ui.AlertDialog(a.closeTabOpen, a.closeTabTitle, a.closeTabMessage,
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: "Close", Destructive: true, OnClick: a.closePendingTab},
+	)
+}
+
+// closePaneDialog confirms closing one sub-window; a conversation's agent
+// stops with it.
+func (a *app) closePaneDialog() {
+	ui.AlertDialog(a.closePaneOpen, a.closePaneTitle, a.closePaneMessage,
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: "Close", Destructive: true, OnClick: a.closePendingPane},
+	)
 }
 
 func (a *app) infoDialog() {
@@ -553,17 +947,22 @@ func (a *app) pickerDialog() {
 	})
 }
 
+// renameSession gives the active conversation's session a display name.
+func (a *app) renameSession() {
+	a.withAgent(func(g *agent) { g.setName(strings.TrimSpace(a.nameDraft.Peek())) })
+}
+
 func (a *app) nameDialog() {
 	ui.Dialog(a.nameOpen, func(panel ui.Element) {
 		panel.Label("Rename session")
 		ui.Text("Rename session").Style(dialogTitle)
 		name := ui.TextInput(a.nameDraft).Placeholder("A short name").
-			OnSubmit(func() { a.setName(strings.TrimSpace(a.nameDraft.Peek())) })
+			OnSubmit(func() { a.renameSession() })
 		name.Label("Session name")
 		name.Focus()
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button("Cancel").OnClick(func() { a.nameOpen.Set(false) })
-			ui.PrimaryButton("Save").OnClick(func() { a.setName(strings.TrimSpace(a.nameDraft.Peek())) })
+			ui.PrimaryButton("Save").OnClick(a.renameSession)
 		})
 	})
 }

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// sessionInfo is one session file found on disk, as the sidebar lists it.
+// sessionInfo is one session file found on disk, as the session panel lists it.
 type sessionInfo struct {
 	Path         string
 	ID           string
@@ -198,7 +198,7 @@ func firstLine(text string) string {
 	return truncate(strings.TrimSpace(text), 120)
 }
 
-// sessionTitle is the heading of a sidebar row: the name pi knows, else what
+// sessionTitle is the heading of a session row: the name pi knows, else what
 // the conversation started with.
 func sessionTitle(s sessionInfo) string {
 	if s.Name != "" {
@@ -227,6 +227,37 @@ func sessionMeta(s sessionInfo) string {
 	return strings.Join(parts, " · ")
 }
 
+// currentSessionTitle is the status bar's session button: the title of
+// the session in use, its first prompt while pi has not written a session
+// file yet, and "New session" when nothing has been said.
+func (g *agent) currentSessionTitle() string {
+	id := g.sessionID.Get()
+	path := g.sessionPath.Get()
+	for _, s := range g.sessions.Get() {
+		if id != "" && s.ID == id || path != "" && s.Path == path {
+			if s.FirstMessage != "" {
+				return truncate(s.FirstMessage, 60)
+			}
+			if s.Name != "" {
+				return truncate(s.Name, 60)
+			}
+			break
+		}
+	}
+	for _, e := range g.entries.Get() {
+		if e.kind != entryUser {
+			continue
+		}
+		if text := firstLine(e.text.Peek()); text != "" {
+			return truncate(text, 60)
+		}
+	}
+	if name := g.sessionName.Get(); name != "" {
+		return truncate(name, 60)
+	}
+	return "New session"
+}
+
 func humanAgo(t time.Time) string {
 	d := time.Since(t)
 	switch {
@@ -243,29 +274,28 @@ func humanAgo(t time.Time) string {
 	}
 }
 
-// refreshSessions reloads the sidebar from disk off the main thread.
-func (a *app) refreshSessions() {
-	if !a.autoStart || a.sessionsDir == "" {
+// refreshSessions reloads the session panel from disk off the main thread.
+func (g *agent) refreshSessions() {
+	if !g.a.autoStart || g.sessionsDir == "" {
 		return
 	}
-	dir := a.sessionsDir
+	dir := g.sessionsDir
 	go func() {
 		list := listSessions(dir)
-		a.post(func() {
-			a.sessions.Set(a.withCurrentSession(list))
-			a.selectCurrentSession()
+		g.a.post(func() {
+			g.sessions.Set(g.withCurrentSession(list))
 		})
 	}()
 }
 
 // withCurrentSession keeps the session in use in the list, even before pi has
 // written its first message to disk.
-func (a *app) withCurrentSession(list []sessionInfo) []sessionInfo {
-	id := a.sessionID.Peek()
+func (g *agent) withCurrentSession(list []sessionInfo) []sessionInfo {
+	id := g.sessionID.Peek()
 	if id == "" {
 		return list
 	}
-	name := a.sessionName.Peek()
+	name := g.sessionName.Peek()
 	for i := range list {
 		if list[i].ID != id {
 			continue
@@ -276,7 +306,7 @@ func (a *app) withCurrentSession(list []sessionInfo) []sessionInfo {
 		return list
 	}
 	current := sessionInfo{
-		Path:     a.sessionPath.Peek(),
+		Path:     g.sessionPath.Peek(),
 		ID:       id,
 		Name:     name,
 		Modified: time.Now(),
@@ -284,64 +314,55 @@ func (a *app) withCurrentSession(list []sessionInfo) []sessionInfo {
 	return append([]sessionInfo{current}, list...)
 }
 
-func (a *app) selectCurrentSession() {
-	if id := a.sessionID.Peek(); id != "" {
-		a.sessionSel.Set(id)
-	}
-}
-
-// switchSession opens a session from the sidebar, then draws its history,
-// which RPC does not replay as events.
-func (a *app) switchSession(s sessionInfo) {
-	if s.Path == "" || s.Path == a.sessionPath.Peek() {
+// switchSession opens a session from the session panel, then draws its
+// history, which RPC does not replay as events.
+func (g *agent) switchSession(s sessionInfo) {
+	if s.Path == "" || s.Path == g.sessionPath.Peek() {
 		return
 	}
-	a.exec("switch_session", map[string]any{"sessionPath": s.Path}, func(resp *Response, err error) {
-		data, ok := a.expectData(resp, err, "switch_session")
+	g.exec("switch_session", map[string]any{"sessionPath": s.Path}, func(resp *Response, err error) {
+		data, ok := g.expectData(resp, err, "switch_session")
 		if !ok {
-			a.selectCurrentSession()
 			return
 		}
 		if cancelled, _ := data["cancelled"].(bool); cancelled {
-			a.selectCurrentSession()
-			a.pushNotice("Session switch cancelled")
+			g.pushNotice("Session switch cancelled")
 			return
 		}
 
-		a.clearConversation()
-		a.busy.Set(false)
-		a.runStart = time.Time{}
-		a.sessionID.Set(s.ID)
-		a.sessionPath.Set(s.Path)
-		a.sessionName.Set(s.Name)
-		a.selectCurrentSession()
-		a.pushNotice("Opened session %s", sessionTitle(s))
-		a.loadHistory()
-		a.refreshState()
-		a.refreshThinkingLevels()
-		a.refreshStats()
-		a.refreshSessions()
+		g.clearConversation()
+		g.busy.Set(false)
+		g.runStart = time.Time{}
+		g.sessionID.Set(s.ID)
+		g.sessionPath.Set(s.Path)
+		g.sessionName.Set(s.Name)
+		g.pushNotice("Opened session %s", sessionTitle(s))
+		g.loadHistory()
+		g.refreshState()
+		g.refreshThinkingLevels()
+		g.refreshStats()
+		g.refreshSessions()
 	})
 }
 
 // loadHistory asks pi for the conversation it now has, and renders it as the
 // rows a live run would have made.
-func (a *app) loadHistory() {
-	a.exec("get_messages", nil, func(resp *Response, err error) {
-		data, ok := a.expectData(resp, err, "get_messages")
+func (g *agent) loadHistory() {
+	g.exec("get_messages", nil, func(resp *Response, err error) {
+		data, ok := g.expectData(resp, err, "get_messages")
 		if !ok {
 			return
 		}
 		raw, _ := data["messages"].([]any)
-		a.renderHistory(raw)
-		if a.list != nil && a.list.Valid() {
-			a.list.ScrollToEnd()
+		g.renderHistory(raw)
+		if g.list != nil && g.list.Valid() {
+			g.list.ScrollToEnd()
 		}
 	})
 }
 
-func (a *app) renderHistory(items []any) {
-	a.toolEntries = map[string]*entry{}
+func (g *agent) renderHistory(items []any) {
+	g.toolEntries = map[string]*entry{}
 
 	for _, item := range items {
 		payload, err := json.Marshal(item)
@@ -356,9 +377,9 @@ func (a *app) renderHistory(items []any) {
 		switch msg.Role {
 		case "user":
 			if text := strings.TrimSpace(msg.Text()); text != "" {
-				e := a.newEntry(entryUser)
+				e := g.newEntry(entryUser)
 				e.text.Set(text)
-				a.appendEntry(e)
+				g.appendEntry(e)
 			}
 
 		case "assistant":
@@ -368,36 +389,36 @@ func (a *app) renderHistory(items []any) {
 					if block.Thinking == "" {
 						continue
 					}
-					e := a.newEntry(entryThinking)
+					e := g.newEntry(entryThinking)
 					e.text.Set(block.Thinking)
 					e.done.Set(true)
-					a.appendEntry(e)
+					g.appendEntry(e)
 
 				case "text":
 					if strings.TrimSpace(block.Text) == "" {
 						continue
 					}
-					e := a.newEntry(entryAssistant)
+					e := g.newEntry(entryAssistant)
 					e.text.Set(block.Text)
 					e.done.Set(true)
-					a.appendEntry(e)
+					g.appendEntry(e)
 
 				case "toolCall":
-					e := a.toolEntry(block.ID)
+					e := g.toolEntry(block.ID)
 					e.name = block.Name
 					e.args = strings.TrimSpace(formatArgs(block.Arguments))
 					e.status.Set("done")
 					e.done.Set(true)
-					a.appendEntry(e)
+					g.appendEntry(e)
 				}
 			}
 
 		case "toolResult":
-			e := a.toolEntries[msg.ToolCallID]
+			e := g.toolEntries[msg.ToolCallID]
 			if e == nil {
-				e = a.newEntry(entryTool)
+				e = g.newEntry(entryTool)
 				e.name = msg.ToolName
-				a.appendEntry(e)
+				g.appendEntry(e)
 			}
 			if text := strings.TrimSpace(msg.Text()); text != "" {
 				e.text.Set(truncateLines(text, 200))
@@ -411,7 +432,7 @@ func (a *app) renderHistory(items []any) {
 			e.done.Set(true)
 
 		case "bashExecution":
-			e := a.newEntry(entryCommand)
+			e := g.newEntry(entryCommand)
 			e.name = "bash"
 			e.args = msg.Command
 			if msg.Output != "" {
@@ -429,14 +450,14 @@ func (a *app) renderHistory(items []any) {
 				e.status.Set("done")
 			}
 			e.done.Set(true)
-			a.appendEntry(e)
+			g.appendEntry(e)
 
 		case "compactionSummary":
-			a.pushNotice("Compacted conversation (%s tokens before)", humanTokens(msg.TokensBefore))
+			g.pushNotice("Compacted conversation (%s tokens before)", humanTokens(msg.TokensBefore))
 
 		case "branchSummary":
 			if msg.Summary != "" {
-				a.pushNotice("Branch summary: %s", truncate(firstLine(msg.Summary), 120))
+				g.pushNotice("Branch summary: %s", truncate(firstLine(msg.Summary), 120))
 			}
 		}
 	}

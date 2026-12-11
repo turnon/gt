@@ -41,7 +41,7 @@ func (r ExtensionUIRequest) isDialog() bool {
 }
 
 // handleUI serves one extension UI request on the main thread.
-func (a *app) handleUI(req ExtensionUIRequest) {
+func (g *agent) handleUI(req ExtensionUIRequest) {
 	switch req.Method {
 	case "notify":
 		kind := ""
@@ -49,13 +49,13 @@ func (a *app) handleUI(req ExtensionUIRequest) {
 		case "error", "warning":
 			kind = req.NotifyType
 		}
-		if a.c != nil {
-			a.c.AddToast(ui.Toast{Title: req.Message, Type: kind})
+		if g.a.c != nil {
+			g.a.c.AddToast(ui.Toast{Title: req.Message, Type: kind})
 		}
 
 	case "setStatus":
 		m := map[string]string{}
-		for k, v := range a.statuses.Peek() {
+		for k, v := range g.statuses.Peek() {
 			m[k] = v
 		}
 		if req.StatusText == "" {
@@ -63,53 +63,54 @@ func (a *app) handleUI(req ExtensionUIRequest) {
 		} else {
 			m[req.StatusKey] = req.StatusText
 		}
-		a.statuses.Set(m)
+		g.statuses.Set(m)
 
 	case "setWidget":
-		a.widgets.Set(req.WidgetLines)
+		g.widgets.Set(req.WidgetLines)
 
 	case "setTitle":
-		if a.win != nil && req.Title != "" {
-			a.win.SetTitle(req.Title)
+		if g.a.win != nil && req.Title != "" {
+			g.a.win.SetTitle(req.Title)
 		}
 
 	case "set_editor_text":
-		a.input.Set(req.Text)
+		g.input.Set(req.Text)
 
 	default:
 		if req.isDialog() {
-			a.askUI(req)
+			g.a.askUI(g, req)
 			return
 		}
-		if a.cfg.verbose {
-			a.pushNotice("Unsupported extension UI method: %s", req.Method)
+		if g.a.cfg.verbose {
+			g.pushNotice("Unsupported extension UI method: %s", req.Method)
 		}
-		a.replyUI(req.ID, map[string]any{"cancelled": true})
+		g.replyUI(req.ID, map[string]any{"cancelled": true})
 	}
 }
 
 // askUI shows a dialog now, or queues it behind the one showing.
-func (a *app) askUI(req ExtensionUIRequest) {
+func (a *app) askUI(ag *agent, req ExtensionUIRequest) {
+	ask := &uiAsk{ag: ag, req: req}
 	if a.pending.Peek() == nil {
-		a.pending.Set(&req)
+		a.pending.Set(ask)
 		return
 	}
-	a.uiQueue = append(a.uiQueue, req)
+	a.uiQueue = append(a.uiQueue, ask)
 }
 
 func (a *app) nextUI() {
 	if len(a.uiQueue) == 0 {
 		return
 	}
-	req := a.uiQueue[0]
+	ask := a.uiQueue[0]
 	a.uiQueue = a.uiQueue[1:]
-	a.pending.Set(&req)
+	a.pending.Set(ask)
 }
 
 // finishUI answers a request and shows the next one queued.
-func (a *app) finishUI(id string, payload map[string]any) {
-	a.replyUI(id, payload)
-	if cur := a.pending.Peek(); cur != nil && cur.ID == id {
+func (a *app) finishUI(ask *uiAsk, payload map[string]any) {
+	ask.ag.replyUI(ask.req.ID, payload)
+	if cur := a.pending.Peek(); cur == ask {
 		a.pending.Set(nil)
 	}
 	// Closing with Escape releases the signal before this cleanup runs, and
@@ -119,11 +120,12 @@ func (a *app) finishUI(id string, payload map[string]any) {
 	}
 }
 
-func (a *app) replyUI(id string, payload map[string]any) {
-	if a.replyHook != nil {
-		a.replyHook(id, payload)
+// replyUI answers the agent's extension, on its own pi process.
+func (g *agent) replyUI(id string, payload map[string]any) {
+	if g.replyHook != nil {
+		g.replyHook(id, payload)
 	}
-	if a.client == nil {
+	if g.client == nil {
 		return
 	}
 	record := map[string]any{
@@ -133,25 +135,26 @@ func (a *app) replyUI(id string, payload map[string]any) {
 	for k, v := range payload {
 		record[k] = v
 	}
-	if err := a.client.Reply(record); err != nil && !a.client.Closed() {
-		a.pushError("Failed to answer extension UI: %v", err)
+	if err := g.client.Reply(record); err != nil && !g.client.Closed() {
+		g.pushError("Failed to answer extension UI: %v", err)
 	}
 }
 
 // extensionDialog makes the content of the dialog for one extension request.
-func (a *app) extensionDialog(req *ExtensionUIRequest, panel ui.Element) {
+func (a *app) extensionDialog(ask *uiAsk, panel ui.Element) {
+	req := ask.req
 	answered := false
 	reply := func(payload map[string]any) {
 		if answered {
 			return
 		}
 		answered = true
-		a.finishUI(req.ID, payload)
+		a.finishUI(ask, payload)
 	}
 	ui.OnCleanup(func() {
 		if !answered {
 			answered = true
-			a.finishUI(req.ID, map[string]any{"cancelled": true})
+			a.finishUI(ask, map[string]any{"cancelled": true})
 		}
 	})
 

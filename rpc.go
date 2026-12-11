@@ -174,8 +174,8 @@ type Client struct {
 	ReadDone chan struct{}
 }
 
-// StartRPC launches pi in RPC mode and begins reading its stdout.
-func StartRPC(bin string, args []string) (*Client, error) {
+// StartRPC launches pi in RPC mode in dir and begins reading its stdout.
+func StartRPC(bin string, args []string, dir string) (*Client, error) {
 	c := &Client{
 		pending:  make(map[string]chan *Response),
 		Events:   make(chan Event, 512),
@@ -186,6 +186,7 @@ func StartRPC(bin string, args []string) (*Client, error) {
 	}
 
 	cmd := exec.Command(bin, args...)
+	cmd.Dir = dir
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("open stdin: %w", err)

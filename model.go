@@ -93,10 +93,10 @@ func (s statsInfo) line() string {
 	return strings.Join(parts, " · ")
 }
 
-func (a *app) newEntry(kind entryKind) *entry {
-	a.next++
+func (g *agent) newEntry(kind entryKind) *entry {
+	g.next++
 	e := &entry{
-		id:       a.next,
+		id:       g.next,
 		kind:     kind,
 		text:     ui.NewSignal(""),
 		done:     ui.NewSignal(true),
@@ -110,81 +110,81 @@ func (a *app) newEntry(kind entryKind) *entry {
 	return e
 }
 
-func (a *app) appendEntry(e *entry) {
-	a.entries.Update(func(es []*entry) []*entry { return append(es, e) })
+func (g *agent) appendEntry(e *entry) {
+	g.entries.Update(func(es []*entry) []*entry { return append(es, e) })
 }
 
-func (a *app) pushNotice(format string, args ...any) {
-	e := a.newEntry(entryNotice)
+func (g *agent) pushNotice(format string, args ...any) {
+	e := g.newEntry(entryNotice)
 	e.text.Set(fmt.Sprintf(format, args...))
-	a.appendEntry(e)
+	g.appendEntry(e)
 }
 
-func (a *app) pushError(format string, args ...any) {
-	e := a.newEntry(entryError)
+func (g *agent) pushError(format string, args ...any) {
+	e := g.newEntry(entryError)
 	e.text.Set(fmt.Sprintf(format, args...))
-	a.appendEntry(e)
+	g.appendEntry(e)
 }
 
-func (a *app) pushUser(text string) {
-	e := a.newEntry(entryUser)
+func (g *agent) pushUser(text string) {
+	e := g.newEntry(entryUser)
 	e.text.Set(text)
-	a.appendEntry(e)
+	g.appendEntry(e)
 }
 
 // handleEvent renders one pi session event. It runs on the main thread.
-func (a *app) handleEvent(ev Event) {
+func (g *agent) handleEvent(ev Event) {
 	switch ev.Type {
 	case "agent_start":
-		a.busy.Set(true)
-		a.runStart = time.Now()
-		a.runUsage = Usage{}
-		a.haveUse = false
-		a.toolEntries = map[string]*entry{}
+		g.busy.Set(true)
+		g.runStart = time.Now()
+		g.runUsage = Usage{}
+		g.haveUse = false
+		g.toolEntries = map[string]*entry{}
 
 	case "agent_end":
 		if ev.WillRetry {
-			a.pushNotice("Auto-retry queued")
+			g.pushNotice("Auto-retry queued")
 		}
 
 	case "agent_settled":
-		a.busy.Set(false)
-		a.finishStreams()
-		a.printRunSummary()
-		a.refreshStats()
-		a.refreshSessions()
+		g.busy.Set(false)
+		g.finishStreams()
+		g.printRunSummary()
+		g.refreshStats()
+		g.refreshSessions()
 
 	case "message_start":
 		if msg := decodeMessage(ev.Message); msg != nil && msg.Role == "assistant" {
-			a.textEntries = map[int]*entry{}
-			a.thinkEntries = map[int]*entry{}
+			g.textEntries = map[int]*entry{}
+			g.thinkEntries = map[int]*entry{}
 		}
 
 	case "message_update":
-		a.handleMessageUpdate(ev.AssistantMessageEvt)
+		g.handleMessageUpdate(ev.AssistantMessageEvt)
 
 	case "message_end":
-		a.handleMessageEnd(ev)
+		g.handleMessageEnd(ev)
 
 	case "tool_execution_start":
-		e := a.toolEntry(ev.ToolCallID)
+		e := g.toolEntry(ev.ToolCallID)
 		e.name = ev.ToolName
 		e.args = strings.TrimSpace(formatArgs(ev.Args))
 		e.status.Set("running")
-		a.appendEntry(e)
+		g.appendEntry(e)
 
 	case "tool_execution_update":
-		if e := a.toolEntries[ev.ToolCallID]; e != nil {
+		if e := g.toolEntries[ev.ToolCallID]; e != nil {
 			if preview := formatToolResult(ev.PartialResult); preview != "" {
 				e.text.Set(preview)
 			}
 		}
 
 	case "tool_execution_end":
-		e := a.toolEntry(ev.ToolCallID)
+		e := g.toolEntry(ev.ToolCallID)
 		if e.name == "" {
 			e.name = ev.ToolName
-			a.appendEntry(e)
+			g.appendEntry(e)
 		}
 		if preview := formatToolResult(ev.Result); preview != "" {
 			e.text.Set(preview)
@@ -203,40 +203,40 @@ func (a *app) handleEvent(ev Event) {
 		}
 
 	case "bash_execution_update":
-		if a.liveBash != nil {
-			a.liveBash.text.Update(func(s string) string { return s + ev.Delta })
+		if g.liveBash != nil {
+			g.liveBash.text.Update(func(s string) string { return s + ev.Delta })
 		}
 
 	case "auto_retry_start":
-		a.pushNotice("Retry %d/%d in %s: %s", ev.Attempt, ev.MaxAttempts,
+		g.pushNotice("Retry %d/%d in %s: %s", ev.Attempt, ev.MaxAttempts,
 			formatDelay(ev.DelayMs), ev.ErrorMessage)
 
 	case "auto_retry_end":
 		if ev.Success == nil || !*ev.Success {
-			a.pushError("Retries exhausted: %s", ev.FinalError)
+			g.pushError("Retries exhausted: %s", ev.FinalError)
 		}
 
 	case "summarization_retry_scheduled":
-		a.pushNotice("Summarization retry %d/%d: %s", ev.Attempt, ev.MaxAttempts, ev.ErrorMessage)
+		g.pushNotice("Summarization retry %d/%d: %s", ev.Attempt, ev.MaxAttempts, ev.ErrorMessage)
 
 	case "compaction_start":
-		a.pushNotice("Compacting (%s)", ev.Reason)
+		g.pushNotice("Compacting (%s)", ev.Reason)
 
 	case "compaction_end":
 		switch {
 		case ev.Aborted:
-			a.pushNotice("Compaction aborted")
+			g.pushNotice("Compaction aborted")
 		case len(ev.Result) == 0:
-			a.pushError("Compaction failed: %s", ev.ErrorMessage)
+			g.pushError("Compaction failed: %s", ev.ErrorMessage)
 		default:
 			var res struct {
 				TokensBefore int `json:"tokensBefore"`
 				Estimated    int `json:"estimatedTokensAfter"`
 			}
 			_ = json.Unmarshal(ev.Result, &res)
-			a.pushNotice("Compacted %s → %s tokens",
+			g.pushNotice("Compacted %s → %s tokens",
 				humanTokens(res.TokensBefore), humanTokens(res.Estimated))
-			a.refreshStats()
+			g.refreshStats()
 		}
 
 	case "queue_update":
@@ -248,95 +248,95 @@ func (a *app) handleEvent(ev Event) {
 			parts = append(parts, fmt.Sprintf("%d follow-up", n))
 		}
 		if len(parts) == 0 {
-			a.queueLine.Set("")
+			g.queueLine.Set("")
 		} else {
-			a.queueLine.Set("queued: " + strings.Join(parts, ", "))
+			g.queueLine.Set("queued: " + strings.Join(parts, ", "))
 		}
 
 	case "thinking_level_changed":
-		a.thinking.Set(ev.Level)
+		g.thinking.Set(ev.Level)
 
 	case "session_info_changed":
-		a.sessionName.Set(ev.Name)
-		a.sessions.Set(a.withCurrentSession(a.sessions.Peek()))
+		g.sessionName.Set(ev.Name)
+		g.sessions.Set(g.withCurrentSession(g.sessions.Peek()))
 
 	case "extension_error":
-		a.pushError("Extension error (%s, %s): %s", ev.ExtensionPath, ev.EventName, ev.Error)
+		g.pushError("Extension error (%s, %s): %s", ev.ExtensionPath, ev.EventName, ev.Error)
 
 	case "response":
 		if ev.Resp != nil && !ev.Resp.Success {
-			a.pushError("%s failed: %s", ev.Resp.Command, ev.Resp.Error)
+			g.pushError("%s failed: %s", ev.Resp.Command, ev.Resp.Error)
 		}
 
 	case "client_error":
-		a.pushError("Client: %s", ev.Error)
+		g.pushError("Client: %s", ev.Error)
 
 	case "entry_appended", "turn_start", "turn_end":
 		// Nothing user-facing.
 
 	default:
-		if a.cfg.verbose {
-			a.pushNotice("· %s", ev.Type)
+		if g.a.cfg.verbose {
+			g.pushNotice("· %s", ev.Type)
 		}
 	}
 }
 
-func (a *app) toolEntry(id string) *entry {
-	if a.toolEntries == nil {
-		a.toolEntries = map[string]*entry{}
+func (g *agent) toolEntry(id string) *entry {
+	if g.toolEntries == nil {
+		g.toolEntries = map[string]*entry{}
 	}
-	if e := a.toolEntries[id]; e != nil {
+	if e := g.toolEntries[id]; e != nil {
 		return e
 	}
-	e := a.newEntry(entryTool)
+	e := g.newEntry(entryTool)
 	if id != "" {
-		a.toolEntries[id] = e
+		g.toolEntries[id] = e
 	}
 	return e
 }
 
-func (a *app) blockEntry(m map[int]*entry, index int, kind entryKind) *entry {
+func (g *agent) blockEntry(m map[int]*entry, index int, kind entryKind) *entry {
 	if m == nil {
-		return a.newEntry(kind)
+		return g.newEntry(kind)
 	}
 	if e := m[index]; e != nil {
 		return e
 	}
-	e := a.newEntry(kind)
+	e := g.newEntry(kind)
 	m[index] = e
-	a.appendEntry(e)
+	g.appendEntry(e)
 	return e
 }
 
-func (a *app) handleMessageUpdate(ev *AssistantMessageEvent) {
+func (g *agent) handleMessageUpdate(ev *AssistantMessageEvent) {
 	if ev == nil {
 		return
 	}
 	switch ev.Type {
 	case "text_start":
-		a.blockEntry(a.textEntries, ev.ContentIndex, entryAssistant).done.Set(false)
+		g.blockEntry(g.textEntries, ev.ContentIndex, entryAssistant).done.Set(false)
 
 	case "text_delta":
-		e := a.blockEntry(a.textEntries, ev.ContentIndex, entryAssistant)
+		e := g.blockEntry(g.textEntries, ev.ContentIndex, entryAssistant)
 		e.text.Update(func(s string) string { return s + ev.Delta })
 		e.done.Set(false)
 
 	case "text_end":
-		e := a.blockEntry(a.textEntries, ev.ContentIndex, entryAssistant)
+		e := g.blockEntry(g.textEntries, ev.ContentIndex, entryAssistant)
 		if ev.Content != "" {
 			e.text.Set(ev.Content)
 		}
 		e.done.Set(true)
 
 	case "thinking_start":
-		a.blockEntry(a.thinkEntries, ev.ContentIndex, entryThinking).done.Set(false)
+		g.blockEntry(g.thinkEntries, ev.ContentIndex, entryThinking).done.Set(false)
 
 	case "thinking_delta":
-		e := a.blockEntry(a.thinkEntries, ev.ContentIndex, entryThinking)
+		e := g.blockEntry(g.thinkEntries, ev.ContentIndex, entryThinking)
 		e.text.Update(func(s string) string { return s + ev.Delta })
 
 	case "thinking_end":
-		e := a.blockEntry(a.thinkEntries, ev.ContentIndex, entryThinking)
+		e := g.blockEntry(g.thinkEntries, ev.ContentIndex, entryThinking)
 		if ev.Content != "" {
 			e.text.Set(ev.Content)
 		}
@@ -344,7 +344,7 @@ func (a *app) handleMessageUpdate(ev *AssistantMessageEvent) {
 	}
 }
 
-func (a *app) handleMessageEnd(ev Event) {
+func (g *agent) handleMessageEnd(ev Event) {
 	msg := decodeMessage(ev.Message)
 	if msg == nil || msg.Role != "assistant" {
 		return
@@ -353,44 +353,44 @@ func (a *app) handleMessageEnd(ev Event) {
 	for i, b := range msg.Blocks() {
 		switch b.Type {
 		case "text":
-			e := a.blockEntry(a.textEntries, i, entryAssistant)
+			e := g.blockEntry(g.textEntries, i, entryAssistant)
 			if b.Text != "" {
 				e.text.Set(b.Text)
 			}
 			e.done.Set(true)
 		case "thinking":
-			e := a.blockEntry(a.thinkEntries, i, entryThinking)
+			e := g.blockEntry(g.thinkEntries, i, entryThinking)
 			if b.Thinking != "" {
 				e.text.Set(b.Thinking)
 			}
 			e.done.Set(true)
 		}
 	}
-	a.finishStreams()
+	g.finishStreams()
 
 	if msg.Usage != nil {
-		a.addUsage(*msg.Usage)
+		g.addUsage(*msg.Usage)
 	}
 	switch msg.StopReason {
 	case "error":
 		if msg.ErrorMessage != "" {
-			a.pushError("%s", msg.ErrorMessage)
+			g.pushError("%s", msg.ErrorMessage)
 		}
 	case "aborted":
-		a.pushNotice("Aborted")
+		g.pushNotice("Aborted")
 	}
 }
 
 // finishStreams closes every open text or thinking block and any tool left
 // running, so a run that ends early does not leave a spinner behind.
-func (a *app) finishStreams() {
-	for _, e := range a.textEntries {
+func (g *agent) finishStreams() {
+	for _, e := range g.textEntries {
 		e.done.Set(true)
 	}
-	for _, e := range a.thinkEntries {
+	for _, e := range g.thinkEntries {
 		e.done.Set(true)
 	}
-	for _, e := range a.toolEntries {
+	for _, e := range g.toolEntries {
 		if !e.done.Peek() {
 			e.done.Set(true)
 			if e.status.Peek() == "running" {
@@ -400,33 +400,33 @@ func (a *app) finishStreams() {
 	}
 }
 
-func (a *app) addUsage(u Usage) {
-	a.haveUse = true
-	a.runUsage.Input += u.Input
-	a.runUsage.Output += u.Output
-	a.runUsage.CacheRead += u.CacheRead
-	a.runUsage.CacheWrite += u.CacheWrite
-	a.runUsage.TotalTokens += u.TotalTokens
-	if a.runUsage.TotalTokens == 0 {
-		a.runUsage.TotalTokens = a.runUsage.Input + a.runUsage.Output + a.runUsage.CacheRead + a.runUsage.CacheWrite
+func (g *agent) addUsage(u Usage) {
+	g.haveUse = true
+	g.runUsage.Input += u.Input
+	g.runUsage.Output += u.Output
+	g.runUsage.CacheRead += u.CacheRead
+	g.runUsage.CacheWrite += u.CacheWrite
+	g.runUsage.TotalTokens += u.TotalTokens
+	if g.runUsage.TotalTokens == 0 {
+		g.runUsage.TotalTokens = g.runUsage.Input + g.runUsage.Output + g.runUsage.CacheRead + g.runUsage.CacheWrite
 	}
-	a.runUsage.Cost.Total += u.Cost.Total
+	g.runUsage.Cost.Total += u.Cost.Total
 }
 
-func (a *app) printRunSummary() {
-	if a.runStart.IsZero() {
+func (g *agent) printRunSummary() {
+	if g.runStart.IsZero() {
 		return
 	}
 	var parts []string
-	parts = append(parts, formatDuration(time.Since(a.runStart)))
-	if a.haveUse && a.runUsage.TotalTokens > 0 {
-		parts = append(parts, humanTokens(a.runUsage.TotalTokens)+" tokens")
-		if a.runUsage.Cost.Total > 0 {
-			parts = append(parts, fmt.Sprintf("$%.4f", a.runUsage.Cost.Total))
+	parts = append(parts, formatDuration(time.Since(g.runStart)))
+	if g.haveUse && g.runUsage.TotalTokens > 0 {
+		parts = append(parts, humanTokens(g.runUsage.TotalTokens)+" tokens")
+		if g.runUsage.Cost.Total > 0 {
+			parts = append(parts, fmt.Sprintf("$%.4f", g.runUsage.Cost.Total))
 		}
 	}
-	a.runStart = time.Time{}
-	a.pushNotice("— %s", strings.Join(parts, " · "))
+	g.runStart = time.Time{}
+	g.pushNotice("— %s", strings.Join(parts, " · "))
 }
 
 func decodeMessage(raw json.RawMessage) *Message {

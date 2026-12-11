@@ -1,0 +1,313 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestWorkspacesConfigCreated(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	path := gtConfigPath()
+	if want := filepath.Join(home, ".gt97.json"); path != want {
+		t.Fatalf("config path = %q, want %q", path, want)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("config exists before startup: %v", err)
+	}
+
+	list, err := loadWorkspaces(path, "/work/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Path != "/work/project" {
+		t.Fatalf("workspaces = %+v", list)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg workspaceConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatalf("created config is not JSON: %v\n%s", err, data)
+	}
+	if len(cfg.Workspaces) != 1 || cfg.Workspaces[0].Path != "/work/project" {
+		t.Fatalf("created config = %+v", cfg)
+	}
+
+	// The file is read back, not overwritten, once it exists.
+	cfg.Workspaces = append(cfg.Workspaces, workspace{Path: "/work/other"})
+	data, _ = json.Marshal(cfg)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	list, err = loadWorkspaces(path, "/elsewhere")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[1].Path != "/work/other" {
+		t.Fatalf("workspaces = %+v", list)
+	}
+}
+
+func TestWorkspacesConfigNormalizes(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	path := filepath.Join(home, "workspaces.json")
+	body := `{"workspaces": [
+		{"path": "~/one"},
+		{"path": "  "},
+		{"path": "~/one"},
+		{"path": "relative"}
+	]}`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := loadWorkspaces(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, _ := filepath.Abs("relative")
+	want := []string{filepath.Join(home, "one"), rel}
+	got := make([]string, len(list))
+	for i, w := range list {
+		got[i] = w.Path
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("workspaces = %v, want %v", got, want)
+	}
+}
+
+func TestReadDirNodesFoldsFoldersFirst(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"beta", "Alpha"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"b.go", "A.md", ".hidden"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	nodes, err := readDirNodes(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, len(nodes))
+	for i, n := range nodes {
+		names[i] = n.Name
+	}
+	if want := []string{"Alpha", "beta", "A.md", "b.go"}; !slices.Equal(names, want) {
+		t.Fatalf("nodes = %v, want %v", names, want)
+	}
+	for i, n := range nodes {
+		if want := i < 2; n.Dir != want {
+			t.Errorf("%s: dir = %v", n.Name, n.Dir)
+		}
+		if n.Root {
+			t.Errorf("%s is a workspace root", n.Name)
+		}
+	}
+}
+
+func TestTreePaneListsWorkspaceFiles(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a.setWorkspaces([]workspace{{Path: dir}})
+
+	// List the root now, so the test does not wait for the tree to load it.
+	root := a.workspaceRoots.Peek()[0]
+	kids, err := readDirNodes(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root.kids.Set(kids)
+	root.loaded = true
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+
+	for _, want := range []string{workspaceLabel(dir), "docs", "main.go"} {
+		if !tt.HasText(want) {
+			t.Errorf("tree pane missing %q in %q", want, tt.Texts())
+		}
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
+
+func TestStatusBarOrdersModelThinkingSessionStats(t *testing.T) {
+	a := newTestApp()
+	testAgent(a).modelLabel.Set("Sonnet 4.5")
+	testAgent(a).thinking.Set("high")
+	testAgent(a).sessionID.Set("s1")
+	testAgent(a).sessions.Set([]sessionInfo{{ID: "s1", FirstMessage: "Fix the parser"}})
+	testAgent(a).stats.Set(statsInfo{Tokens: "1.2k tokens", Context: "12% context"})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+
+	var at [4]ui.Rect
+	for i, label := range []string{"Model", "Thinking", "Session", "1.2k tokens · 12% context"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("status bar missing %q in %q", label, tt.Texts())
+		}
+		at[i] = r
+	}
+	for i := 1; i < len(at); i++ {
+		if at[i].X < at[i-1].X {
+			t.Errorf("status bar out of order: %v", at)
+		}
+	}
+	if !tt.HasText("Fix the parser") {
+		t.Errorf("session button does not show its first prompt: %q", tt.Texts())
+	}
+}
+
+func TestWorkspaceTreeLoadsFoldersWhenOpened(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.setWorkspaces([]workspace{{Path: dir}})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	// The root opens at once, so its listing is read off the main thread
+	// and posted back to the next frame.
+	for i := 0; i < 200 && !tt.HasText("main.go"); i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if !tt.HasText("main.go") {
+		t.Fatalf("folder did not load: %q", tt.Texts())
+	}
+}
+
+func TestLayoutNodesGetUniqueIDs(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(home, ".gt97.json")
+	body := `{"tabs": ["/one"], "workspaces": [
+		{"path": "/one", "layout": {"layout": "horizontal", "children": [
+			{"type": "conversation"},
+			{"type": "tree"},
+			{"layout": "vertical", "children": [
+				{"type": "conversation", "id": "tree"},
+				{"type": "conversation"}
+			]}
+		]}}
+	]}`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := loadConfig(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := layoutIDsIn(*cfg.Workspaces[0].Layout)
+	if len(ids) != 6 {
+		t.Fatalf("ids = %v", ids)
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if id == "" {
+			t.Fatalf("a node has no id: %v", ids)
+		}
+		if seen[id] {
+			t.Fatalf("ids repeat: %v", ids)
+		}
+		seen[id] = true
+	}
+
+	// The ids are what a conversation's agent is keyed by, so they must
+	// survive a trip through the file.
+	if err := writeConfig(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, err := loadConfig(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := layoutIDsIn(*again.Workspaces[0].Layout); !slices.Equal(got, ids) {
+		t.Fatalf("ids changed: %v then %v", ids, got)
+	}
+}
+
+// layoutIDsIn lists the ids of a layout tree in reading order.
+func layoutIDsIn(n layoutNode) []string {
+	ids := []string{n.ID}
+	for _, child := range n.Children {
+		ids = append(ids, layoutIDsIn(child)...)
+	}
+	return ids
+}
+
+func TestSplitLayoutNodeDirections(t *testing.T) {
+	for _, tc := range []struct {
+		side      splitDirection
+		direction string
+		before    bool
+	}{
+		{splitLeft, "horizontal", true},
+		{splitRight, "horizontal", false},
+		{splitUp, "vertical", true},
+		{splitDown, "vertical", false},
+	} {
+		root := layoutNode{ID: "pane", Type: paneConversation}
+		got, ok := splitLayoutNode(root, "pane", paneEditor, tc.side)
+		if !ok {
+			t.Fatalf("%s: no split", tc.side.label())
+		}
+		if got.Layout != tc.direction || len(got.Children) != 2 {
+			t.Fatalf("%s: layout = %+v", tc.side.label(), got)
+		}
+		newPane, oldPane := got.Children[0], got.Children[1]
+		if !tc.before {
+			newPane, oldPane = oldPane, newPane
+		}
+		if newPane.Type != paneEditor || oldPane.Type != paneConversation || oldPane.ID != "pane" {
+			t.Errorf("%s: children = %+v", tc.side.label(), got.Children)
+		}
+	}
+}
+
+func TestEmptyLayoutStaysEmpty(t *testing.T) {
+	if got := normalizeLayout(&layoutNode{}); got == nil || !got.empty() {
+		t.Fatalf("an explicit empty layout became %+v", got)
+	}
+	if got := normalizeLayout(nil); got == nil || !hasLayoutPanes(*got) {
+		t.Fatalf("a missing layout did not get the default: %+v", got)
+	}
+	layout := layoutNode{Layout: "horizontal", Children: []layoutNode{
+		{ID: "a", Type: paneTree},
+		{ID: "b", Type: paneConversation},
+	}}
+	if got := removeLayoutNode(layout, "b"); got.ID != "a" || got.Type != paneTree {
+		t.Fatalf("removing a pane left %+v, want the tree alone", got)
+	}
+	if got := removeLayoutNode(layoutNode{ID: "a", Type: paneTree}, "a"); !got.empty() {
+		t.Fatalf("removing the last pane left %+v", got)
+	}
+}

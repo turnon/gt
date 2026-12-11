@@ -1,27 +1,29 @@
 # gt
 
-A native desktop window for [pi](../../pi)'s RPC mode. `gt` starts pi as a
-long-lived child process and speaks the JSONL RPC protocol over its
-stdin/stdout, then draws the conversation with MyGo's native UI: a sidebar
-of saved sessions, streamed Markdown replies, thinking blocks, live tool
-calls, extension dialogs, and a model/thinking picker.
+A native desktop window for [pi](../../pi)'s RPC mode. `gt` starts a
+long-lived pi child process for each conversation pane, in the workspace
+folder the pane shows, and speaks the JSONL RPC protocol over its
+stdin/stdout. It then draws the conversation with MyGo's native UI: tabs of
+workspaces and their files, saved sessions, streamed Markdown replies,
+thinking blocks, live tool calls, extension dialogs, and a model/thinking
+picker.
 
 ```
-┌────────────────────┬─────────────────────────────────────────┐
-│ gt         sessions │  You                    Review the RPC  │
-│                     │                         client          │
-│ [+ New session]     │                                         │
-│                     │  I read rpc.go and found two things:    │
-│ Fix the parser      │  • framed reads split only on LF        │
-│ now · 4 msgs        │  • responses correlate by id            │
-│                     │                                         │
-│ Review the RPC…     │  ✓ read  rpc.go                0.8s     │
-│ 2h · 2 msgs         │  — 3.4s · 1.2k tokens · $0.0023         │
-│                     ├─────────────────────────────────────────┤
-│                     │ [ Message gt…                   ] [Send]│
-│ [Session]           ├─────────────────────────────────────────┤
-│                     │ Sonnet 4.5  thinking: high  12k          │
-└────────────────────┴─────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│ [gt ×] [pig ×]                                   +           │
+├────────────────────┬─────────────────────────────────────────┤
+│ tree            ×  │ conversation                         ×  │
+│ ▾ pig              │  You                    Review the RPC  │
+│   ▾ gt             │                         client          │
+│     main.go        │  I read rpc.go and found two things:    │
+│     rpc.go         │  • framed reads split only on LF        │
+│                    │  • responses correlate by id            │
+│                    │  ✓ read  rpc.go                0.8s     │
+│                    │  — 3.4s · 1.2k tokens · $0.0023         │
+│                    │ [ Message gt…                   ] [Send]│
+├────────────────────┴─────────────────────────────────────────┤
+│ Sonnet 4.5  thinking: high  Fix the…                12k      │
+└──────────────────────────────────────────────────────────────┘
 ```
 
 ## Requirements
@@ -29,13 +31,81 @@ calls, extension dialogs, and a model/thinking picker.
 - Go 1.27+ and MyGo 1.0.0-beta.10 (the `go.mod` pins them)
 - `pi2` on `PATH` (override with `-pi <path>` or `GT_PI`)
 
-The RPC child is always started as:
+Each conversation pane starts its own RPC child, with the pane's workspace
+folder as its working directory:
 
 ```bash
-pi2 --mode rpc
+cd /path/to/workspace && pi2 --mode rpc
 ```
 
 Pass `-no-session` if you want pi to use an ephemeral session instead.
+
+## Tabs and workspaces
+
+The header is a row of tabs, one per workspace, with a `×` on each tab and a
+`+` on the right. Choosing a tab shows its workspace's layout. Pressing `+`
+raises a panel listing the configured workspaces; choosing one opens another
+tab for it, and the panel's field creates a workspace from any folder (with
+**Browse…** to pick one in the system's dialog) and opens it in a new tab.
+Closing a tab with its `×` asks for confirmation; the workspace stays in the
+configuration, only the tab goes. Each sub-window also has a `×` in its top
+right corner, which asks before removing that pane from the workspace layout.
+A closed `conversation` pane stops its pi agent; the other tabs and panes
+keep their own.
+
+On startup gt reads `~/.gt97.json`, creating it with the directory gt was
+started in when it is missing:
+
+```json
+{
+  "tabs": ["/path/to/dir1", "/path/to/dir2"],
+  "workspaces": [
+    {
+      "path": "/path/to/dir1",
+      "layout": {
+        "layout": "horizontal",
+        "children": [
+          {"type": "tree"},
+          {
+            "layout": "vertical",
+            "children": [
+              {"type": "editor"},
+              {"type": "conversation"}
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+- `tabs` lists the workspace paths open as tabs, in order. A path may repeat,
+  so two tabs can show one workspace. A workspace named by a tab but missing
+  from `workspaces` is added with the default layout.
+- `workspaces` lists the folders the tabs can show. Paths may start with `~`
+  and are made absolute.
+- `layout` is a tree of sub-windows. A node with a `type` is a pane; `type` is
+  one of `tree`, `conversation`, `editor`, or `terminal`. A node with
+  `"layout": "horizontal"` places its `children` side by side, and
+  `"layout": "vertical"` places them one above the other; children share their
+  room equally. Nodes nest freely, so the layout above is a tree beside a
+  column of an editor over a conversation. `id` names a node; gt fills in
+  unique ids for nodes that lack one, and keeps them in the file. A split
+  first makes a pane of type `new`, which lists the other types in its center;
+  choosing one gives the pane that type. Each `conversation` pane is a separate
+  conversation with its own pi agent, so a workspace can hold two panes talking
+  to two agents.
+
+The default layout is a tree beside the conversation. Folders in the tree open
+when clicked and their contents are read off the main thread; hidden entries
+(dotfiles and folders) are not listed. The tree, tab list, and workspaces are
+saved back to the file when tabs or workspaces are added or closed, and when a
+pane is split or closed. Closing a pane re-arranges the panes left: a split
+that loses one of its two children closes up, and the remaining pane takes its
+room. Closing every pane leaves an empty layout, shown as a blank tab; add
+panes to the workspace's `layout` in the file, or split one from its pane menu,
+to bring them back.
 
 ## Build and run
 
@@ -59,7 +129,7 @@ go tool mygo vet .
 | Flag | Meaning |
 |---|---|
 | `-pi <path>` | pi executable (default `pi2`, or `$GT_PI`/`$GI_PI`) |
-| `-dir <dir>` | working directory for pi |
+| `-dir <dir>` | working directory of the window, and of a tab-less conversation |
 | `-provider <name>` | passed through to pi (requires `-model`) |
 | `-model <pattern>` | passed through to pi |
 | `-name <name>` | session display name |
@@ -75,18 +145,32 @@ Anything after `--` is forwarded to pi, for example:
 
 ## Using the window
 
-- **Sessions sidebar.** The left side lists this project's saved pi
-  sessions, newest first, showing the name or first message and when it
-  last changed. Clicking one switches pi to that session and redraws its
-  history. The selected row is the session in use; **New session** starts
-  another. Sessions come from pi's session directory
-  (`$PI_CODING_AGENT_SESSION_DIR`, or
-  `$PI_CODING_AGENT_DIR/sessions/<cwd>` under `~/.pi/agent` by default), so
-  `-no-session` leaves the sidebar empty.
+- **Tabs.** The header lists the open tabs with a `×` to close one and a `+`
+  to open another. A new tab's panel picks an existing workspace or creates
+  one from a folder. Each tab shows its workspace's layout: a tree of
+  `tree`, `conversation`, `editor`, and `terminal` panes, as described above.
+- **Sub-windows.** Every pane titles itself with its type and carries a `⋯`
+  menu and a `×` on the right. The menu, also opened by right-clicking the pane,
+  has **Split** with **Left**, **Right**, **Up**, and **Down**. A split makes
+  a new sub-window on that side and lists the pane types (`Tree`,
+  `Conversation`, `Editor`, `Terminal`) in its center; choosing one fills the
+  sub-window. **Close** asks for confirmation before removing the pane and
+  saving the change. Closing a conversation pane stops its pi agent; closing a
+  tab stops all of that tab's agents.
+- **Tree pane.** The workspace's folders open and close when clicked, and
+  their files show indented below. Hidden entries are left out.
+- **Editor and terminal panes.** Choosing a file in the tree shows its text in
+  an `editor` pane (off the main thread, cut at 512 KiB). A `terminal` pane
+  names the composer command that streams shell output, `/bash <command>`.
 - **Composer.** Type a prompt and press `⌘↩` (Ctrl+Enter elsewhere) or click
   **Send**. While pi works, **Stop** aborts the run, and sending again steers
-  the current run instead of rejecting the message.
-- **Model and thinking** are chips in the status bar, below the prompt.
+  the current run instead of rejecting the message. Each conversation pane
+  has its own composer, history, session, and agent, started from the tab's
+  workspace folder; `/model`, `/thinking`, `⌘M`, and `⌘N` act on the active
+  tab's first conversation, and a status-bar sheet speaks for the pane that
+  raised it.
+- **Model and thinking** are chips in the conversation pane's status bar,
+  below its prompt.
   Either raises a sheet from the bottom, as wide as the status bar and
   with square corners, listing the choices with the current one checked;
   choosing an entry switches to it and closes the sheet. The model sheet
@@ -97,14 +181,22 @@ Anything after `--` is forwarded to pi, for example:
   from `get_available_thinking_levels`, with no filter. `⌘M` and `⌘⇧M`
   open the full choosers from anywhere, and `/model` and `/thinking` with
   no argument do the same.
-- **Session** menu (bottom of the sidebar): new session, rename, stats,
-  conversation messages, help, quit. `⌘N` starts a new session and `⌘K`
-  focuses the composer.
+- **Session** button (status bar): shows the first prompt of the current
+  session and raises a panel from the bottom, like the model and thinking
+  panels, listing this project's saved pi sessions, newest first, with the
+  current one checked and a row to start another. Choosing one switches pi
+  to it and redraws its history. Sessions come from pi's session directory
+  (`$PI_CODING_AGENT_SESSION_DIR`, or
+  `$PI_CODING_AGENT_DIR/sessions/<cwd>` under `~/.pi/agent` by default), so
+  `-no-session` leaves only the New session row. Rename, stats, messages,
+  help, and quit stay in the slash commands. `⌘N` starts a new session and
+  `⌘K` focuses the composer.
 - **Transcript.** Assistant text is Markdown streamed as tokens arrive.
   Thinking blocks are collapsed by default; tool calls show their arguments,
   status, duration, and an expandable output. A summary line ends each run.
-- **Status bar.** The model and thinking-level chips, working/queued
-  state, extension status entries, tokens, cost, and context-window usage.
+- **Status bar.** Each conversation pane has its own, under the prompt: model
+  and thinking chips, the current session (its first prompt), working/queued
+  state, extension status entries, and token, cost, and context-window stats.
 - **Notifications** from extensions appear as toasts. `select`, `confirm`,
   `input`, and `editor` requests open a modal dialog and are always answered,
   including when the window closes.
@@ -139,25 +231,39 @@ templates keep working.
 - **Streaming**: `message_update` deltas append to a signal per content block;
   Markdown is parsed once per block and only the last block updates. Tool calls
   are correlated by `toolCallId`, so start/update/end replace one row.
-- **Ordering**: commands run one at a time on a worker goroutine. The main
-  thread stays free to answer extension dialogs, which avoids the classic
-  "extension asks a question while the client waits for the prompt response"
-  deadlock.
+- **Agents**: one pi child per conversation pane, keyed by tab and layout
+  node id, started in the tab's workspace folder. Agents are made when their
+  pane is first drawn and stopped when the pane or its tab closes; a tab
+  reopened later starts a fresh agent.
+- **Ordering**: each agent's commands run one at a time on its own worker
+  goroutine. The main thread stays free to answer extension dialogs, which
+  avoids the classic "extension asks a question while the client waits for
+  the prompt response" deadlock.
 - **Threading**: RPC events arrive on goroutines and reach the UI through
   `Context.Post`; signals are written only in handlers. `mygo vet` checks this.
 - **Framing**: stdout is parsed strictly on `LF` (never on `U+2028`/`U+2029`),
   matching pi's framing rules; pi's stderr passes through untouched.
+- **Tabs**: `~/.gt97.json` is the source of truth. The tab list and each
+  tab's workspace layout tree are read at startup and written back when a tab
+  is opened or closed, a workspace is added, or a pane is split or closed, so
+  the tree and its node ids survive the next launch.
 
 ## Layout
 
 | File | Purpose |
 |---|---|
-| `main.go` | flags, window startup, RPC process, event delivery, shutdown |
+| `main.go` | flags, window startup, pane split/close, agents, event delivery, shutdown |
+| `agent.go` | one pi child per conversation pane: RPC lifecycle and event routing |
 | `rpc.go` | RPC child process client: framing, command/response correlation, events |
 | `model.go` | conversation model: message/tool/thinking/compaction events → rows |
-| `sessions.go` | sidebar sessions on disk, switching, and history rows |
-| `view.go` | native UI: transcript, composer, bars, dialogs |
+| `sessions.go` | sessions on disk, the status bar panel, switching, and history |
+| `workspaces.go` | `~/.gt97.json` tabs, workspaces, layouts, and the file tree |
+| `tabs.go` | tabs: opening, closing with confirmation, persistence, and the editor load |
+| `layout.go` | layout tree: splits, ids, normalization, and removing a pane |
+| `view.go` | native UI: tabs, panes, transcript, composer, bars, dialogs |
 | `commands.go` | slash commands, model/state/stats requests |
 | `extension.go` | `extension_ui_request` handling and modal dialogs |
 | `format.go` | token, duration, tool argument/result formatting |
 | `main_test.go` | view tests with a fake backend, streaming, commands, dialogs |
+| `tabs_test.go` | tab open/close, workspace creation, layout placement |
+| `workspaces_test.go` | the config file, normalization, and the file tree |

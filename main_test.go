@@ -28,6 +28,10 @@ func okResponse(command string, data any) *Response {
 	return r
 }
 
+// testAgent is the agent the test app's conversation shows: the folder gt
+// started in, until a test opens tabs.
+func testAgent(a *app) *agent { return a.primaryAgent() }
+
 // newTestApp makes an app whose view runs without starting pi. Commands go
 // through exec, which tests replace.
 func newTestApp() *app {
@@ -36,7 +40,8 @@ func newTestApp() *app {
 	// Tests decide the models and their order, not the machine's models.json.
 	a.modelsConfigPath = ""
 	a.configuredModels = nil
-	a.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
+	g := a.primaryAgent()
+	g.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
 		if done != nil {
 			done(okResponse(cmdType, nil), nil)
 		}
@@ -47,7 +52,7 @@ func newTestApp() *app {
 func TestComposerSendsPrompt(t *testing.T) {
 	a := newTestApp()
 	var sent []string
-	a.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
+	testAgent(a).exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
 		sent = append(sent, cmdType)
 		if fields["message"] != "Hello gt" {
 			t.Errorf("%s fields = %v", cmdType, fields)
@@ -79,17 +84,17 @@ func TestStreamedEventsRender(t *testing.T) {
 	a := newTestApp()
 	tt := ui.NewTester(a.view, 980, 760)
 
-	a.handleEvent(Event{Type: "agent_start"})
-	a.handleEvent(Event{Type: "message_start", Message: raw(map[string]any{"role": "assistant"})})
-	a.handleEvent(Event{Type: "message_update", AssistantMessageEvt: &AssistantMessageEvent{Type: "text_start", ContentIndex: 0}})
-	a.handleEvent(Event{Type: "message_update", AssistantMessageEvt: &AssistantMessageEvent{Type: "text_delta", ContentIndex: 0, Delta: "Hello "}})
-	a.handleEvent(Event{Type: "message_update", AssistantMessageEvt: &AssistantMessageEvent{Type: "text_delta", ContentIndex: 0, Delta: "world"}})
-	a.handleEvent(Event{Type: "message_update", AssistantMessageEvt: &AssistantMessageEvent{Type: "text_end", ContentIndex: 0, Content: "Hello world"}})
-	a.handleEvent(Event{Type: "tool_execution_start", ToolCallID: "t1", ToolName: "bash", Args: raw(map[string]any{"command": "echo hi"})})
-	a.handleEvent(Event{Type: "tool_execution_end", ToolCallID: "t1", ToolName: "bash", Result: raw(map[string]any{
+	testAgent(a).handleEvent(Event{Type: "agent_start"})
+	testAgent(a).handleEvent(Event{Type: "message_start", Message: raw(map[string]any{"role": "assistant"})})
+	testAgent(a).handleEvent(Event{Type: "message_update", AssistantMessageEvt: &AssistantMessageEvent{Type: "text_start", ContentIndex: 0}})
+	testAgent(a).handleEvent(Event{Type: "message_update", AssistantMessageEvt: &AssistantMessageEvent{Type: "text_delta", ContentIndex: 0, Delta: "Hello "}})
+	testAgent(a).handleEvent(Event{Type: "message_update", AssistantMessageEvt: &AssistantMessageEvent{Type: "text_delta", ContentIndex: 0, Delta: "world"}})
+	testAgent(a).handleEvent(Event{Type: "message_update", AssistantMessageEvt: &AssistantMessageEvent{Type: "text_end", ContentIndex: 0, Content: "Hello world"}})
+	testAgent(a).handleEvent(Event{Type: "tool_execution_start", ToolCallID: "t1", ToolName: "bash", Args: raw(map[string]any{"command": "echo hi"})})
+	testAgent(a).handleEvent(Event{Type: "tool_execution_end", ToolCallID: "t1", ToolName: "bash", Result: raw(map[string]any{
 		"content": []map[string]any{{"type": "text", "text": "hi\n"}},
 	}), DurationMs: 12})
-	a.handleEvent(Event{Type: "message_end", Message: raw(map[string]any{
+	testAgent(a).handleEvent(Event{Type: "message_end", Message: raw(map[string]any{
 		"role":       "assistant",
 		"content":    []map[string]any{{"type": "text", "text": "Hello world"}},
 		"stopReason": "stop",
@@ -98,7 +103,7 @@ func TestStreamedEventsRender(t *testing.T) {
 			"cost": map[string]any{"total": 0.001},
 		},
 	})})
-	a.handleEvent(Event{Type: "agent_settled"})
+	testAgent(a).handleEvent(Event{Type: "agent_settled"})
 	tt.Advance(time.Second)
 
 	for _, want := range []string{"Hello world", "bash", "echo hi", "hi", "Output", "12 tokens"} {
@@ -113,7 +118,7 @@ func TestStreamedEventsRender(t *testing.T) {
 
 func TestStatsCommandOpensDialog(t *testing.T) {
 	a := newTestApp()
-	a.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
+	testAgent(a).exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
 		if cmdType == "get_session_stats" && done != nil {
 			done(okResponse(cmdType, map[string]any{
 				"userMessages": 1, "assistantMessages": 1, "toolCalls": 2,
@@ -150,13 +155,13 @@ func TestStatsCommandOpensDialog(t *testing.T) {
 func TestExtensionSelectAnswers(t *testing.T) {
 	a := newTestApp()
 	var replies []map[string]any
-	a.replyHook = func(id string, payload map[string]any) {
+	testAgent(a).replyHook = func(id string, payload map[string]any) {
 		payload["id"] = id
 		replies = append(replies, payload)
 	}
 
 	tt := ui.NewTester(a.view, 980, 760)
-	a.handleUI(ExtensionUIRequest{
+	testAgent(a).handleUI(ExtensionUIRequest{
 		Type: "extension_ui_request", ID: "ui-1", Method: "select",
 		Title: "Pick a tool", Options: []string{"bash", "read"},
 	})
@@ -184,13 +189,13 @@ func TestExtensionSelectAnswers(t *testing.T) {
 func TestExtensionEscapeCancels(t *testing.T) {
 	a := newTestApp()
 	var replies []map[string]any
-	a.replyHook = func(id string, payload map[string]any) {
+	testAgent(a).replyHook = func(id string, payload map[string]any) {
 		payload["id"] = id
 		replies = append(replies, payload)
 	}
 
 	tt := ui.NewTester(a.view, 980, 760)
-	a.handleUI(ExtensionUIRequest{
+	testAgent(a).handleUI(ExtensionUIRequest{
 		Type: "extension_ui_request", ID: "ui-2", Method: "confirm",
 		Title: "Allow?", Message: "Run rm -rf",
 	})
@@ -209,14 +214,14 @@ func TestExtensionEscapeCancels(t *testing.T) {
 func TestExtensionDialogsQueue(t *testing.T) {
 	a := newTestApp()
 	var replies []map[string]any
-	a.replyHook = func(id string, payload map[string]any) {
+	testAgent(a).replyHook = func(id string, payload map[string]any) {
 		payload["id"] = id
 		replies = append(replies, payload)
 	}
 
 	tt := ui.NewTester(a.view, 980, 760)
-	a.handleUI(ExtensionUIRequest{Type: "extension_ui_request", ID: "ui-3", Method: "input", Title: "First"})
-	a.handleUI(ExtensionUIRequest{Type: "extension_ui_request", ID: "ui-4", Method: "input", Title: "Second"})
+	testAgent(a).handleUI(ExtensionUIRequest{Type: "extension_ui_request", ID: "ui-3", Method: "input", Title: "First"})
+	testAgent(a).handleUI(ExtensionUIRequest{Type: "extension_ui_request", ID: "ui-4", Method: "input", Title: "Second"})
 	tt.Frame()
 	if !tt.HasText("First") {
 		t.Fatalf("first dialog missing: %q", tt.Texts())
@@ -305,7 +310,7 @@ func TestStatusModelChipOpensSheetAndFilters(t *testing.T) {
 	a := newTestApp()
 	var calls []string
 	var setFields map[string]any
-	a.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
+	testAgent(a).exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
 		calls = append(calls, cmdType)
 		if cmdType == "set_model" {
 			setFields = fields
@@ -320,7 +325,7 @@ func TestStatusModelChipOpensSheetAndFilters(t *testing.T) {
 			done(okResponse(cmdType, nil), nil)
 		}
 	}
-	a.models.Set([]modelInfo{
+	testAgent(a).models.Set([]modelInfo{
 		{Provider: "anthropic", ID: "claude-sonnet-4-5", Name: "Sonnet 4.5", Context: 200000},
 		{Provider: "anthropic", ID: "claude-opus-4-1", Name: "Opus 4.1", Context: 200000},
 	})
@@ -336,7 +341,7 @@ func TestStatusModelChipOpensSheetAndFilters(t *testing.T) {
 	if !tt.Focused("Filter models") {
 		t.Fatalf("the filter does not have the focus: %q", tt.Texts())
 	}
-	if r, ok := tt.Find("Filter models"); !ok || r.X != sidebarWidth+16 || r.W != 980-sidebarWidth-32 {
+	if r, ok := tt.Find("Filter models"); !ok || r.X != 16 || r.W != 980-32 {
 		t.Errorf("the sheet is not as wide as the status bar: %v", r)
 	}
 	if r, ok := tt.Find("Type to filter · Esc to close"); !ok || r.Y+r.H != 760-16 {
@@ -370,7 +375,7 @@ func TestStatusModelChipOpensSheetAndFilters(t *testing.T) {
 	if setFields["provider"] != "anthropic" || setFields["modelId"] != "claude-opus-4-1" {
 		t.Errorf("set_model fields = %v (calls %v)", setFields, calls)
 	}
-	if got := a.modelLabel.Peek(); got != "Opus 4.1" {
+	if got := testAgent(a).modelLabel.Peek(); got != "Opus 4.1" {
 		t.Errorf("model label = %q", got)
 	}
 	if tt.HasText("Sonnet 4.5") {
@@ -392,7 +397,7 @@ func settle(tt *ui.Tester) {
 func TestStatusThinkingChipOpensSheetAndPicks(t *testing.T) {
 	a := newTestApp()
 	var fields map[string]any
-	a.exec = func(cmdType string, cmdFields map[string]any, done func(*Response, error)) {
+	testAgent(a).exec = func(cmdType string, cmdFields map[string]any, done func(*Response, error)) {
 		if cmdType == "set_thinking_level" {
 			fields = cmdFields
 		}
@@ -400,7 +405,7 @@ func TestStatusThinkingChipOpensSheetAndPicks(t *testing.T) {
 			done(okResponse(cmdType, cmdFields), nil)
 		}
 	}
-	a.thinkingLevels.Set([]string{"off", "low", "high"})
+	testAgent(a).thinkingLevels.Set([]string{"off", "low", "high"})
 
 	tt := ui.NewTester(a.view, 980, 760)
 	if err := tt.Click("Thinking"); err != nil {
@@ -410,7 +415,7 @@ func TestStatusThinkingChipOpensSheetAndPicks(t *testing.T) {
 	if !tt.HasText("off") || !tt.HasText("low") || !tt.HasText("high") {
 		t.Fatalf("sheet missing levels: %q", tt.Texts())
 	}
-	if r, ok := tt.Find("Thinking level"); !ok || r.X != sidebarWidth || r.W != 980-sidebarWidth {
+	if r, ok := tt.Find("Thinking level"); !ok || r.X != 0 || r.W != 980 {
 		t.Errorf("the sheet is not as wide as the status bar: %v", r)
 	}
 	if tt.HasText("Filter levels") {
@@ -424,7 +429,7 @@ func TestStatusThinkingChipOpensSheetAndPicks(t *testing.T) {
 	if fields["level"] != "high" {
 		t.Errorf("fields = %v", fields)
 	}
-	if got := a.thinking.Peek(); got != "high" {
+	if got := testAgent(a).thinking.Peek(); got != "high" {
 		t.Errorf("thinking = %q", got)
 	}
 	if tt.HasText("low") {
@@ -438,7 +443,7 @@ func TestStatusThinkingChipOpensSheetAndPicks(t *testing.T) {
 func TestSlashModelOpensPicker(t *testing.T) {
 	a := newTestApp()
 	var setFields map[string]any
-	a.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
+	testAgent(a).exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
 		if done == nil {
 			return
 		}
@@ -477,15 +482,15 @@ func TestSlashModelOpensPicker(t *testing.T) {
 	if tt.HasText("Sonnet 4.5") {
 		t.Errorf("picker still open: %q", tt.Texts())
 	}
-	if a.modelLabel.Peek() != "Opus 4.1" {
-		t.Errorf("model label = %q", a.modelLabel.Peek())
+	if testAgent(a).modelLabel.Peek() != "Opus 4.1" {
+		t.Errorf("model label = %q", testAgent(a).modelLabel.Peek())
 	}
 }
 
 func TestSlashThinkingOpensPicker(t *testing.T) {
 	a := newTestApp()
 	var fields map[string]any
-	a.exec = func(cmdType string, cmdFields map[string]any, done func(*Response, error)) {
+	testAgent(a).exec = func(cmdType string, cmdFields map[string]any, done func(*Response, error)) {
 		if done == nil {
 			return
 		}
@@ -518,20 +523,20 @@ func TestSlashThinkingOpensPicker(t *testing.T) {
 	if fields["level"] != "medium" {
 		t.Errorf("fields = %v", fields)
 	}
-	if got := a.thinking.Peek(); got != "medium" {
+	if got := testAgent(a).thinking.Peek(); got != "medium" {
 		t.Errorf("thinking = %q", got)
 	}
 }
 
-func TestSidebarListsSessionsAndOpensOne(t *testing.T) {
+func TestSessionPanelListsSessionsAndOpensOne(t *testing.T) {
 	a := newTestApp()
-	a.sessions.Set([]sessionInfo{
+	testAgent(a).sessions.Set([]sessionInfo{
 		{Path: "/tmp/one.jsonl", ID: "s1", Name: "Fix the parser", Modified: time.Now(), Messages: 4},
 		{Path: "/tmp/two.jsonl", ID: "s2", FirstMessage: "Review the RPC client", Modified: time.Now().Add(-2 * time.Hour), Messages: 2},
 	})
 
 	var switched string
-	a.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
+	testAgent(a).exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
 		if done == nil {
 			return
 		}
@@ -554,19 +559,26 @@ func TestSidebarListsSessionsAndOpensOne(t *testing.T) {
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
 
-	for _, want := range []string{"Fix the parser", "Review the RPC client"} {
-		if !tt.HasText(want) {
-			t.Fatalf("sidebar missing %q in %q", want, tt.Texts())
+	// Sessions belong to the status bar panel, not the sidebar.
+	for _, unwanted := range []string{"Fix the parser", "Review the RPC client"} {
+		if tt.HasText(unwanted) {
+			t.Fatalf("sidebar lists session %q in %q", unwanted, tt.Texts())
 		}
 	}
-	if tt.HasText("pi agent") {
-		t.Errorf("header still shows: %q", tt.Texts())
+	if err := tt.Click("Session"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	for _, want := range []string{"Fix the parser", "Review the RPC client"} {
+		if !tt.HasText(want) {
+			t.Fatalf("session panel missing %q in %q", want, tt.Texts())
+		}
 	}
 
 	if err := tt.Click("Fix the parser"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	settle(tt)
 
 	if switched != "/tmp/one.jsonl" {
 		t.Fatalf("switched to %q", switched)
@@ -618,7 +630,7 @@ func TestListSessionsFromDisk(t *testing.T) {
 
 func TestSwitchedSessionScrollsAndKeepsComposer(t *testing.T) {
 	a := newTestApp()
-	a.sessions.Set([]sessionInfo{{Path: "/tmp/long.jsonl", ID: "s1", Name: "Long session", Modified: time.Now(), Messages: 40}})
+	testAgent(a).sessions.Set([]sessionInfo{{Path: "/tmp/long.jsonl", ID: "s1", Name: "Long session", Modified: time.Now(), Messages: 40}})
 
 	var messages []any
 	for i := 0; i < 40; i++ {
@@ -629,7 +641,7 @@ func TestSwitchedSessionScrollsAndKeepsComposer(t *testing.T) {
 			}},
 		)
 	}
-	a.exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
+	testAgent(a).exec = func(cmdType string, fields map[string]any, done func(*Response, error)) {
 		if done == nil {
 			return
 		}
@@ -645,10 +657,14 @@ func TestSwitchedSessionScrollsAndKeepsComposer(t *testing.T) {
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
+	if err := tt.Click("Session"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if err := tt.Click("Long session"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	settle(tt)
 
 	if _, ok := tt.Find("Send"); !ok {
 		t.Fatalf("composer is not visible after switching: %q", tt.Texts())
@@ -657,9 +673,9 @@ func TestSwitchedSessionScrollsAndKeepsComposer(t *testing.T) {
 	if !ok {
 		t.Fatal("no conversation list")
 	}
-	first, last := a.list.Visible()
+	first, last := testAgent(a).list.Visible()
 	tt.Scroll(rect.Center(), 0, -100)
-	afterFirst, afterLast := a.list.Visible()
+	afterFirst, afterLast := testAgent(a).list.Visible()
 	if afterFirst == first && afterLast == last {
 		t.Fatalf("transcript did not scroll up: rows %d..%d", first, last)
 	}

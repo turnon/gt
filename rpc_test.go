@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -74,4 +76,21 @@ func TestDispatchRejectsBadJSON(t *testing.T) {
 	if err := c.dispatch([]byte(`{"type":`)); err == nil {
 		t.Fatal("expected a decode error")
 	}
+}
+
+func TestStartRPCUsesDir(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(t.TempDir(), "pi-fake")
+	// The fake pi exits when its stdin closes, as pi does.
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ncat >/dev/null\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c, err := StartRPC(script, nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.cmd.Dir != dir {
+		t.Errorf("pi runs in %q, want %q", c.cmd.Dir, dir)
+	}
+	c.Close()
 }
