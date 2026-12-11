@@ -414,7 +414,7 @@ func TestPaneMenuSplitsPaneThenChoosesTypeInCenter(t *testing.T) {
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
-	if err := tt.RightClick("conversation"); err != nil {
+	if err := tt.Click("conversation pane menu"); err != nil {
 		t.Fatal(err)
 	}
 	if !tt.HasText("Split") {
@@ -1213,7 +1213,10 @@ func TestClosePaneAsksThenCloses(t *testing.T) {
 	}
 
 	// Cancel leaves the sub-window where it is.
-	if err := tt.Click("Close tree pane"); err != nil {
+	if err := tt.Click("tree pane menu"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Close"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -1229,7 +1232,10 @@ func TestClosePaneAsksThenCloses(t *testing.T) {
 	}
 
 	// Confirming removes the conversation pane and stops its agent.
-	if err := tt.Click("Close conversation pane"); err != nil {
+	if err := tt.Click("conversation pane menu"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Close"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

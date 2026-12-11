@@ -33,7 +33,7 @@ var (
 	pane             = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(6), s.Padding(10), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	paneTitle        = s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
 	paneHeaderRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill))
-	paneClose        = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
+	paneMenuButton   = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted))
 	mainEmpty        = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
 	workspaceList    = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
 	workspaceRoot    = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
@@ -245,13 +245,10 @@ func (a *app) splitSize(tabID int, key string, children int) *ui.Signal[float32]
 }
 
 // pane makes one sub-window of the layout: a column titled with its type,
-// carrying a context menu and the cross that closes it.
+// carrying the menu button that splits or closes it.
 func (a *app) pane(tabID int, node layoutNode) {
 	key := paneKey{tab: tabID, cell: node.ID}
 	el := ui.Column().Style(pane)
-	if key.tab != 0 && key.cell != "" {
-		el.PopoverMenu(func(m *ui.Menu) { a.paneMenu(m, key, node.Type) })
-	}
 	el.Children(func() {
 		a.paneHeader(node, key)
 		switch node.Type {
@@ -271,8 +268,8 @@ func (a *app) pane(tabID int, node layoutNode) {
 	})
 }
 
-// paneHeader is a sub-window's title bar: its menu, and the cross that
-// closes it.
+// paneHeader is a sub-window's title bar: its menu button, which splits
+// or closes the pane.
 func (a *app) paneHeader(node layoutNode, key paneKey) {
 	title := node.Type
 	if node.Type == paneNew {
@@ -288,12 +285,8 @@ func (a *app) paneHeader(node layoutNode, key paneKey) {
 		if key.tab == 0 || key.cell == "" {
 			return
 		}
-		ui.Button("⋯").Style(paneClose).Label("Pane menu").
-			Tooltip("Split or close this sub-window").
+		ui.Button("⋯").Style(paneMenuButton).Label(node.Type + " pane menu").
 			PopoverMenuButton(func(m *ui.Menu) { a.paneMenu(m, key, node.Type) })
-		ui.Button("×").Style(paneClose).Label("Close " + node.Type + " pane").
-			Tooltip("Close this " + node.Type + " sub-window").
-			OnClick(func() { a.askClosePane(key, node.Type) })
 	})
 }
 

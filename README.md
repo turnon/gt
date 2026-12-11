@@ -12,7 +12,7 @@ picker.
 ┌──────────────────────────────────────────────────────────────┐
 │ [gt ×] [pig ×]                                   +           │
 ├────────────────────┬─────────────────────────────────────────┤
-│ tree            ×  │ conversation                         ×  │
+│ tree            ⋯  │ conversation                         ⋯  │
 │ ▾ pig              │  You                    Review the RPC  │
 │   ▾ gt             │                         client          │
 │     main.go        │  I read rpc.go and found two things:    │
@@ -50,8 +50,8 @@ tab for it, and the panel's field creates a workspace from any folder (with
 new workspace starts with a single sub-window that lists the kinds it can
 become, so the first thing it shows is the choice of what to open.
 Closing a tab with its `×` asks for confirmation; the workspace stays in the
-configuration, only the tab goes. Each sub-window also has a `×` in its top
-right corner, which asks before removing that pane from the workspace layout.
+configuration, only the tab goes. Each sub-window has a `⋯` button in its top
+right corner whose menu splits or closes it.
 A closed `conversation` pane stops its pi agent; the other tabs and panes
 keep their own.
 
@@ -153,9 +153,9 @@ Anything after `--` is forwarded to pi, for example:
   one from a folder. Each tab shows its workspace's layout: a tree of
   `tree`, `conversation`, `editor`, and `terminal` panes, as described above.
 - **Sub-windows.** Every pane titles itself with its type and carries a `⋯`
-  menu and a `×` on the right. The menu, also opened by right-clicking the pane,
-  has **Split** with **Left**, **Right**, **Up**, and **Down**. A split makes
-  a new sub-window on that side and lists the pane types (`Tree`,
+  menu on the right. The menu has **Split** with **Left**, **Right**, **Up**,
+  and **Down**. A split makes a new sub-window on that side and lists the pane
+  types (`Tree`,
   `Conversation`, `Editor`, `Terminal`) in its center; choosing one fills the
   sub-window. **Close** asks for confirmation before removing the pane and
   saving the change. Closing a conversation pane stops its pi agent and closing
