@@ -7,6 +7,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 )
 
@@ -23,6 +24,11 @@ var (
 	tabStyle         = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(6, 10), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
 	tabText          = s.Of(s.FontSize(13), s.MaxLines(1), s.MaxWidth(220))
 	tabClose         = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
+	editorTagList    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX), s.Padding(0, 0, 7, 0))
+	editorTag        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(3, 8), s.Radius(6), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
+	editorTagText    = s.Of(s.FontSize(12), s.MaxLines(1), s.MaxWidth(160))
+	editorTagDirty   = s.Of(s.FontSize(9), s.TextColor(s.Palette.Accent), s.MaxLines(1))
+	editorTagClose   = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
 	addTabButton     = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 	pane             = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(6), s.Padding(10), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	paneTitle        = s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
@@ -54,6 +60,7 @@ var (
 	card             = s.Of(s.Padding(8, 10), s.Radius(10), s.Background(s.Palette.Surface), s.Gap(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	toolName         = s.Of(s.FontSize(13), s.FontWeight(s.Bold))
 	outputTxt        = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(6))
+	editorBox        = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Background), s.Radius(6))
 	linkButton       = s.Of(s.FontSize(12), s.Padding(2, 6), s.Radius(6))
 	composerWrap     = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
 	composerBox      = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), s.Background(s.Palette.Surface))
@@ -89,6 +96,7 @@ func (a *app) view() {
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyM, func() { a.withAgent((*agent).showModelPicker) })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, func() { a.withAgent((*agent).showThinkingPicker) })
+	ui.Shortcut(ui.Cmd, ui.KeyS, a.saveActiveEditor)
 	a.watchSelectedFile()
 
 	ui.Column().Style(page).Children(func() {
@@ -107,6 +115,7 @@ func (a *app) view() {
 		a.addTabDialog()
 		a.closeTabDialog()
 		a.closePaneDialog()
+		a.closeFileDialog()
 		ui.DialogFor(a.pending, func(ask *uiAsk, panel ui.Element) {
 			a.extensionDialog(ask, panel)
 		})
@@ -271,7 +280,11 @@ func (a *app) paneHeader(node layoutNode, key paneKey) {
 	}
 	ui.Row().Style(paneHeaderRow).Children(func() {
 		ui.Text(title).Style(paneTitle)
-		ui.Spacer()
+		if node.Type == paneEditor {
+			a.editorTags()
+		} else {
+			ui.Spacer()
+		}
 		if key.tab == 0 || key.cell == "" {
 			return
 		}
@@ -328,18 +341,56 @@ func (a *app) conversationBody(key paneKey) {
 	}
 }
 
-func (a *app) editorBody() {
-	ui.Text(func() string {
-		if path := a.editorPath.Get(); path != "" {
-			return path
+// editorTags is the strip of open files in an editor pane's header: one
+// tag per file, the chosen one checked, each with the cross that closes
+// it. The strip scrolls sideways when the tags need more room than the
+// pane has.
+func (a *app) editorTags() {
+	tabs := ui.TabsBase(a.editorActive)
+	tabs.List.Style(editorTagList).KeepScrollbars(true).TrackScroll(a.editorTagScroll).Children(func() {
+		for i, f := range a.editorTabs.Get() {
+			i, f := i, f
+			el := tabs.Tab().Style(editorTag).Label("Open " + f.Name).Tooltip(f.Path)
+			el.Children(func() {
+				ui.Show(f.Modified, func() {
+					ui.Text("●").Label("Unsaved changes").Style(editorTagDirty)
+				})
+				ui.Text(f.Name).Style(editorTagText)
+				ui.Button("×").Style(editorTagClose).Label("Close " + f.Name).
+					Tooltip(func() string {
+						if f.Modified.Get() {
+							return "Close " + f.Name + " (unsaved changes)"
+						}
+						return "Close " + f.Name
+					}).
+					OnClick(func() { a.askCloseEditorFile(i) })
+			})
 		}
-		return "Select a file in the tree."
-	}).Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted))
-	ui.Show(func() bool { return a.editorErr.Get() != "" }, func() {
-		ui.Text(a.editorErr).Style(errorText)
 	})
-	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.Text(a.editorText).Selectable().Style(outputTxt, s.Width(s.Fill))
+}
+
+func (a *app) editorBody() {
+	tab := a.activeEditorTab()
+	if tab == nil {
+		ui.Text("Select a file in the tree.").Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted))
+		return
+	}
+	ui.Text(tab.Path).Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted))
+	ui.Show(func() bool { return tab.Err.Get() != "" }, func() {
+		ui.Text(tab.Err).Style(errorText)
+	})
+	ui.Show(func() bool { return tab.Truncated.Get() }, func() {
+		ui.Text("This file is larger than 512 KiB; showing a read-only copy.").Style(small)
+	})
+	// The tag's mark follows the buffer's saved text, as undo can take an
+	// edit back to it.
+	ui.Watch(func() uint64 { return tab.State.Version() }, func(_, _ uint64) {
+		tab.Modified.Set(tab.State.Buffer.Modified())
+	})
+	ui.Dynamic(func() {
+		if tab := a.activeEditorTab(); tab != nil {
+			editor.View(tab.State).Style(editorBox)
+		}
 	})
 }
 
@@ -888,6 +939,15 @@ func (a *app) closePaneDialog() {
 	ui.AlertDialog(a.closePaneOpen, a.closePaneTitle, a.closePaneMessage,
 		ui.AlertButton{Label: "Cancel"},
 		ui.AlertButton{Label: "Close", Destructive: true, OnClick: a.closePendingPane},
+	)
+}
+
+// closeFileDialog confirms closing a file tag with unsaved changes.
+func (a *app) closeFileDialog() {
+	ui.AlertDialog(a.closeFileOpen, a.closeFileTitle, a.closeFileMessage,
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: "Discard", Destructive: true, OnClick: a.discardPendingEditorFile},
+		ui.AlertButton{Label: "Save", OnClick: a.savePendingEditorFile},
 	)
 }
 

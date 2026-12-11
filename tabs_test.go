@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -508,13 +509,350 @@ func TestEditorPaneShowsSelectedFile(t *testing.T) {
 	if err := tt.Click("main.go"); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 200 && !tt.HasText(content); i++ {
+	for i := 0; i < 200 && !accessHasText(tt, content); i++ {
 		tt.Frame()
 		time.Sleep(time.Millisecond)
 	}
-	if !tt.HasText(content) {
-		t.Fatalf("editor did not show the file: %q", tt.Texts())
+	if !accessHasText(tt, content) {
+		if tab := a.activeEditorTab(); tab != nil {
+			t.Fatalf("editor did not show the file: %q", tab.State.Buffer.String())
+		}
+		t.Fatal("editor did not open the file")
 	}
+}
+
+func TestEditorPaneTagsOpenAndCloseFiles(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	one, two := filepath.Join(dir, "one.go"), filepath.Join(dir, "two.go")
+	if err := os.WriteFile(one, []byte("package one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(two, []byte("package two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	for i := 0; i < 200 && !tt.HasText("one.go"); i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if err := tt.Click("one.go"); err != nil {
+		t.Fatal(err)
+	}
+	waitForAccessText(t, tt, "package one")
+	if err := tt.Click("two.go"); err != nil {
+		t.Fatal(err)
+	}
+	waitForAccessText(t, tt, "package two")
+
+	// Both files are tags, and choosing one shows its text again.
+	if err := tt.Click("Open one.go"); err != nil {
+		t.Fatalf("the first file's tag is missing: %v", err)
+	}
+	waitForAccessText(t, tt, "package one")
+
+	// The cross closes a tag and chooses the file next to it.
+	if err := tt.Click("Close one.go"); err != nil {
+		t.Fatal(err)
+	}
+	waitForAccessText(t, tt, "package two")
+	if _, ok := tt.Find("Open one.go"); ok {
+		t.Errorf("the closed file's tag is still shown")
+	}
+
+	if err := tt.Click("Close two.go"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200 && !tt.HasText("Select a file in the tree."); i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if !tt.HasText("Select a file in the tree.") {
+		t.Fatalf("closing every tag left no empty state: %q", tt.Texts())
+	}
+}
+
+func TestEditorTagsScrollSideways(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	var paths []string
+	for i := 0; i < 12; i++ {
+		name := fmt.Sprintf("file%02d.go", i)
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("package x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	for _, path := range paths {
+		a.openEditorFile(path)
+	}
+	tt.Frame()
+
+	// The file opened last is the active one, and its tag is scrolled into view.
+	last, ok := tt.Find("Open file11.go")
+	if !ok {
+		t.Fatalf("the last file's tag is missing: %q", tt.Texts())
+	}
+	if last.X < 0 || last.X+last.W > 980 {
+		t.Errorf("the active tag is out of view: %+v", last)
+	}
+
+	// The strip scrolls sideways to the tags off its left.
+	first, ok := tt.Find("Open file00.go")
+	if !ok {
+		t.Fatal("the first file's tag is missing")
+	}
+	tt.Scroll(ui.Point{X: last.X + 4, Y: last.Y + last.H/2}, -300, 0)
+	tt.Frame()
+	after, ok := tt.Find("Open file00.go")
+	if !ok {
+		t.Fatal("the first file's tag is missing after scrolling")
+	}
+	if after.X <= first.X {
+		t.Errorf("the tag strip did not scroll sideways: %v, then %v", first, after)
+	}
+}
+
+func TestEditorEditsAndSavesWithShortcut(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "one.go")
+	if err := os.WriteFile(path, []byte("package one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.openEditorFile(path)
+	waitForAccessText(t, tt, "package one")
+	tab := a.activeEditorTab()
+	if tab == nil {
+		t.Fatal("the file did not open in an editor")
+	}
+	tab.State.Buffer.Set("package changed\n")
+	for i := 0; i < 200 && !tab.Modified.Peek(); i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if !tab.Modified.Peek() {
+		t.Fatal("the edit did not mark the file modified")
+	}
+	if !tt.HasText("●") {
+		t.Errorf("the modified tag has no mark: %q", tt.Texts())
+	}
+
+	tt.Key(ui.Cmd, ui.KeyS)
+	tt.Frame()
+	if tab.Modified.Peek() {
+		t.Error("the file is still marked modified after saving")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(data), "package changed\n"; got != want {
+		t.Errorf("saved file = %q, want %q", got, want)
+	}
+}
+
+func TestEditorLargeFileIsReadOnly(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "large.txt")
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", editorReadLimit+1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.openEditorFile(path)
+	tab := a.activeEditorTab()
+	if tab == nil {
+		t.Fatal("the file did not open in an editor")
+	}
+	for i := 0; i < 200 && !tab.Truncated.Peek(); i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if !tab.Truncated.Peek() || !tab.State.ReadOnly {
+		t.Fatalf("a file over the read limit is editable: truncated=%v readOnly=%v", tab.Truncated.Peek(), tab.State.ReadOnly)
+	}
+	waitForText(t, tt, "read-only copy")
+}
+
+func TestEditorCloseConfirmsUnsavedChanges(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "one.go")
+	if err := os.WriteFile(path, []byte("package one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.openEditorFile(path)
+	waitForAccessText(t, tt, "package one")
+	tab := a.activeEditorTab()
+	if tab == nil {
+		t.Fatal("the file did not open in an editor")
+	}
+	modify := func() {
+		tab.State.Buffer.Set("package changed\n")
+		for i := 0; i < 200 && !tab.Modified.Peek(); i++ {
+			tt.Frame()
+			time.Sleep(time.Millisecond)
+		}
+		if !tab.Modified.Peek() {
+			t.Fatal("the edit did not mark the file modified")
+		}
+	}
+
+	modify()
+	if err := tt.Click("Close one.go"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200 && !tt.HasText("It has unsaved changes."); i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if !tt.HasText("It has unsaved changes.") {
+		t.Fatalf("closing did not ask about unsaved changes: %q", tt.Texts())
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Open one.go"); !ok {
+		t.Fatal("Cancel closed the tag")
+	}
+
+	// Discard leaves the file on disk as it was.
+	if err := tt.Click("Close one.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Discard"); err != nil {
+		t.Fatal(err)
+	}
+	waitForText(t, tt, "Select a file in the tree.")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(data), "package one\n"; got != want {
+		t.Errorf("Discard saved the edit: file = %q, want %q", got, want)
+	}
+
+	// Save in the confirmation writes the file and closes its tag.
+	a.openEditorFile(path)
+	waitForAccessText(t, tt, "package one")
+	tab = a.activeEditorTab()
+	modify()
+	if err := tt.Click("Close one.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	waitForText(t, tt, "Select a file in the tree.")
+	data, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(data), "package changed\n"; got != want {
+		t.Errorf("Save did not write the file: %q, want %q", got, want)
+	}
+}
+
+// waitForText frames until the window shows want.
+func waitForText(t *testing.T, tt *ui.Tester, want string) {
+	t.Helper()
+	for i := 0; i < 200 && !tt.HasText(want); i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if !tt.HasText(want) {
+		t.Fatalf("the window did not show %q: %q", want, tt.Texts())
+	}
+}
+
+// waitForAccessText frames until the accessibility tree shows want.
+func waitForAccessText(t *testing.T, tt *ui.Tester, want string) {
+	t.Helper()
+	for i := 0; i < 200 && !accessHasText(tt, want); i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if !accessHasText(tt, want) {
+		t.Fatalf("the editor did not show %q", want)
+	}
+}
+
+// accessHasText reports whether the accessibility tree shows a text, as an
+// editor's value is not an element of its own in the tester's Texts.
+func accessHasText(tt *ui.Tester, want string) bool {
+	for _, node := range tt.Access().Nodes {
+		if strings.Contains(node.Value, want) || strings.Contains(node.Label, want) {
+			return true
+		}
+	}
+	return false
 }
 
 // conversationIDs lists the ids of a workspace's conversation panes.

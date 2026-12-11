@@ -2,17 +2,31 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 // tab is one open tab: a workspace path shown in the header.
 type tab struct {
 	ID   int
 	Path string
+}
+
+// editorTab is one file open in an editor pane, with the editor state it
+// keeps across switches: its text, carets, folds, and scroll.
+type editorTab struct {
+	Path      string
+	Name      string
+	State     *editor.State
+	Err       *ui.Signal[string]
+	Modified  *ui.Signal[bool]
+	Truncated *ui.Signal[bool]
 }
 
 // tabTitle is the label of a tab: the workspace folder's name.
@@ -221,61 +235,235 @@ func (a *app) newWorkspaceSignals() {
 	a.closeTabOpen = ui.NewSignal(false)
 	a.closeTabTitle = ui.NewSignal("")
 	a.closeTabMessage = ui.NewSignal("")
-	a.editorPath = ui.NewSignal("")
-	a.editorText = ui.NewSignal("")
-	a.editorErr = ui.NewSignal("")
+	a.editorTabs = ui.NewSignalFunc[[]*editorTab](nil, nil)
+	a.editorActive = ui.NewSignal(-1)
+	a.editorTagScroll = ui.NewScrollState()
 }
 
-// watchSelectedFile loads the file the tree chooses into the editor pane.
+// activeEditorTab returns the file showing in the editor panes, nil when
+// none is open. It follows editorTabs and editorActive.
+func (a *app) activeEditorTab() *editorTab {
+	tabs := a.editorTabs.Get()
+	i := a.editorActive.Get()
+	if i < 0 || i >= len(tabs) {
+		return nil
+	}
+	return tabs[i]
+}
+
+// watchSelectedFile opens the file the tree chooses in an editor pane.
 func (a *app) watchSelectedFile() {
 	ui.Watch(func() string { return a.fileSel.Get() }, func(path, prev string) {
-		if path == prev {
+		if path == prev || path == "" {
 			return
 		}
-		a.loadEditor(path)
+		a.openEditorFile(path)
 	})
 }
 
-// editorReadLimit is how much of a file the editor pane reads; larger files
-// are shown cut short.
+// editorReadLimit is how much of a file an editor reads; larger files are
+// shown cut short.
 const editorReadLimit = 512 * 1024
 
-// loadEditor reads path off the main thread and shows it in the editor
-// pane. A load that finishes after another started is dropped.
-func (a *app) loadEditor(path string) {
-	a.editorLoad++
-	load := a.editorLoad
-	a.editorPath.Set(path)
-	a.editorText.Set("")
-	a.editorErr.Set("")
-	if path == "" {
+// openEditorFile shows path in an editor pane, as a new tag when it is not
+// open yet, and as the one chosen when it is.
+func (a *app) openEditorFile(path string) {
+	tabs := a.editorTabs.Peek()
+	for i, open := range tabs {
+		if open.Path == path {
+			a.editorActive.Set(i)
+			return
+		}
+	}
+
+	name := filepath.Base(path)
+	f := &editorTab{
+		Path:      path,
+		Name:      name,
+		Err:       ui.NewSignal(""),
+		Modified:  ui.NewSignal(false),
+		Truncated: ui.NewSignal(false),
+		State: &editor.State{
+			Buffer:      editor.NewBuffer(""),
+			ReadOnly:    true, // until the file is read
+			LineNumbers: editor.LineNumbersOn,
+			Placeholder: "Loading…",
+			Label:       name,
+		},
+	}
+	next := make([]*editorTab, 0, len(tabs)+1)
+	next = append(next, tabs...)
+	next = append(next, f)
+	a.editorTabs.Set(next)
+	a.editorActive.Set(len(next) - 1)
+	a.editorTagScroll.ScrollTo(math.MaxFloat32, 0)
+	go a.loadEditorFile(f)
+}
+
+// closeEditorFile closes tab i, choosing the file after it, or the one
+// before when it was the last.
+func (a *app) closeEditorFile(i int) {
+	tabs := a.editorTabs.Peek()
+	if i < 0 || i >= len(tabs) {
 		return
 	}
-	info, err := os.Stat(path)
+	active := a.editorActive.Peek()
+	next := make([]*editorTab, 0, len(tabs)-1)
+	next = append(next, tabs[:i]...)
+	next = append(next, tabs[i+1:]...)
+	a.editorTabs.Set(next)
+	switch {
+	case len(next) == 0:
+		active = -1
+	case active > i:
+		active--
+	case active == i && active >= len(next):
+		active = len(next) - 1
+	}
+	a.editorActive.Set(active)
+}
+
+// loadEditorFile reads a file off the main thread into its editor.
+func (a *app) loadEditorFile(f *editorTab) {
+	info, err := os.Stat(f.Path)
 	if err != nil {
-		a.editorErr.Set(err.Error())
+		a.post(func() { a.failEditorFile(f, err.Error()) })
 		return
 	}
 	if info.IsDir() {
-		a.editorErr.Set("That is a folder, not a file.")
+		a.post(func() { a.failEditorFile(f, "That is a folder, not a file.") })
 		return
 	}
 
-	go func() {
-		data, err := os.ReadFile(path)
-		text := string(data)
-		if len(data) > editorReadLimit {
-			text = string(data[:editorReadLimit]) + "\n…"
+	data, err := os.ReadFile(f.Path)
+	if err != nil {
+		a.post(func() { a.failEditorFile(f, err.Error()) })
+		return
+	}
+	truncated := len(data) > editorReadLimit
+	text := string(data)
+	if truncated {
+		text = string(data[:editorReadLimit]) + "\n…"
+	}
+	a.post(func() {
+		f.State.ReadOnly = truncated
+		f.State.Placeholder = "Empty file."
+		f.State.Buffer.Reset(text)
+		f.State.Buffer.SetLanguage(editor.LanguageFor(f.Path))
+		f.State.Refresh()
+		f.Truncated.Set(truncated)
+		f.Modified.Set(false)
+	})
+}
+
+// failEditorFile shows why a file could not be read.
+func (a *app) failEditorFile(f *editorTab, msg string) {
+	f.Err.Set(msg)
+	f.State.Placeholder = "Cannot show this file."
+	f.State.Refresh()
+}
+
+// saveActiveEditor saves the file of the editor pane, as ⌘S does.
+func (a *app) saveActiveEditor() {
+	f := a.activeEditorTab()
+	if f == nil || !f.State.Buffer.Modified() {
+		return
+	}
+	if err := a.saveEditorFile(f); err != nil {
+		a.toast(fmt.Sprintf("Cannot save %s: %v", f.Name, err))
+		return
+	}
+	a.toast("Saved " + f.Name)
+}
+
+// saveEditorFile writes the editor's text back to its file, as it was
+// read, with each line's ending, and marks the editor saved.
+func (a *app) saveEditorFile(f *editorTab) error {
+	if f.State.ReadOnly {
+		return fmt.Errorf("%s is read-only", f.Name)
+	}
+	target := f.Path
+	if resolved, err := filepath.EvalSymlinks(target); err == nil {
+		target = resolved
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".*-tmp")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	if _, err := f.State.Buffer.WriteTo(tmp); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if info, err := os.Stat(target); err == nil {
+		_ = os.Chmod(name, info.Mode().Perm())
+	}
+	if err := os.Rename(name, target); err != nil {
+		return err
+	}
+	f.State.Buffer.MarkSaved()
+	f.Modified.Set(false)
+	return nil
+}
+
+// editorTabIndex finds the tag of an open file.
+func (a *app) editorTabIndex(f *editorTab) int {
+	for i, open := range a.editorTabs.Peek() {
+		if open == f {
+			return i
 		}
-		a.post(func() {
-			if load != a.editorLoad {
-				return
-			}
-			if err != nil {
-				a.editorErr.Set(err.Error())
-				return
-			}
-			a.editorText.Set(text)
-		})
-	}()
+	}
+	return -1
+}
+
+// askCloseEditorFile closes a tag, asking first when its file has unsaved
+// changes.
+func (a *app) askCloseEditorFile(i int) {
+	tabs := a.editorTabs.Peek()
+	if i < 0 || i >= len(tabs) {
+		return
+	}
+	f := tabs[i]
+	if !f.State.Buffer.Modified() {
+		a.closeEditorFile(i)
+		return
+	}
+	a.pendingCloseFile = f
+	a.closeFileTitle.Set("Close " + f.Name + "?")
+	a.closeFileMessage.Set(f.Path + "\nIt has unsaved changes.")
+	a.closeFileOpen.Set(true)
+}
+
+// discardPendingEditorFile closes the tag whose file has unsaved changes,
+// throwing them away.
+func (a *app) discardPendingEditorFile() {
+	f := a.pendingCloseFile
+	a.pendingCloseFile = nil
+	if f == nil {
+		return
+	}
+	if i := a.editorTabIndex(f); i >= 0 {
+		a.closeEditorFile(i)
+	}
+}
+
+// savePendingEditorFile saves the file of the close confirmation, then
+// closes its tag.
+func (a *app) savePendingEditorFile() {
+	f := a.pendingCloseFile
+	a.pendingCloseFile = nil
+	if f == nil {
+		return
+	}
+	if err := a.saveEditorFile(f); err != nil {
+		a.toast(fmt.Sprintf("Cannot save %s: %v", f.Name, err))
+		return
+	}
+	if i := a.editorTabIndex(f); i >= 0 {
+		a.closeEditorFile(i)
+	}
 }

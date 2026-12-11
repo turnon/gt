@@ -85,12 +85,12 @@ type app struct {
 	closeTabMessage *ui.Signal[string]
 	pendingCloseID  int
 
-	// The editor pane shows the file chosen in the tree: editorPath names
-	// it, editorText holds what it read, and editorErr why it could not.
-	editorPath *ui.Signal[string]
-	editorText *ui.Signal[string]
-	editorErr  *ui.Signal[string]
-	editorLoad int
+	// The editor panes show the files opened from the tree: editorTabs are
+	// the files open, each with its own editor, editorActive is the one
+	// showing, and editorTagScroll is where the tags of them show.
+	editorTabs      *ui.Signal[[]*editorTab]
+	editorActive    *ui.Signal[int]
+	editorTagScroll *ui.ScrollState
 
 	// modelsConfigPath and configuredModels put the models models.json
 	// declares at the front of the model list.
@@ -125,6 +125,13 @@ type app struct {
 	closePaneTitle   *ui.Signal[string]
 	closePaneMessage *ui.Signal[string]
 	pendingPane      *paneRef
+
+	// closeFile* is the confirmation closing an edited file raises;
+	// pendingCloseFile is the file it closes.
+	closeFileOpen    *ui.Signal[bool]
+	closeFileTitle   *ui.Signal[string]
+	closeFileMessage *ui.Signal[string]
+	pendingCloseFile *editorTab
 
 	// pending is the extension dialog showing, and uiQueue the ones waiting
 	// their turn, each tied to the agent that asked.
@@ -180,6 +187,9 @@ func newApp(cfg config) *app {
 		closePaneOpen:    ui.NewSignal(false),
 		closePaneTitle:   ui.NewSignal(""),
 		closePaneMessage: ui.NewSignal(""),
+		closeFileOpen:    ui.NewSignal(false),
+		closeFileTitle:   ui.NewSignal(""),
+		closeFileMessage: ui.NewSignal(""),
 		workspaceRoots:   ui.NewSignalFunc[[]*fileNode](nil, nil),
 		filesExpanded:    ui.NewSet[string](),
 		fileSel:          ui.NewSignal(""),
