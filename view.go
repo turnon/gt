@@ -75,6 +75,17 @@ var (
 	widgetBar        = s.Of(s.Padding(4, 20), s.Gap(2))
 	dialogTitle      = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
 	infoText         = s.Of(s.FontSize(13), s.LineHeight(1.5))
+	diffLayer        = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.Height(diffPeekHeight), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
+)
+
+// The diff layer shows ten lines of its text at most, centered in its
+// sub-window, and no taller than the sub-window is. A line is taken to be
+// 20 DIPs high: the editor's default 13 DIP font at its default 1.5 line
+// height, as the window's scale rounds it.
+const (
+	diffPeekLines      = 10
+	diffPeekLineHeight = 20
+	diffPeekHeight     = diffPeekLines * diffPeekLineHeight
 )
 
 func (a *app) view() {
@@ -261,6 +272,7 @@ func (a *app) pane(tabID int, node layoutNode) {
 			a.conversationBody(key)
 		case paneEditor:
 			a.editorBody(key)
+			a.editorDiffLayer(key)
 		case paneTerminal:
 			a.terminalBody(key)
 		case paneNew:
@@ -1042,6 +1054,48 @@ func (a *app) closeFileDialog() {
 		ui.AlertButton{Label: "Discard", Destructive: true, OnClick: a.discardPendingEditorFile},
 		ui.AlertButton{Label: "Save", OnClick: a.savePendingEditorFile},
 	)
+}
+
+// editorDiffLayer shows a file's changes against HEAD over the editor
+// sub-window whose gutter raised them: a layer as wide as the sub-window,
+// centered in it, as high as ten lines at most and never taller than the
+// sub-window, its diff unified and every unchanged line shown. The keyboard
+// goes to the layer, so that the editor it covers takes no keys while it
+// shows, and Escape closes it, as does the pane showing another file.
+func (a *app) editorDiffLayer(key paneKey) {
+	ek := a.editorKeyAt(key)
+	// The layer shows the file that raised it: the pane showing another file,
+	// as a tag or the tree chose, closes it.
+	shown := func() bool {
+		return a.diffOpen.Get() && a.diffKey == ek && a.editorPaneAt(ek).activeTab() == a.diffTab
+	}
+	ui.Watch(shown, func(on, _ bool) {
+		if on || !a.diffOpen.Peek() {
+			return
+		}
+		// Another file shows where the diff was: it goes.
+		if a.diffKey == ek && a.editorPaneAt(ek).activeTab() != a.diffTab {
+			a.diffOpen.Set(false)
+		}
+	})
+	ui.Show(shown, func() {
+		panel := ui.Column().Style(diffLayer).Label("Changes against HEAD")
+		panel.OnShortcut(0, ui.KeyEscape, func() { a.diffOpen.Set(false) })
+		panel.Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text("HEAD → working tree").Style(small)
+				ui.Spacer()
+				ui.Button("×").Style(tabClose).Label("Close diff").Tooltip("Close diff").
+					OnClick(func() { a.diffOpen.Set(false) })
+			})
+			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Surface)).Children(func() {
+				if a.diffState != nil {
+					editor.DiffView(a.diffState).Style(s.Width(s.Fill), s.Height(s.Fill))
+				}
+			})
+		})
+		panel.Focusable().Focus()
+	})
 }
 
 func (a *app) infoDialog() {

@@ -427,6 +427,9 @@ func (a *app) openEditorFile(path string) {
 			Label:       name,
 		},
 	}
+	// A click on a line's change in the gutter shows its diff against HEAD,
+	// as Git's gutter marks it.
+	f.State.OnGutterClick = func(line int) { a.showEditorDiff(key, f, line) }
 	next := make([]*editorTab, 0, len(tabs)+1)
 	next = append(next, tabs...)
 	next = append(next, f)
@@ -461,6 +464,60 @@ func (a *app) closeEditorFile(key editorKey, i int) {
 		active = len(next) - 1
 	}
 	p.Active.Set(active)
+}
+
+// showEditorDiff shows the changes against HEAD at the line clicked in an
+// editor's gutter: the editor pane's diff, scrolled to the change that line
+// is in. A click on a line without a change selects it, as a gutter click
+// does.
+func (a *app) showEditorDiff(key editorKey, f *editorTab, line int) {
+	if f.State.DiffBase == nil {
+		selectEditorLine(f, line)
+		return
+	}
+	d := &editor.DiffState{Old: f.State.DiffBase, New: f.State.Buffer, Layout: editor.DiffUnified, ExpandUnchanged: true}
+	i := editorHunkAt(d.Hunks(), line, f.State.Buffer.LineCount())
+	if i < 0 {
+		selectEditorLine(f, line)
+		return
+	}
+	d.GoToHunk(i)
+	a.diffState = d
+	a.diffTab = f
+	a.diffKey = key
+	a.diffOpen.Set(true)
+}
+
+// editorHunkAt returns the change holding new line, as the editor's gutter
+// marks it, or -1: the lines a change deletes after the text's last line go
+// with that last line, as they do in the gutter.
+func editorHunkAt(hunks []editor.DiffHunk, line, lines int) int {
+	for i, h := range hunks {
+		if h.NewStart <= line && line < h.NewEnd || h.NewStart == h.NewEnd && h.NewStart == line {
+			return i
+		}
+	}
+	if k := len(hunks) - 1; k >= 0 && line == lines-1 {
+		if h := hunks[k]; h.NewStart == h.NewEnd && h.NewStart >= lines {
+			return k
+		}
+	}
+	return -1
+}
+
+// selectEditorLine selects the line of an editor's gutter that was clicked,
+// as the editor's own gutter click does when no diff takes the click.
+func selectEditorLine(f *editorTab, line int) {
+	b := f.State.Buffer
+	if line < 0 || line >= b.LineCount() {
+		return
+	}
+	start := b.Offset(editor.Pos{Line: line})
+	end := b.Len()
+	if line+1 < b.LineCount() {
+		end = b.Offset(editor.Pos{Line: line + 1})
+	}
+	f.State.Select(start, end)
 }
 
 // loadEditorFile reads a file off the main thread into its editor.

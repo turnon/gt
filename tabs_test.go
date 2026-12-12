@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1057,6 +1058,156 @@ func TestEditorMarksChangesAgainstHead(t *testing.T) {
 	// A path outside a Git work tree has no base to mark changes against.
 	if base, ok := gitHeadText(filepath.Join(t.TempDir(), "plain.md")); ok || base != "" {
 		t.Errorf("plain file's base = %q, %v, want none", base, ok)
+	}
+}
+
+// A click on a changed line's number in the editor's gutter shows the file's
+// diff against HEAD, scrolled to that change; a click on an unchanged line
+// selects the line, as the gutter does.
+func TestEditorGutterClickShowsDiff(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		all := append([]string{"-C", dir, "-c", "user.email=gt@example.com", "-c", "user.name=gt", "-c", "commit.gpgsign=false"}, args...)
+		if out, err := exec.Command("git", all...).CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+	git("init", "-q")
+	path := filepath.Join(dir, "README.md")
+	if err := os.WriteFile(path, []byte("one\ntwo\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "README.md")
+	git("commit", "-qm", "first")
+	if err := os.WriteFile(path, []byte("one\nTWO\nthree\nfour\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newTestApp()
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.openEditorFile(path)
+	tab := a.activeEditorTab()
+	if tab == nil {
+		t.Fatal("the file did not open in an editor")
+	}
+	for i := 0; i < 200 && tab.State.DiffBase == nil; i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if tab.State.DiffBase == nil {
+		t.Fatal("the editor has no changes to show: no DiffBase")
+	}
+	key, ok := a.fileEditorKey()
+	if !ok {
+		t.Fatal("the file's editor pane is not known")
+	}
+
+	// A line without a change is selected, and no diff shows.
+	a.showEditorDiff(key, tab, 0)
+	if a.diffOpen.Peek() {
+		t.Error("a click on an unchanged line showed a diff")
+	}
+	if got, want := tab.State.SelectedText(), "one\n"; got != want {
+		t.Errorf("the click selected %q, want the line %q", got, want)
+	}
+
+	// The changed line shows the diff at its change.
+	a.showEditorDiff(key, tab, 1)
+	if !a.diffOpen.Peek() {
+		t.Fatal("the click on a change did not show the diff")
+	}
+	if got := a.diffState.Layout; got != editor.DiffUnified {
+		t.Errorf("the diff lays out %v, want the unified one", got)
+	}
+	if !a.diffState.ExpandUnchanged {
+		t.Error("the diff hides unchanged lines")
+	}
+	hunks := a.diffState.Hunks()
+	if len(hunks) != 2 || hunks[0].NewStart != 1 || hunks[1].NewStart != 3 {
+		t.Fatalf("the diff's hunks = %+v, want the change at 1 and the addition at 3", hunks)
+	}
+	waitForText(t, tt, "HEAD → working tree")
+	// The diff shows both texts: HEAD's changed line and the added one.
+	waitForAccessText(t, tt, "TWO")
+	waitForAccessText(t, tt, "four")
+
+	// The layer is as wide as the editor's sub-window, ten lines high, and
+	// centered in the sub-window.
+	tt.Frame()
+	tt.Frame()
+	pane, ok := tt.Find("editor")
+	if !ok {
+		t.Fatal("the window shows no editor sub-window")
+	}
+	layer, ok := tt.Find("Changes against HEAD")
+	if !ok {
+		t.Fatal("the diff layer does not show")
+	}
+	if layer.X < pane.X || layer.X+layer.W > pane.X+pane.W || layer.W < pane.W-2 {
+		t.Errorf("the layer %v is not as wide as its sub-window %v", layer, pane)
+	}
+	if layer.H != diffPeekHeight {
+		t.Errorf("the layer is %g high, want ten lines, %g", layer.H, float32(diffPeekHeight))
+	}
+	if center, want := layer.Y+layer.H/2, pane.Y+pane.H/2; math.Abs(float64(center-want)) > 1 {
+		t.Errorf("the layer's middle is at %g, want the sub-window's at %g", center, want)
+	}
+	// A line is a line high, not the layer's ten lines: the rows the diff
+	// shows are the editor's.
+	if top, next := a.diffState.LineTop(editor.DiffNew, 2), a.diffState.LineTop(editor.DiffNew, 3); next-top < 15 || next-top > 25 {
+		t.Errorf("a diff line is %g high, want about %d", next-top, diffPeekLineHeight)
+	}
+	// The layer has the keyboard, so what it covers takes no keys.
+	if !tt.Focused("Changes against HEAD") {
+		t.Error("the diff layer does not have the keyboard")
+	}
+	text := tab.State.Buffer.String()
+	tt.Type("x")
+	if got := tab.State.Buffer.String(); got != text {
+		t.Errorf("typing reached the covered editor: %q", got)
+	}
+
+	// Escape closes the layer.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.diffOpen.Peek() {
+		t.Error("Escape did not close the diff layer")
+	}
+
+	// Switching the pane to another file closes the layer.
+	a.showEditorDiff(key, tab, 1)
+	tt.Frame()
+	if !a.diffOpen.Peek() {
+		t.Fatal("the diff did not show again")
+	}
+	other := filepath.Join(dir, "other.md")
+	if err := os.WriteFile(other, []byte("other\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.openEditorFile(other)
+	tt.Frame()
+	tt.Frame()
+	if a.diffOpen.Peek() {
+		t.Error("switching files left the diff layer showing")
+	}
+	if _, ok := tt.Find("Changes against HEAD"); ok {
+		t.Error("the diff layer still shows over another file")
 	}
 }
 

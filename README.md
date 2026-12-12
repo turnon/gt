@@ -175,7 +175,12 @@ Anything after `--` is forwarded to pi, for example:
   closes it, and the tags scroll sideways with a horizontal scroll bar when they
   outgrow the pane. Each tag keeps its own carets, folds, and scroll, and a dot
   marks unsaved changes. `⌘S` saves the file showing in the remembered editor;
-  closing an edited tag asks whether to save, discard, or cancel. A `terminal`
+  closing an edited tag asks whether to save, discard, or cancel. The gutter
+  marks the lines that differ from HEAD, as Git's do; clicking a marked line
+  opens the file's diff against HEAD — unified, in a layer as wide as the
+  editor's sub-window, centered in it, ten lines high at most and never taller
+  than the sub-window, scrolled to that change — and clicking a line without
+  one selects it. Escape or the layer's `×` closes it. A `terminal`
   pane is a real terminal: the
   user's login shell in the workspace folder, with Ghostty's emulator
   (`github.com/egoist/mygo/plugins/terminal`), its

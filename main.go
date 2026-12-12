@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/turnon/gt/pi"
@@ -154,6 +155,14 @@ type app struct {
 	pendingCloseFile *editorTab
 	pendingCloseKey  editorKey
 
+	// diffOpen shows the diff of an editor's file against HEAD, raised by a
+	// click on a line's change in its gutter; diffState is the diff it shows,
+	// diffTab the file it shows, and diffKey the editor pane it shows over.
+	diffOpen  *ui.Signal[bool]
+	diffState *editor.DiffState
+	diffTab   *editorTab
+	diffKey   editorKey
+
 	// pending is the extension dialog showing, and uiQueue the ones waiting
 	// their turn, each tied to the agent that asked.
 	pending *ui.Signal[*uiAsk]
@@ -215,6 +224,7 @@ func newApp(cfg config) *app {
 		closeFileOpen:    ui.NewSignal(false),
 		closeFileTitle:   ui.NewSignal(""),
 		closeFileMessage: ui.NewSignal(""),
+		diffOpen:         ui.NewSignal(false),
 		workspaceRoots:   ui.NewSignalFunc[[]*fileNode](nil, nil),
 		filesExpanded:    ui.NewSet[string](),
 		fileSel:          ui.NewSignal(""),
