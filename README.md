@@ -176,7 +176,9 @@ Anything after `--` is forwarded to pi, for example:
   outgrow the pane. Each tag keeps its own carets, folds, and scroll, and a dot
   marks unsaved changes. `⌘S` saves the file showing in the remembered editor;
   closing an edited tag asks whether to save, discard, or cancel. The gutter
-  marks the lines that differ from HEAD, as Git's do; clicking a marked line
+  marks the lines that differ from HEAD, as Git's do, and follows HEAD: gt
+  follows the repository's HEAD and refs, so a commit, checkout, or reset
+  leaves the gutter nothing to mark; clicking a marked line
   opens the file's diff against HEAD — unified, in a layer as wide as the
   editor's sub-window, centered in it, ten lines high at most and never taller
   than the sub-window, scrolled to that change — and clicking a line without

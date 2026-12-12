@@ -85,9 +85,12 @@ type app struct {
 	// gitStatus is the changes the tree marks: how the workspaces' files
 	// differ from HEAD, by absolute path, as git status reports them, read
 	// off the main thread. gitGen tells a refresh's changes from a newer
-	// refresh's, which those would put back.
+	// refresh's, which those would put back. heads is, per workspace root,
+	// the HEAD the editors open under it last read the base their gutter
+	// marks changes against: a commit moves it, and their base with it.
 	gitStatus *ui.Signal[map[string]fileChange]
 	gitGen    int
+	heads     map[string]*headAt
 
 	// watches follow the workspaces' files and refresh the tree and the
 	// editors open on them, by root: canceling one stops its watch.

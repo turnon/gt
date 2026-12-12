@@ -351,7 +351,10 @@ func (a *app) openEditorFile(path string) {
 	p.Tabs.Set(next)
 	p.Active.Set(len(next) - 1)
 	p.TagScroll.ScrollTo(math.MaxFloat32, 0)
-	go a.loadEditorFile(f)
+	// The base its gutter marks changes against is read with the file: the
+	// last read asked for is the one that applies, as it reads HEAD later.
+	f.baseRead++
+	go a.loadEditorFile(f, f.baseRead)
 }
 
 // closeEditorFile closes tag i of an editor pane, choosing the file after
@@ -435,8 +438,9 @@ func selectEditorLine(f *editorTab, line int) {
 	f.State.Select(start, end)
 }
 
-// loadEditorFile reads a file off the main thread into its editor.
-func (a *app) loadEditorFile(f *editorTab) {
+// loadEditorFile reads a file off the main thread into its editor, with the
+// read of its base marked read, whose text its gutter marks changes against.
+func (a *app) loadEditorFile(f *editorTab, read int) {
 	info, err := os.Stat(f.Path)
 	if err != nil {
 		a.post(func() { a.failEditorFile(f, err.Error()) })
@@ -470,15 +474,52 @@ func (a *app) loadEditorFile(f *editorTab) {
 		f.State.Placeholder = "Empty file."
 		f.State.Buffer.Reset(text)
 		f.State.Buffer.SetLanguage(editor.LanguageFor(f.Path))
-		if hasBase {
-			f.State.DiffBase = editor.NewBuffer(base)
+		if f.baseRead == read {
+			setEditorBase(f, base, hasBase)
 		} else {
-			f.State.DiffBase = nil
+			// A base read asked for later read HEAD after this one did, and
+			// is the one the gutter marks against.
+			f.State.Refresh()
 		}
-		f.State.Refresh()
 		f.Truncated.Set(truncated)
 		f.Modified.Set(false)
 	})
+}
+
+// setEditorBase sets the text the editor's gutter marks its changes
+// against, HEAD's, as Git's do: an empty one for a file HEAD does not have,
+// and none for a path outside a work tree.
+func setEditorBase(f *editorTab, base string, hasBase bool) {
+	if hasBase {
+		f.State.DiffBase = editor.NewBuffer(base)
+	} else {
+		f.State.DiffBase = nil
+	}
+	f.State.Refresh()
+}
+
+// reloadEditorBase reads HEAD's text of the file again, the base its gutter
+// marks its changes against, keeping the buffer as it is: a commit moves
+// HEAD while the file open stays as the user's.
+func (a *app) reloadEditorBase(f *editorTab) {
+	if f.Truncated.Peek() {
+		// A truncated copy lost what follows its cut, and cannot tell them.
+		return
+	}
+	f.baseRead++
+	read := f.baseRead
+	path := f.Path
+	go func() {
+		base, hasBase := gitHeadText(path)
+		a.post(func() {
+			// A base read asked for later reads HEAD no earlier than this
+			// one, and is the base that applies.
+			if f.baseRead != read {
+				return
+			}
+			setEditorBase(f, base, hasBase)
+		})
+	}()
 }
 
 // gitHeadText returns HEAD's text of the file at path, the base its editor's

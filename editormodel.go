@@ -29,6 +29,10 @@ type editorTab struct {
 	// Deleted says the file is gone from disk while its text stays open: its
 	// tag shows it struck through, and saving it brings the file back.
 	Deleted *ui.Signal[bool]
+	// baseRead is the read of the base the gutter marks changes against
+	// that the editor applies: the last one asked for, as it reads HEAD no
+	// earlier than those before it.
+	baseRead int
 }
 
 // editorPane is one editor pane's files: the tags open in it, the one

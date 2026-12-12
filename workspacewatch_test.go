@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 // watchApp makes an app showing dir's tree beside an editor, as the watch
@@ -234,4 +235,146 @@ func TestWatchIgnored(t *testing.T) {
 			t.Errorf("watchIgnored(%q, %v) = %v, want %v", c.path, c.isDir, got, c.want)
 		}
 	}
+}
+
+// The watches gt starts itself are what refresh the marks a write changes,
+// and what a commit moves: the repository's watch sees HEAD move, where no
+// file of the work tree changed, and the editors' gutter stops marking the
+// changes the commit took.
+func TestWatchesFollowWriteAndCommit(t *testing.T) {
+	dir := t.TempDir()
+	git := gitRepo(t, dir)
+	path := filepath.Join(dir, "one.txt")
+	write(t, path, "one\n")
+	git("add", "-A")
+	git("commit", "-qm", "one")
+	a, tt := watchApp(t, dir)
+	a.syncWatches()
+	defer a.stopWatches()
+	skipWithoutFileWatch(t, a, tt, dir)
+
+	write(t, path, "two\n")
+	if !waitWatches(t, tt, func() bool { return a.changeAt(path) == changeModified }) {
+		t.Fatalf("the write did not reach the tree's marks: %v", a.gitStatus.Peek())
+	}
+	tab := openWatchedEditor(t, a, tt, path, "one\n")
+	waitGitWatch(t, a, tt, git, dir)
+	if !tab.State.Run(editor.NextHunk) {
+		t.Fatal("the dirty file shows no change to go to")
+	}
+	if !waitWatches(t, tt, func() bool { return tab.State.Buffer.String() == "two\n" }) {
+		t.Fatalf("the write did not reach the editor: %q", tab.State.Buffer.String())
+	}
+	git("add", "-A")
+	git("commit", "-qm", "two")
+	if !waitWatches(t, tt, func() bool { return a.changeAt(path) == changeClean }) {
+		t.Fatalf("the commit did not clear the tree's marks: %v", a.gitStatus.Peek())
+	}
+	if !waitWatches(t, tt, func() bool {
+		base := tab.State.DiffBase
+		return base != nil && base.String() == "two\n"
+	}) {
+		t.Fatalf("the commit did not clear the gutter's marks: %v", tab.State.DiffBase)
+	}
+	if tab.State.Run(editor.NextHunk) {
+		t.Error("the commit left the gutter's marks")
+	}
+	if got := tab.State.Buffer.String(); got != "two\n" {
+		t.Errorf("the commit changed the open text: %q", got)
+	}
+}
+
+// A linked worktree keeps its refs outside its own git dir: the repository's
+// watch follows them there too, or a commit leaves the marks it took.
+func TestWatchesFollowCommitInLinkedWorktree(t *testing.T) {
+	dir := t.TempDir()
+	git := gitRepo(t, dir)
+	write(t, filepath.Join(dir, "one.txt"), "one\n")
+	git("add", "-A")
+	git("commit", "-qm", "one")
+	tree := filepath.Join(t.TempDir(), "tree")
+	git("worktree", "add", "-q", tree)
+	path := filepath.Join(tree, "one.txt")
+	write(t, path, "two\n")
+
+	a, tt := watchApp(t, tree)
+	a.syncWatches()
+	defer a.stopWatches()
+	skipWithoutFileWatch(t, a, tt, tree)
+	tab := openWatchedEditor(t, a, tt, path, "one\n")
+	gitTree := gitIn(t, tree)
+	waitGitWatch(t, a, tt, gitTree, tree)
+	if !tab.State.Run(editor.NextHunk) {
+		t.Fatal("the dirty file shows no change to go to")
+	}
+	gitTree("add", "-A")
+	gitTree("commit", "-qm", "two")
+	if !waitWatches(t, tt, func() bool { return a.changeAt(path) == changeClean }) {
+		t.Fatalf("the commit did not clear the tree's marks: %v", a.gitStatus.Peek())
+	}
+	if !waitWatches(t, tt, func() bool {
+		base := tab.State.DiffBase
+		return base != nil && base.String() == "two\n"
+	}) {
+		t.Fatalf("the commit did not clear the gutter's marks: %v", tab.State.DiffBase)
+	}
+}
+
+// skipWithoutFileWatch skips the test when root's watch stopped at once, as
+// a machine whose system cannot watch files, a browser's, follows none.
+func skipWithoutFileWatch(t *testing.T, a *app, tt *ui.Tester, root string) {
+	t.Helper()
+	for i := 0; i < 50 && a.watches[root] != nil; i++ {
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if a.watches[root] == nil {
+		t.Skip("the system cannot watch files here")
+	}
+}
+
+// openWatchedEditor opens path in the app's editor, and waits until the base
+// its gutter marks changes against is head.
+func openWatchedEditor(t *testing.T, a *app, tt *ui.Tester, path, head string) *editorTab {
+	t.Helper()
+	a.openEditorFile(path)
+	if !waitWatches(t, tt, func() bool { return a.activeEditorTab() != nil }) {
+		t.Fatal("the file did not open in an editor")
+	}
+	tab := a.activeEditorTab()
+	if !waitWatches(t, tt, func() bool {
+		base := tab.State.DiffBase
+		return base != nil && base.String() == head
+	}) {
+		t.Fatalf("the editor's base = %v, want %q", tab.State.DiffBase, head)
+	}
+	return tab
+}
+
+// waitGitWatch waits until the repository's watch of root runs: a ref no file
+// of the work tree names moves nothing else, and only that watch sees it.
+func waitGitWatch(t *testing.T, a *app, tt *ui.Tester, git func(...string), root string) {
+	t.Helper()
+	for i := 0; i < 6; i++ {
+		git("update-ref", "refs/gt/probe", "HEAD")
+		for j := 0; j < 100 && a.heads[root] == nil; j++ {
+			tt.Frame()
+			time.Sleep(5 * time.Millisecond)
+		}
+		if a.heads[root] != nil {
+			return
+		}
+	}
+	t.Skip("the system cannot watch files here")
+}
+
+// waitWatches frames until done, or the wait runs out: longer than
+// waitFrames, as a watch debounces its batch and runs git after it.
+func waitWatches(t *testing.T, tt *ui.Tester, done func() bool) bool {
+	t.Helper()
+	for i := 0; i < 600 && !done(); i++ {
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	return done()
 }

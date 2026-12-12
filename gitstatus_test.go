@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,18 +15,25 @@ import (
 // there, failing the test when it does.
 func gitRepo(t *testing.T, dir string) func(args ...string) {
 	t.Helper()
+	git := gitIn(t, dir)
+	git("init", "-q")
+	return git
+}
+
+// gitIn returns a helper that runs git in dir, failing the test when it
+// does.
+func gitIn(t *testing.T, dir string) func(args ...string) {
+	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
-	git := func(args ...string) {
+	return func(args ...string) {
 		t.Helper()
 		all := append([]string{"-C", dir, "-c", "user.email=gt@example.com", "-c", "user.name=gt", "-c", "commit.gpgsign=false"}, args...)
 		if out, err := exec.Command("git", all...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}
 	}
-	git("init", "-q")
-	return git
 }
 
 // write makes a file of a test's folder, with its folders.
@@ -172,5 +180,68 @@ func TestGitStatusKeepsNestedWorkspaceMarks(t *testing.T) {
 	}
 	if got := a.changeAt(filepath.Join(outer, "y.txt")); got != changeAdded {
 		t.Errorf("the outer file = %v, want %v", got, changeAdded)
+	}
+}
+
+// A repository's watch follows what moves HEAD, as a commit, a checkout or
+// a reset does, and not the objects a commit writes nor the index, which
+// git status itself writes: following those would set the refresh off
+// again.
+func TestGitWatchFollowsHeadAndRefs(t *testing.T) {
+	dir := t.TempDir()
+	git := gitRepo(t, dir)
+	write(t, filepath.Join(dir, "one.txt"), "one\n")
+	git("add", "-A")
+	git("commit", "-qm", "one")
+
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{filepath.Join(resolved, ".git")}
+	if got := gitDirs(dir); !slices.Equal(got, want) {
+		t.Errorf("the work tree's git dirs = %q, want %q", got, want)
+	}
+	if got := gitDirs(t.TempDir()); len(got) != 0 {
+		t.Errorf("a folder outside a work tree has git dirs %q", got)
+	}
+	for _, p := range []string{"HEAD", "packed-refs", "refs", "refs/heads", "refs/heads/main"} {
+		if gitWatchIgnored(p, true) || gitWatchIgnored(p, false) {
+			t.Errorf("the repository's watch ignores %s", p)
+		}
+	}
+	for _, p := range []string{"index", "config", "COMMIT_EDITMSG", "objects", "objects/ab", "logs", "logs/HEAD"} {
+		if !gitWatchIgnored(p, true) || !gitWatchIgnored(p, false) {
+			t.Errorf("the repository's watch follows %s", p)
+		}
+	}
+}
+
+// A linked worktree keeps the refs its HEAD names in the repository's common
+// dir, which a commit moves, and its own git dir, which a commit leaves: its
+// watch follows both, or the commit there leaves the marks it took.
+func TestGitDirsFollowLinkedWorktree(t *testing.T) {
+	dir := t.TempDir()
+	git := gitRepo(t, dir)
+	write(t, filepath.Join(dir, "one.txt"), "one\n")
+	git("add", "-A")
+	git("commit", "-qm", "one")
+	tree := filepath.Join(t.TempDir(), "tree")
+	git("worktree", "add", "-q", tree)
+
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolvedTree, err := filepath.EvalSymlinks(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		filepath.Join(resolved, ".git", "worktrees", filepath.Base(resolvedTree)),
+		filepath.Join(resolved, ".git"),
+	}
+	if got := gitDirs(tree); !slices.Equal(got, want) {
+		t.Errorf("the linked worktree's git dirs = %q, want %q", got, want)
 	}
 }

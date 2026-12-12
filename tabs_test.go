@@ -1061,6 +1061,75 @@ func TestEditorMarksChangesAgainstHead(t *testing.T) {
 	}
 }
 
+// A commit takes the changes the editor's gutter and the tree mark into
+// HEAD: the repository's watch refreshes both, leaving the gutter nothing
+// to mark and the tree's file clean.
+func TestCommitClearsMarks(t *testing.T) {
+	dir := t.TempDir()
+	git := gitRepo(t, dir)
+	path := filepath.Join(dir, "README.md")
+	write(t, path, "one\ntwo\nthree\n")
+	git("add", "README.md")
+	git("commit", "-qm", "first")
+	write(t, path, "one\nTWO\nthree\nfour\n")
+
+	a := newTestApp()
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.openEditorFile(path)
+	tab := a.activeEditorTab()
+	if tab == nil {
+		t.Fatal("the file did not open in an editor")
+	}
+	for i := 0; i < 200 && tab.State.DiffBase == nil; i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if tab.State.DiffBase == nil {
+		t.Fatal("the editor has no changes to mark: no DiffBase")
+	}
+	tt.Frame()
+	if !tab.State.Run(editor.NextHunk) {
+		t.Fatal("the dirty file shows no change to go to")
+	}
+	if !waitFrames(t, tt, func() bool { return a.changeAt(path) == changeModified }) {
+		t.Fatalf("the tree does not mark the dirty file: %v", a.changeAt(path))
+	}
+
+	// Committing writes no file of the work tree: the repository's watch
+	// asks for the marks again, as gt's does when HEAD moves.
+	git("add", "README.md")
+	git("commit", "-qm", "second")
+	a.onGitEvent(dir)
+	if !waitFrames(t, tt, func() bool {
+		base := tab.State.DiffBase
+		return base != nil && base.String() == "one\nTWO\nthree\nfour\n"
+	}) {
+		t.Fatalf("the gutter still marks changes against %q", tab.State.DiffBase)
+	}
+	tt.Frame()
+	if tab.State.Run(editor.NextHunk) {
+		t.Error("the commit left the gutter's marks")
+	}
+	if got := tab.State.Buffer.String(); got != "one\nTWO\nthree\nfour\n" {
+		t.Errorf("the commit changed the open text: %q", got)
+	}
+	if !waitFrames(t, tt, func() bool { return a.changeAt(path) == changeClean }) {
+		t.Errorf("the tree still marks the committed file: %v", a.changeAt(path))
+	}
+}
+
 // A click on a changed line's number in the editor's gutter shows the file's
 // diff against HEAD, scrolled to that change; a click on an unchanged line
 // selects the line, as the gutter does.

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -35,13 +36,17 @@ func (a *app) syncWatches() {
 		if !want[path] {
 			w.cancel()
 			delete(a.watches, path)
+			// The repository's HEAD is forgotten with the root: a workspace
+			// opened there again reads its editors' base again.
+			delete(a.heads, path)
 		}
 	}
 }
 
-// watchWorkspace follows a root's files, posting each batch of changes to
-// the main thread. The watch itself starts off the main thread, as reading
-// a large tree may take a while, and stops as its context ends.
+// watchWorkspace follows a root's files, and its repository's HEAD and
+// refs, posting each batch of changes to the main thread. The watches
+// themselves start off the main thread, as reading a large tree may take a
+// while, and stop as their context ends.
 func (a *app) watchWorkspace(root string) *workspaceWatch {
 	ctx, cancel := context.WithCancel(context.Background())
 	watch := &workspaceWatch{cancel: cancel}
@@ -52,6 +57,7 @@ func (a *app) watchWorkspace(root string) *workspaceWatch {
 		})
 		if err != nil {
 			if ctx.Err() == nil {
+				cancel()
 				a.post(func() {
 					// A later sync tries again, as a folder may come back.
 					if a.watches[root] == watch {
@@ -71,6 +77,7 @@ func (a *app) watchWorkspace(root string) *workspaceWatch {
 			}
 			// The app stops its watches when it quits, which is no failure.
 			if ctx.Err() == nil && !errors.Is(err, io.EOF) {
+				cancel()
 				a.post(func() {
 					if a.watches[root] == watch {
 						delete(a.watches, root)
@@ -81,7 +88,98 @@ func (a *app) watchWorkspace(root string) *workspaceWatch {
 			return
 		}
 	}()
+	go a.watchWorkspaceGit(ctx, root)
 	return watch
+}
+
+// gitWatchRetry is how long the repository's watch waits before looking for
+// one again: a workspace whose repository is not there yet, or whose
+// repository went for a while, as a clone makes it, comes to be followed.
+const gitWatchRetry = 10 * time.Second
+
+// gitWatchMaxRetry caps how rarely a workspace without a repository looks
+// for one: a folder that never gets one costs a git command now and then,
+// and one that does comes to be followed.
+const gitWatchMaxRetry = time.Minute
+
+// watchWorkspaceGit follows what a commit, a checkout or a reset moves in
+// the workspace's repository: HEAD and the refs it names, which the files'
+// watch hides with the rest of .git. Their changes say what the work tree's
+// do not, as a commit writes no file of it: without them the tree's marks,
+// and the editors' gutter, would keep marking changes HEAD no longer has.
+func (a *app) watchWorkspaceGit(ctx context.Context, root string) {
+	wait := gitWatchRetry
+	for {
+		dirs := gitDirs(root)
+		if len(dirs) == 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			if wait < gitWatchMaxRetry {
+				wait *= 2
+			}
+			continue
+		}
+		wait = gitWatchRetry
+		watchCtx, stop := context.WithCancel(ctx)
+		ended := make(chan struct{}, len(dirs))
+		for _, dir := range dirs {
+			dir := dir
+			go func() {
+				defer func() { ended <- struct{}{} }()
+				a.watchGitDir(watchCtx, root, dir)
+			}()
+		}
+		select {
+		case <-ctx.Done():
+		case <-ended:
+			// A watch ended, as its folder went: the repository's watches
+			// start again, and follow it as it comes back.
+		}
+		stop()
+		if ctx.Err() != nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// watchGitDir follows one folder of a repository until its watch ends: the
+// HEAD file and the refs under it, which a commit, a checkout or a reset
+// moves, and the marks follow.
+func (a *app) watchGitDir(ctx context.Context, root, dir string) {
+	w, err := mygo.WatchFiles(ctx, dir, mygo.FileWatchOptions{
+		Recursive: true,
+		Ignore:    gitWatchIgnored,
+	})
+	if err != nil {
+		return
+	}
+	defer w.Close()
+	for {
+		if _, err := w.Next(ctx); err != nil {
+			return
+		}
+		a.post(func() { a.onGitEvent(root) })
+	}
+}
+
+// gitWatchIgnored keeps a repository's watch to what moves HEAD: the HEAD
+// file, the packed refs, and the refs themselves. The objects a commit
+// writes are not followed, nor the index, which git status itself writes:
+// its watch would set the refresh off again.
+func gitWatchIgnored(path string, isDir bool) bool {
+	switch path {
+	case "HEAD", "packed-refs", "refs":
+		return false
+	}
+	return !strings.HasPrefix(path, "refs/")
 }
 
 // stopWatches stops following the workspaces, as the window closes.

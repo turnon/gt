@@ -4,6 +4,7 @@ import (
 	"context"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,7 +43,8 @@ const gitStatusTimeout = 5 * time.Second
 // refreshGitStatus reads the workspaces' changes against HEAD off the main
 // thread, replacing those the tree shows as they arrive. The agent and the
 // user's saves call it as files change, and the active tab's switch covers
-// edits made elsewhere.
+// edits made elsewhere. A file's write moves no HEAD, so the editors' base
+// is not of it: onGitEvent covers what moves HEAD.
 func (a *app) refreshGitStatus() {
 	roots := a.workspaceRoots.Peek()
 	if len(roots) == 0 {
@@ -64,6 +66,59 @@ func (a *app) refreshGitStatus() {
 			})
 		}()
 	}
+}
+
+// onGitEvent shows what HEAD moving changed, as a commit, a checkout or a
+// reset moves it: the tree's marks, which a commit leaves no file of the
+// work tree to change, and the base the editors open under root mark their
+// changes against, which is HEAD's text.
+func (a *app) onGitEvent(root string) {
+	a.refreshGitStatus()
+	a.reloadEditorBases(root)
+}
+
+// headAt is a workspace root's HEAD as the editors open under it last read
+// the base their gutter marks changes against: the commit, and the read the
+// editors are to apply, which is the last one asked for, as it reads HEAD
+// no earlier than those before it.
+type headAt struct {
+	commit string
+	read   int
+}
+
+// reloadEditorBases reads again the base the editors open under root mark
+// their changes against, HEAD's text, as HEAD moved: a commit takes the
+// changes the gutter marked into HEAD, leaving it nothing to mark.
+func (a *app) reloadEditorBases(root string) {
+	tabs := a.editors.tabsWithin(root)
+	if len(tabs) == 0 {
+		return
+	}
+	if a.heads == nil {
+		a.heads = map[string]*headAt{}
+	}
+	at := a.heads[root]
+	if at == nil {
+		at = &headAt{}
+		a.heads[root] = at
+	}
+	at.read++
+	read := at.read
+	go func() {
+		commit := gitHeadCommit(root)
+		a.post(func() {
+			// A read asked for later reads HEAD no earlier than this one,
+			// and is the base that applies: this one would put the marks the
+			// newer HEAD left nothing to mark back.
+			if at.read != read || at.commit == commit {
+				return
+			}
+			at.commit = commit
+			for _, f := range tabs {
+				a.reloadEditorBase(f)
+			}
+		})
+	}()
 }
 
 // setGitStatus replaces the changes shown for the files of root, keeping
@@ -99,6 +154,51 @@ func (a *app) setGitStatus(root string, changes map[string]fileChange) {
 		}
 	}
 	a.gitStatus.Set(next)
+}
+
+// gitHeadCommit is the commit HEAD is at in the work tree holding root, or
+// "" when root is outside a work tree or its repository has no commit yet.
+func gitHeadCommit(root string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// gitDirs are the folders holding the repository's HEAD and the refs it
+// names, for the work tree at root: the work tree's own git dir, and the
+// common dir a linked worktree, as `git worktree add` makes one, keeps its
+// refs in. None when root is outside a work tree.
+func gitDirs(root string) []string {
+	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "--absolute-git-dir", "--git-common-dir").Output()
+	if err != nil {
+		return nil
+	}
+	var dirs []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		dir := strings.TrimSpace(line)
+		if dir == "" {
+			continue
+		}
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(root, dir)
+		}
+		// Both are one folder for a work tree of the repository's own, and
+		// only --absolute-git-dir resolves the symlinks the other may not.
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = resolved
+		}
+		if slices.Contains(dirs, dir) {
+			continue
+		}
+		dirs = append(dirs, dir)
+	}
+	return dirs
 }
 
 // gitStatus reads the files of the work tree at root that differ from HEAD,
