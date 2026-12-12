@@ -98,6 +98,8 @@ func (a *app) view() {
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, func() { a.withAgent((*agent).showThinkingPicker) })
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.saveActiveEditor)
 	a.watchSelectedFile()
+	a.watchGitStatus()
+	a.refreshGitStatus()
 
 	ui.Column().Style(page).Children(func() {
 		a.header()
@@ -452,7 +454,8 @@ func (a *app) workspaceTree() {
 			a.workspaceRow(n, r)
 		}).Select(a.fileSel).Expanded(a.filesExpanded).
 			RowLabel(func(n *fileNode) string { return n.Name }).
-			Label("Workspaces").Style(workspaceList)
+			Label("Workspaces").Style(workspaceList).
+			SelectionColor(s.Palette.SurfacePressed)
 	})
 }
 
@@ -467,9 +470,34 @@ func (a *app) workspaceRow(n *fileNode, r ui.TreeRow) {
 	case n.Root:
 		ui.Text(n.Name).Style(workspaceRoot, s.MinWidth(0.01)).Tooltip(n.Path)
 	case n.Dir:
-		ui.Text(n.Name).Style(workspaceDir, s.MinWidth(0.01)).Tooltip(n.Path)
+		ui.Text(n.Name).Style(workspaceDir, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.Text)).Tooltip(n.Path)
 	default:
-		ui.Text(n.Name).Style(workspaceFile, s.MinWidth(0.01)).Tooltip(n.Path)
+		ui.Text(n.Name).Style(workspaceFile, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.TextMuted)).Tooltip(n.Path)
+	}
+}
+
+// treeChangeColor colors a tree row whose file, or folder with files inside,
+// differs from HEAD: green for what HEAD does not have, amber for what it
+// changed, red for what it lost, and none for a row without changes.
+func treeChangeColor(a *app, path string, none s.Color) s.Attr {
+	return s.TextColor(func() s.Color {
+		if c := a.changeAt(path); c != changeClean {
+			return changeColor(c)
+		}
+		return none
+	})
+}
+
+func changeColor(c fileChange) s.Color {
+	switch c {
+	case changeAdded, changeUntracked:
+		return s.Palette.Success
+	case changeDeleted, changeConflicted:
+		return s.Palette.Danger
+	case changeRenamed:
+		return s.Palette.Accent
+	default:
+		return s.Palette.Warning
 	}
 }
 

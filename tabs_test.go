@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func TestConfigLoadsTabsAndLayout(t *testing.T) {
@@ -961,6 +963,99 @@ func TestEditorLargeFileIsReadOnly(t *testing.T) {
 		t.Fatalf("a file over the read limit is editable: truncated=%v readOnly=%v", tab.Truncated.Peek(), tab.State.ReadOnly)
 	}
 	waitForText(t, tt, "read-only copy")
+}
+
+// The editor's gutter marks its changes against HEAD, as Git's do: a dirty
+// working tree is marked as the file is opened, and saving keeps the marks
+// until the change is committed.
+func TestEditorMarksChangesAgainstHead(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		all := append([]string{"-C", dir, "-c", "user.email=gt@example.com", "-c", "user.name=gt", "-c", "commit.gpgsign=false"}, args...)
+		if out, err := exec.Command("git", all...).CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+	git("init", "-q")
+	path := filepath.Join(dir, "README.md")
+	if err := os.WriteFile(path, []byte("one\ntwo\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "README.md")
+	git("commit", "-qm", "first")
+	// The working tree is dirty already when the editor reads it.
+	if err := os.WriteFile(path, []byte("one\nTWO\nthree\nfour\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newTestApp()
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.openEditorFile(path)
+	tab := a.activeEditorTab()
+	if tab == nil {
+		t.Fatal("the file did not open in an editor")
+	}
+	for i := 0; i < 200 && tab.State.DiffBase == nil; i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if tab.State.DiffBase == nil {
+		t.Fatal("the editor has no changes to mark: no DiffBase")
+	}
+	if got, want := tab.State.DiffBase.String(), "one\ntwo\nthree\n"; got != want {
+		t.Fatalf("diff base = %q, want HEAD's %q", got, want)
+	}
+	tt.Frame()
+
+	// The changes are the hunks against HEAD: the changed line, then the
+	// added one.
+	if !tab.State.Run(editor.NextHunk) {
+		t.Fatal("the editor found no change to go to")
+	}
+	if got := tab.State.CursorPos().Line; got != 1 {
+		t.Errorf("first change at line %d, want 1", got)
+	}
+	if !tab.State.Run(editor.NextHunk) {
+		t.Fatal("the editor found no second change")
+	}
+	if got := tab.State.CursorPos().Line; got != 3 {
+		t.Errorf("second change at line %d, want 3", got)
+	}
+
+	// Saving leaves the marks: they are the working tree against HEAD, not
+	// against the text last saved.
+	if err := a.saveEditorFile(tab); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tab.State.Run(editor.NextHunk) {
+		t.Error("saving took the changes' marks away")
+	}
+
+	// A file HEAD does not have is all added.
+	if base, ok := gitHeadText(filepath.Join(dir, "new.md")); !ok || base != "" {
+		t.Errorf("untracked file's base = %q, %v, want an empty one in the work tree", base, ok)
+	}
+	// A path outside a Git work tree has no base to mark changes against.
+	if base, ok := gitHeadText(filepath.Join(t.TempDir(), "plain.md")); ok || base != "" {
+		t.Errorf("plain file's base = %q, %v, want none", base, ok)
+	}
 }
 
 func TestEditorCloseConfirmsUnsavedChanges(t *testing.T) {

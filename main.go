@@ -74,6 +74,13 @@ type app struct {
 	workspaceErr   string
 	nextTabID      int
 
+	// gitStatus is the changes the tree marks: how the workspaces' files
+	// differ from HEAD, by absolute path, as git status reports them, read
+	// off the main thread. gitGen tells a refresh's changes from a newer
+	// refresh's, which those would put back.
+	gitStatus *ui.Signal[map[string]fileChange]
+	gitGen    int
+
 	// addTabOpen, addTabPath and addTabErr are the new-tab panel. closeTab*
 	// is the confirmation that closing a tab raises; pendingCloseID names
 	// the tab it closes.
@@ -198,6 +205,7 @@ func newApp(cfg config) *app {
 		workspaceRoots:   ui.NewSignalFunc[[]*fileNode](nil, nil),
 		filesExpanded:    ui.NewSet[string](),
 		fileSel:          ui.NewSignal(""),
+		gitStatus:        ui.NewSignalFunc[map[string]fileChange](map[string]fileChange{}, nil),
 		pending:          ui.NewSignal[*uiAsk](nil),
 	}
 	a.newWorkspaceSignals()

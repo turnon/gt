@@ -191,6 +191,8 @@ func (g *agent) handleEvent(ev Event) {
 		}
 		e.failed.Set(ev.IsError)
 		e.done.Set(true)
+		// A tool may have written files: the tree's marks follow them.
+		g.a.refreshGitStatus()
 		if ev.DurationMs > 0 {
 			e.status.Set(formatDuration(time.Duration(ev.DurationMs) * time.Millisecond))
 		} else if ev.IsError {

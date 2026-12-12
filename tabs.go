@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -474,15 +477,47 @@ func (a *app) loadEditorFile(f *editorTab) {
 	if truncated {
 		text = string(data[:editorReadLimit]) + "\n…"
 	}
+	// The changes the gutter marks are against HEAD, as Git's: the working
+	// tree may be dirty already, and saving leaves the marks until the
+	// change is committed. A truncated copy cannot tell them, having lost
+	// what follows the cut.
+	base, hasBase := "", false
+	if !truncated {
+		base, hasBase = gitHeadText(f.Path)
+	}
 	a.post(func() {
 		f.State.ReadOnly = truncated
 		f.State.Placeholder = "Empty file."
 		f.State.Buffer.Reset(text)
 		f.State.Buffer.SetLanguage(editor.LanguageFor(f.Path))
+		if hasBase {
+			f.State.DiffBase = editor.NewBuffer(base)
+		} else {
+			f.State.DiffBase = nil
+		}
 		f.State.Refresh()
 		f.Truncated.Set(truncated)
 		f.Modified.Set(false)
 	})
+}
+
+// gitHeadText returns HEAD's text of the file at path, the base its editor's
+// gutter marks changes against. A file HEAD does not have — an untracked or
+// staged-new file, or any file of a repo without commits — is of an empty
+// text, as all of it is added. A path outside a Git work tree has no base.
+func gitHeadText(path string) (string, bool) {
+	dir := filepath.Dir(path)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--is-inside-work-tree").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "true" {
+		return "", false
+	}
+	out, err = exec.CommandContext(ctx, "git", "-C", dir, "show", "HEAD:./"+filepath.Base(path)).Output()
+	if err != nil {
+		return "", true
+	}
+	return string(out), true
 }
 
 // failEditorFile shows why a file could not be read.
@@ -536,6 +571,9 @@ func (a *app) saveEditorFile(f *editorTab) error {
 	}
 	f.State.Buffer.MarkSaved()
 	f.Modified.Set(false)
+	// The saved text is the working tree's now: the tree marks what differs
+	// from HEAD, which a save does not change.
+	a.refreshGitStatus()
 	return nil
 }
 

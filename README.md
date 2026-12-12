@@ -1,5 +1,5 @@
 # gt
-
+a
 A native desktop window for [pi](../../pi)'s RPC mode. `gt` starts a
 long-lived pi child process for each conversation pane, in the workspace
 folder the pane shows, and speaks the JSONL RPC protocol over its
