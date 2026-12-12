@@ -1,4 +1,4 @@
-package main
+package pi
 
 import (
 	"encoding/json"
@@ -30,32 +30,32 @@ Anything else is sent as a prompt, so pi's own slash commands,
 skills (/skill:name) and prompt templates still work.`
 
 // submit sends what is in the composer, as a prompt or a command.
-func (g *agent) submit() {
-	text := strings.TrimSpace(g.input.Peek())
+func (g *Agent) Submit() {
+	text := strings.TrimSpace(g.Input.Peek())
 	if text == "" {
 		return
 	}
-	g.input.Set("")
-	if strings.HasPrefix(text, "/") && g.handleCommand(text) {
+	g.Input.Set("")
+	if strings.HasPrefix(text, "/") && g.HandleCommand(text) {
 		return
 	}
 	g.pushUser(text)
 	g.sendPrompt(text)
-	if g.list != nil && g.list.Valid() {
-		g.list.ScrollToEnd()
+	if g.ScrollToEnd != nil {
+		g.ScrollToEnd()
 	}
 }
 
-func (g *agent) sendPrompt(text string) {
+func (g *Agent) sendPrompt(text string) {
 	fields := map[string]any{"message": text}
-	if g.busy.Peek() {
-		fields["streamingBehavior"] = g.a.cfg.streamingBehavior
+	if g.Busy.Peek() {
+		fields["streamingBehavior"] = g.host.StreamingBehavior()
 	}
-	g.exec("prompt", fields, func(resp *Response, err error) {
+	g.Exec("prompt", fields, func(resp *Response, err error) {
 		if !g.expectOK(resp, err, "prompt") {
 			return
 		}
-		if g.a.cfg.verbose {
+		if g.host.Verbose() {
 			if d, _ := resp.DataMap()["disposition"].(string); d != "" {
 				g.pushNotice("prompt %s", d)
 			}
@@ -64,7 +64,7 @@ func (g *agent) sendPrompt(text string) {
 }
 
 // handleCommand runs a local slash command, and reports whether it was one.
-func (g *agent) handleCommand(line string) bool {
+func (g *Agent) HandleCommand(line string) bool {
 	name, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
 	rest = strings.TrimSpace(rest)
 
@@ -76,10 +76,10 @@ func (g *agent) handleCommand(line string) bool {
 		g.quit()
 
 	case "/abort", "/stop":
-		g.abort()
+		g.Abort()
 
 	case "/new":
-		g.newSession()
+		g.NewSession()
 
 	case "/clear":
 		g.clearConversation()
@@ -98,7 +98,7 @@ func (g *agent) handleCommand(line string) bool {
 		g.setModel(rest)
 
 	case "/thinking":
-		g.setThinking(rest)
+		g.SetThinking(rest)
 
 	case "/compact":
 		g.compact(rest)
@@ -115,7 +115,7 @@ func (g *agent) handleCommand(line string) bool {
 			g.pushError("usage: /name <name>")
 			return true
 		}
-		g.setName(rest)
+		g.SetName(rest)
 
 	case "/messages":
 		g.showMessages()
@@ -132,29 +132,27 @@ func (g *agent) handleCommand(line string) bool {
 	return true
 }
 
-func (g *agent) abort() {
-	g.exec("abort", nil, func(resp *Response, err error) {
+func (g *Agent) Abort() {
+	g.Exec("abort", nil, func(resp *Response, err error) {
 		g.expectOK(resp, err, "abort")
 	})
 }
 
-func (g *agent) quit() {
-	if g.a.win != nil {
-		g.a.win.Close()
-	}
+func (g *Agent) quit() {
+	g.host.Quit()
 }
 
-func (g *agent) clearConversation() {
-	g.entries.Set(nil)
-	g.textEntries = map[int]*entry{}
-	g.thinkEntries = map[int]*entry{}
-	g.toolEntries = map[string]*entry{}
+func (g *Agent) clearConversation() {
+	g.Entries.Set(nil)
+	g.textEntries = map[int]*Entry{}
+	g.thinkEntries = map[int]*Entry{}
+	g.toolEntries = map[string]*Entry{}
 	g.liveBash = nil
-	g.queueLine.Set("")
+	g.QueueLine.Set("")
 }
 
-func (g *agent) newSession() {
-	g.exec("new_session", nil, func(resp *Response, err error) {
+func (g *Agent) NewSession() {
+	g.Exec("new_session", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "new_session")
 		if !ok {
 			return
@@ -164,7 +162,7 @@ func (g *agent) newSession() {
 			return
 		}
 		g.clearConversation()
-		g.busy.Set(false)
+		g.Busy.Set(false)
 		g.runStart = time.Time{}
 		g.pushNotice("Started a new session")
 		g.refreshState()
@@ -173,18 +171,16 @@ func (g *agent) newSession() {
 	})
 }
 
-func (g *agent) showInfo(title, body string) {
-	g.a.infoTitle.Set(title)
-	g.a.infoBody.Set(body)
-	g.a.infoOpen.Set(true)
+func (g *Agent) showInfo(title, body string) {
+	g.host.ShowInfo(title, body)
 }
 
-func (g *agent) toast(msg string) {
-	g.a.toast(msg)
+func (g *Agent) toast(msg string) {
+	g.host.Toast(msg)
 }
 
-func (g *agent) showState() {
-	g.exec("get_state", nil, func(resp *Response, err error) {
+func (g *Agent) showState() {
+	g.Exec("get_state", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_state")
 		if !ok {
 			return
@@ -208,8 +204,8 @@ func (g *agent) showState() {
 	})
 }
 
-func (g *agent) showStats() {
-	g.exec("get_session_stats", nil, func(resp *Response, err error) {
+func (g *Agent) showStats() {
+	g.Exec("get_session_stats", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_session_stats")
 		if !ok {
 			return
@@ -231,59 +227,58 @@ func (g *agent) showStats() {
 	})
 }
 
-func (g *agent) showModels() {
-	g.exec("get_available_models", nil, func(resp *Response, err error) {
+func (g *Agent) showModels() {
+	g.Exec("get_available_models", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_available_models")
 		if !ok {
 			return
 		}
-		g.showInfo("Models", modelListText(data["models"], g.modelKey.Peek()))
+		g.showInfo("Models", modelListText(data["models"], g.ModelKey.Peek()))
 	})
 }
 
 // showModelSheet raises the model chooser from the status bar, loading the
 // models first if pi's list has not arrived yet.
-func (g *agent) showModelSheet() {
-	g.a.sheetAgent = g
-	g.a.modelQuery.Set("")
-	g.ensureModels(func([]modelInfo) { g.a.modelOpen.Set(true) })
+func (g *Agent) ShowModelSheet() {
+	g.host.SetSheetAgent(g)
+	g.ensureModels(func([]ModelInfo) { g.host.OpenModelSheet(g) })
 }
 
 // showModelPicker opens the model chooser, loading the models first if pi's
 // list has not arrived yet.
-func (g *agent) showModelPicker() {
+func (g *Agent) ShowModelPicker() {
 	g.ensureModels(g.openModelPicker)
 }
 
 // ensureModels gives fn pi's models, asking pi for them if they have not
 // arrived yet.
-func (g *agent) ensureModels(fn func([]modelInfo)) {
-	if models := g.models.Peek(); len(models) > 0 {
+func (g *Agent) ensureModels(fn func([]ModelInfo)) {
+	if models := g.Models.Peek(); len(models) > 0 {
 		fn(models)
 		return
 	}
-	g.exec("get_available_models", nil, func(resp *Response, err error) {
+	g.Exec("get_available_models", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_available_models")
 		if !ok {
 			return
 		}
-		models := g.a.configuredFirst(parseModels(data))
-		g.models.Set(models)
+		models := ConfiguredFirst(parseModels(data), g.host.ConfiguredModels())
+		g.Models.Set(models)
 		fn(models)
 	})
 }
 
-func (g *agent) openModelPicker(models []modelInfo) {
-	current := g.modelKey.Peek()
-	items := make([]pickItem, 0, len(models))
+func (g *Agent) openModelPicker(models []ModelInfo) {
+	current := g.ModelKey.Peek()
+	items := make([]PickItem, 0, len(models))
 	for _, mi := range models {
 		mi := mi
-		items = append(items, pickItem{
-			key:     mi.key(),
-			label:   modelName(mi),
-			detail:  modelDetail(mi),
-			current: mi.key() == current,
-			choose:  func() { g.applyModel(mi.Provider, mi.ID) },
+		items = append(items, PickItem{
+			Key:     mi.Key(),
+			Label:   ModelName(mi),
+			Detail:  ModelDetail(mi),
+			Current: mi.Key() == current,
+			Choose:  func() { g.ApplyModel(mi.Provider, mi.ID) },
 		})
 	}
 	g.openPicker("Model", items)
@@ -292,60 +287,58 @@ func (g *agent) openModelPicker(models []modelInfo) {
 // showThinkingSheet raises the thinking-level chooser from the status bar,
 // loading the levels pi offers for the current model if they have not
 // arrived yet.
-func (g *agent) showThinkingSheet() {
-	g.a.sheetAgent = g
-	g.ensureThinkingLevels(func([]string) { g.a.thinkingOpen.Set(true) })
+func (g *Agent) ShowThinkingSheet() {
+	g.host.SetSheetAgent(g)
+	g.ensureThinkingLevels(func([]string) { g.host.OpenThinkingSheet(g) })
 }
 
 // showThinkingPicker opens the thinking chooser, loading the levels pi offers
 // for the current model if they have not arrived yet.
-func (g *agent) showThinkingPicker() {
+func (g *Agent) ShowThinkingPicker() {
 	g.ensureThinkingLevels(g.openThinkingPicker)
 }
 
 // showSessionSheet raises the session panel from the status bar and asks
 // for the sessions on disk again, so a session started elsewhere shows.
-func (g *agent) showSessionSheet() {
-	g.a.sheetAgent = g
+func (g *Agent) ShowSessionSheet() {
+	g.host.SetSheetAgent(g)
 	g.refreshSessions()
-	g.a.sessionOpen.Set(true)
+	g.host.OpenSessionSheet(g)
 }
 
 // ensureThinkingLevels gives fn pi's thinking levels, asking pi for them if
 // they have not arrived yet.
-func (g *agent) ensureThinkingLevels(fn func([]string)) {
-	if levels := g.thinkingLevels.Peek(); len(levels) > 0 {
+func (g *Agent) ensureThinkingLevels(fn func([]string)) {
+	if levels := g.ThinkingLevels.Peek(); len(levels) > 0 {
 		fn(levels)
 		return
 	}
-	g.exec("get_available_thinking_levels", nil, func(resp *Response, err error) {
+	g.Exec("get_available_thinking_levels", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_available_thinking_levels")
 		if !ok {
 			return
 		}
 		levels := parseThinkingLevels(data)
-		g.thinkingLevels.Set(levels)
+		g.ThinkingLevels.Set(levels)
 		fn(levels)
 	})
 }
 
-func (g *agent) openThinkingPicker(levels []string) {
-	current := g.thinking.Peek()
-	items := make([]pickItem, 0, len(levels))
+func (g *Agent) openThinkingPicker(levels []string) {
+	current := g.Thinking.Peek()
+	items := make([]PickItem, 0, len(levels))
 	for _, level := range levels {
 		level := level
-		items = append(items, pickItem{
-			key: level, label: level, current: level == current,
-			choose: func() { g.setThinking(level) },
+		items = append(items, PickItem{
+			Key: level, Label: level, Current: level == current,
+			Choose: func() { g.SetThinking(level) },
 		})
 	}
 	g.openPicker("Thinking", items)
 }
 
-func (g *agent) openPicker(title string, items []pickItem) {
-	g.a.pickTitle.Set(title)
-	g.a.pickItems.Set(items)
-	g.a.pickOpen.Set(true)
+func (g *Agent) openPicker(title string, items []PickItem) {
+	g.host.OpenPicker(title, items)
 }
 
 func modelListText(raw any, current string) string {
@@ -374,24 +367,24 @@ func modelListText(raw any, current string) string {
 	return strings.Join(lines, "\n")
 }
 
-func (g *agent) setModel(target string) {
+func (g *Agent) setModel(target string) {
 	if target == "" {
-		g.showModelPicker()
+		g.ShowModelPicker()
 		return
 	}
 
 	if provider, id, ok := strings.Cut(target, "/"); ok {
-		g.applyModel(provider, id)
+		g.ApplyModel(provider, id)
 		return
 	}
 
-	g.exec("get_available_models", nil, func(resp *Response, err error) {
+	g.Exec("get_available_models", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_available_models")
 		if !ok {
 			return
 		}
 		models, _ := data["models"].([]any)
-		var matches []modelInfo
+		var matches []ModelInfo
 		lower := strings.ToLower(target)
 		for _, item := range models {
 			m, ok := item.(map[string]any)
@@ -402,26 +395,26 @@ func (g *agent) setModel(target string) {
 			name, _ := m["name"].(string)
 			prov, _ := m["provider"].(string)
 			if strings.Contains(strings.ToLower(id), lower) || strings.Contains(strings.ToLower(name), lower) {
-				matches = append(matches, modelInfo{Provider: prov, ID: id, Name: name, Context: asInt(m["contextWindow"])})
+				matches = append(matches, ModelInfo{Provider: prov, ID: id, Name: name, Context: asInt(m["contextWindow"])})
 			}
 		}
 		switch len(matches) {
 		case 0:
 			g.pushError("No model matches %q", target)
 		case 1:
-			g.applyModel(matches[0].Provider, matches[0].ID)
+			g.ApplyModel(matches[0].Provider, matches[0].ID)
 		default:
 			lines := make([]string, 0, len(matches))
 			for _, m := range matches {
-				lines = append(lines, m.key())
+				lines = append(lines, m.Key())
 			}
 			g.showInfo("Matching models", fmt.Sprintf("%d models match %q:\n\n%s", len(matches), target, strings.Join(lines, "\n")))
 		}
 	})
 }
 
-func (g *agent) applyModel(provider, id string) {
-	g.exec("set_model", map[string]any{"provider": provider, "modelId": id}, func(resp *Response, err error) {
+func (g *Agent) ApplyModel(provider, id string) {
+	g.Exec("set_model", map[string]any{"provider": provider, "modelId": id}, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "set_model")
 		if !ok {
 			return
@@ -433,38 +426,38 @@ func (g *agent) applyModel(provider, id string) {
 		if mid, _ := data["id"].(string); mid != "" {
 			id = mid
 		}
-		g.modelKey.Set(provider + "/" + id)
+		g.ModelKey.Set(provider + "/" + id)
 		if name != "" {
-			g.modelLabel.Set(name)
+			g.ModelLabel.Set(name)
 		} else {
-			g.modelLabel.Set(provider + "/" + id)
+			g.ModelLabel.Set(provider + "/" + id)
 		}
 		g.pushNotice("Model → %s/%s", provider, id)
 		g.refreshThinkingLevels()
 	})
 }
 
-func (g *agent) setThinking(level string) {
+func (g *Agent) SetThinking(level string) {
 	if level == "" {
-		g.showThinkingPicker()
+		g.ShowThinkingPicker()
 		return
 	}
 
-	g.exec("set_thinking_level", map[string]any{"level": level}, func(resp *Response, err error) {
+	g.Exec("set_thinking_level", map[string]any{"level": level}, func(resp *Response, err error) {
 		if g.expectOK(resp, err, "set_thinking_level") {
-			g.thinking.Set(level)
+			g.Thinking.Set(level)
 			g.pushNotice("Thinking → %s", level)
 		}
 	})
 }
 
-func (g *agent) compact(instructions string) {
+func (g *Agent) compact(instructions string) {
 	fields := map[string]any{}
 	if instructions != "" {
 		fields["customInstructions"] = instructions
 	}
 	g.pushNotice("Compacting…")
-	g.exec("compact", fields, func(resp *Response, err error) {
+	g.Exec("compact", fields, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "compact")
 		if !ok {
 			return
@@ -476,26 +469,26 @@ func (g *agent) compact(instructions string) {
 	})
 }
 
-func (g *agent) runBash(command string) {
-	e := g.newEntry(entryCommand)
-	e.name = "bash"
-	e.args = command
-	e.status.Set("running")
-	e.expanded.Set(true)
+func (g *Agent) runBash(command string) {
+	e := g.newEntry(EntryCommand)
+	e.Name = "bash"
+	e.Args = command
+	e.Status.Set("running")
+	e.Expanded.Set(true)
 	g.liveBash = e
 	g.appendEntry(e)
 
-	g.exec("bash", map[string]any{"command": command}, func(resp *Response, err error) {
+	g.Exec("bash", map[string]any{"command": command}, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "bash")
 		if !ok {
-			e.failed.Set(true)
-			e.done.Set(true)
-			e.status.Set("failed")
+			e.Failed.Set(true)
+			e.Done.Set(true)
+			e.Status.Set("failed")
 			g.liveBash = nil
 			return
 		}
-		if out, _ := data["output"].(string); out != "" && e.text.Peek() == "" {
-			e.text.Set(out)
+		if out, _ := data["output"].(string); out != "" && e.Text.Peek() == "" {
+			e.Text.Set(out)
 		}
 		status := "exit 0"
 		if code := asInt(data["exitCode"]); code != 0 {
@@ -507,27 +500,27 @@ func (g *agent) runBash(command string) {
 		if truncated, _ := data["truncated"].(bool); truncated {
 			status += ", truncated"
 		}
-		e.status.Set(status)
-		e.failed.Set(asInt(data["exitCode"]) != 0)
-		e.done.Set(true)
+		e.Status.Set(status)
+		e.Failed.Set(asInt(data["exitCode"]) != 0)
+		e.Done.Set(true)
 		g.liveBash = nil
 	})
 }
 
-func (g *agent) setName(name string) {
-	g.exec("set_session_name", map[string]any{"name": name}, func(resp *Response, err error) {
+func (g *Agent) SetName(name string) {
+	g.Exec("set_session_name", map[string]any{"name": name}, func(resp *Response, err error) {
 		if g.expectOK(resp, err, "set_session_name") {
-			g.sessionName.Set(name)
-			g.a.nameOpen.Set(false)
+			g.SessionName.Set(name)
+			g.host.CloseNameDialog()
 			g.pushNotice("Session name set to %q", name)
-			g.a.toast("Session renamed")
+			g.host.Toast("Session renamed")
 			g.refreshSessions()
 		}
 	})
 }
 
-func (g *agent) showMessages() {
-	g.exec("get_messages", nil, func(resp *Response, err error) {
+func (g *Agent) showMessages() {
+	g.Exec("get_messages", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_messages")
 		if !ok {
 			return
@@ -560,8 +553,8 @@ func (g *agent) showMessages() {
 	})
 }
 
-func (g *agent) showLast() {
-	g.exec("get_last_assistant_text", nil, func(resp *Response, err error) {
+func (g *Agent) showLast() {
+	g.Exec("get_last_assistant_text", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_last_assistant_text")
 		if !ok {
 			return
@@ -575,7 +568,7 @@ func (g *agent) showLast() {
 	})
 }
 
-func (g *agent) rawCommand(input string) {
+func (g *Agent) rawCommand(input string) {
 	if input == "" {
 		g.pushError(`usage: /json {"type":"get_state"}`)
 		return
@@ -593,7 +586,7 @@ func (g *agent) rawCommand(input string) {
 	delete(record, "type")
 	delete(record, "id")
 
-	g.exec(cmdType, record, func(resp *Response, err error) {
+	g.Exec(cmdType, record, func(resp *Response, err error) {
 		if err != nil {
 			g.pushError("%s: %v", cmdType, err)
 			return
@@ -620,8 +613,8 @@ func (g *agent) rawCommand(input string) {
 	})
 }
 
-func (g *agent) refreshState() {
-	g.exec("get_state", nil, func(resp *Response, err error) {
+func (g *Agent) refreshState() {
+	g.Exec("get_state", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_state")
 		if !ok {
 			return
@@ -630,53 +623,53 @@ func (g *agent) refreshState() {
 	})
 }
 
-func (g *agent) applyState(data map[string]any) {
+func (g *Agent) applyState(data map[string]any) {
 	if m, ok := data["model"].(map[string]any); ok {
 		provider, _ := m["provider"].(string)
 		id, _ := m["id"].(string)
 		name, _ := m["name"].(string)
 		if provider != "" && id != "" {
-			g.modelKey.Set(provider + "/" + id)
+			g.ModelKey.Set(provider + "/" + id)
 			if name != "" {
-				g.modelLabel.Set(name)
+				g.ModelLabel.Set(name)
 			} else {
-				g.modelLabel.Set(id)
+				g.ModelLabel.Set(id)
 			}
 		}
 	}
 	if level, _ := data["thinkingLevel"].(string); level != "" {
-		g.thinking.Set(level)
+		g.Thinking.Set(level)
 	}
 	if id, _ := data["sessionId"].(string); id != "" {
-		g.sessionID.Set(id)
+		g.SessionID.Set(id)
 	}
 	if path, _ := data["sessionFile"].(string); path != "" {
-		g.sessionPath.Set(path)
+		g.SessionPath.Set(path)
 	}
 	if name, _ := data["sessionName"].(string); name != "" {
-		g.sessionName.Set(name)
+		g.SessionName.Set(name)
 	}
-	g.sessions.Set(g.withCurrentSession(g.sessions.Peek()))
+	g.Sessions.Set(g.withCurrentSession(g.Sessions.Peek()))
 	// A run's start and settle events own this signal; refresh only
 	// catches a run that was already going.
 	if streaming, ok := data["isStreaming"].(bool); ok && streaming {
-		g.busy.Set(true)
+		g.Busy.Set(true)
 	}
 }
 
-func (g *agent) refreshModels() {
-	g.exec("get_available_models", nil, func(resp *Response, err error) {
+func (g *Agent) refreshModels() {
+	g.Exec("get_available_models", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_available_models")
 		if !ok {
 			return
 		}
-		g.models.Set(g.a.configuredFirst(parseModels(data)))
+		g.Models.Set(ConfiguredFirst(parseModels(data), g.host.ConfiguredModels()))
 	})
 }
 
-func parseModels(data map[string]any) []modelInfo {
+func parseModels(data map[string]any) []ModelInfo {
 	raw, _ := data["models"].([]any)
-	models := make([]modelInfo, 0, len(raw))
+	models := make([]ModelInfo, 0, len(raw))
 	for _, item := range raw {
 		m, ok := item.(map[string]any)
 		if !ok {
@@ -685,7 +678,7 @@ func parseModels(data map[string]any) []modelInfo {
 		provider, _ := m["provider"].(string)
 		id, _ := m["id"].(string)
 		name, _ := m["name"].(string)
-		models = append(models, modelInfo{
+		models = append(models, ModelInfo{
 			Provider: provider,
 			ID:       id,
 			Name:     name,
@@ -695,13 +688,13 @@ func parseModels(data map[string]any) []modelInfo {
 	return models
 }
 
-func (g *agent) refreshThinkingLevels() {
-	g.exec("get_available_thinking_levels", nil, func(resp *Response, err error) {
+func (g *Agent) refreshThinkingLevels() {
+	g.Exec("get_available_thinking_levels", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_available_thinking_levels")
 		if !ok {
 			return
 		}
-		g.thinkingLevels.Set(parseThinkingLevels(data))
+		g.ThinkingLevels.Set(parseThinkingLevels(data))
 	})
 }
 
@@ -716,8 +709,8 @@ func parseThinkingLevels(data map[string]any) []string {
 	return levels
 }
 
-func (g *agent) refreshStats() {
-	g.exec("get_session_stats", nil, func(resp *Response, err error) {
+func (g *Agent) refreshStats() {
+	g.Exec("get_session_stats", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_session_stats")
 		if !ok {
 			return
@@ -726,8 +719,8 @@ func (g *agent) refreshStats() {
 	})
 }
 
-func (g *agent) applyStatsData(data map[string]any) {
-	var st statsInfo
+func (g *Agent) applyStatsData(data map[string]any) {
+	var st StatsInfo
 	if tokens, ok := data["tokens"].(map[string]any); ok {
 		st.Tokens = humanTokens(asInt(tokens["total"]))
 	}
@@ -738,10 +731,10 @@ func (g *agent) applyStatsData(data map[string]any) {
 		pct := asFloat(usage["percent"])
 		st.Context = fmt.Sprintf("%.0f%% ctx", pct)
 	}
-	g.stats.Set(st)
+	g.Stats.Set(st)
 }
 
-func (g *agent) expectOK(resp *Response, err error, cmdType string) bool {
+func (g *Agent) expectOK(resp *Response, err error, cmdType string) bool {
 	if err != nil {
 		g.pushError("%s: %v", cmdType, err)
 		return false
@@ -757,7 +750,7 @@ func (g *agent) expectOK(resp *Response, err error, cmdType string) bool {
 	return true
 }
 
-func (g *agent) expectData(resp *Response, err error, cmdType string) (map[string]any, bool) {
+func (g *Agent) expectData(resp *Response, err error, cmdType string) (map[string]any, bool) {
 	if !g.expectOK(resp, err, cmdType) {
 		return nil, false
 	}

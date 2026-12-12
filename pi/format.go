@@ -1,4 +1,4 @@
-package main
+package pi
 
 import (
 	"encoding/json"
@@ -186,3 +186,9 @@ func firstNonEmpty(values ...string) string {
 	}
 	return ""
 }
+
+// FormatDelay renders a millisecond delay the way run summaries show it.
+func FormatDelay(ms int64) string { return formatDelay(ms) }
+
+// FirstNonEmpty returns the first value that is not empty.
+func FirstNonEmpty(values ...string) string { return firstNonEmpty(values...) }

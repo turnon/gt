@@ -1,4 +1,4 @@
-package main
+package pi
 
 import (
 	"os"
@@ -66,7 +66,7 @@ func TestDispatchEventAndUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := <-c.UI
-	if req.ID != "u1" || req.Method != "confirm" || !req.isDialog() || req.Timeout != 5000 {
+	if req.ID != "u1" || req.Method != "confirm" || !req.IsDialog() || req.Timeout != 5000 {
 		t.Fatalf("unexpected ui request: %+v", req)
 	}
 }

@@ -13,6 +13,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/turnon/gt/pi"
 )
 
 func TestConfigLoadsTabsAndLayout(t *testing.T) {
@@ -1228,9 +1230,9 @@ func TestEachConversationPaneHasItsOwnAgent(t *testing.T) {
 	if one == two {
 		t.Fatal("two conversation panes share one agent")
 	}
-	for _, g := range []*agent{one, two} {
-		if g.path != dir {
-			t.Errorf("agent starts in %q, want %q", g.path, dir)
+	for _, g := range []*pi.Agent{one, two} {
+		if g.Path != dir {
+			t.Errorf("agent starts in %q, want %q", g.Path, dir)
 		}
 	}
 }
@@ -1261,8 +1263,8 @@ func TestTabConversationAgentUsesItsWorkspace(t *testing.T) {
 	if active == nil {
 		t.Fatalf("no agent for the active tab: %v", a.agents)
 	}
-	if active.path != two {
-		t.Errorf("agent on tab %q starts in %q", two, active.path)
+	if active.Path != two {
+		t.Errorf("agent on tab %q starts in %q", two, active.Path)
 	}
 
 	// Switching tabs draws that workspace's conversation, and its agent
@@ -1275,8 +1277,8 @@ func TestTabConversationAgentUsesItsWorkspace(t *testing.T) {
 	if other == nil {
 		t.Fatalf("no agent for the first tab: %v", a.agents)
 	}
-	if other.path != one {
-		t.Errorf("agent on tab %q starts in %q", one, other.path)
+	if other.Path != one {
+		t.Errorf("agent on tab %q starts in %q", one, other.Path)
 	}
 }
 
@@ -1408,7 +1410,7 @@ func TestSheetSpeaksForThePaneThatRaisedIt(t *testing.T) {
 		t.Fatal("the panes share an agent")
 	}
 
-	second.showThinkingSheet()
+	second.ShowThinkingSheet()
 	if got := a.dialogAgent(); got != second {
 		t.Errorf("the sheet speaks for %p, want the pane that raised it (%p)", got, second)
 	}

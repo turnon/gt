@@ -181,6 +181,16 @@ func normalizeWorkspaces(list []workspace) []workspace {
 	return out
 }
 
+// expandUserPath expands a leading ~ to the home directory.
+func expandUserPath(path string) string {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, strings.TrimPrefix(path, "~"))
+		}
+	}
+	return path
+}
+
 // normalizeWorkspacePath expands ~, makes a path absolute, and trims it.
 func normalizeWorkspacePath(path string) string {
 	path = strings.TrimSpace(path)

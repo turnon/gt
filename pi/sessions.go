@@ -1,4 +1,4 @@
-package main
+package pi
 
 import (
 	"bufio"
@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// sessionInfo is one session file found on disk, as the session panel lists it.
-type sessionInfo struct {
+// SessionInfo is one session file found on disk, as the session panel lists it.
+type SessionInfo struct {
 	Path         string
 	ID           string
 	Name         string
@@ -27,7 +27,7 @@ type sessionInfo struct {
 // this project. PI_CODING_AGENT_SESSION_DIR overrides storage altogether (pi
 // then keeps every session in that one directory), otherwise pi stores each
 // project under its agent dir in a directory named after the cwd.
-func sessionsDirForCwd(cwd string) string {
+func SessionsDirForCwd(cwd string) string {
 	dir := ""
 	if custom := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); custom != "" {
 		dir = expandUserPath(custom)
@@ -69,14 +69,14 @@ func encodeSessionCwd(cwd string) string {
 	return "--" + safe + "--"
 }
 
-// listSessions reads the session headers and summaries in dir, newest first.
+// ListSessions reads the session headers and summaries in dir, newest first.
 // A file that is not a session (or cannot be read) is skipped.
-func listSessions(dir string) []sessionInfo {
+func ListSessions(dir string) []SessionInfo {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
-	sessions := make([]sessionInfo, 0, len(entries))
+	sessions := make([]SessionInfo, 0, len(entries))
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
 			continue
@@ -91,14 +91,14 @@ func listSessions(dir string) []sessionInfo {
 	return sessions
 }
 
-func readSessionInfo(path string) (sessionInfo, bool) {
+func readSessionInfo(path string) (SessionInfo, bool) {
 	file, err := os.Open(path)
 	if err != nil {
-		return sessionInfo{}, false
+		return SessionInfo{}, false
 	}
 	defer file.Close()
 
-	info := sessionInfo{Path: path}
+	info := SessionInfo{Path: path}
 	var header bool
 	var lastActivity time.Time
 
@@ -157,7 +157,7 @@ func readSessionInfo(path string) (sessionInfo, bool) {
 		}
 	}
 	if !header {
-		return sessionInfo{}, false
+		return SessionInfo{}, false
 	}
 
 	info.Modified = lastActivity
@@ -198,9 +198,9 @@ func firstLine(text string) string {
 	return truncate(strings.TrimSpace(text), 120)
 }
 
-// sessionTitle is the heading of a session row: the name pi knows, else what
+// SessionTitle is the heading of a session row: the name pi knows, else what
 // the conversation started with.
-func sessionTitle(s sessionInfo) string {
+func SessionTitle(s SessionInfo) string {
 	if s.Name != "" {
 		return truncate(s.Name, 60)
 	}
@@ -213,7 +213,7 @@ func sessionTitle(s sessionInfo) string {
 	return "New session"
 }
 
-func sessionMeta(s sessionInfo) string {
+func SessionMeta(s SessionInfo) string {
 	parts := make([]string, 0, 2)
 	if !s.Modified.IsZero() {
 		parts = append(parts, humanAgo(s.Modified))
@@ -227,13 +227,13 @@ func sessionMeta(s sessionInfo) string {
 	return strings.Join(parts, " · ")
 }
 
-// currentSessionTitle is the status bar's session button: the title of
+// CurrentSessionTitle is the status bar's session button: the title of
 // the session in use, its first prompt while pi has not written a session
 // file yet, and "New session" when nothing has been said.
-func (g *agent) currentSessionTitle() string {
-	id := g.sessionID.Get()
-	path := g.sessionPath.Get()
-	for _, s := range g.sessions.Get() {
+func (g *Agent) CurrentSessionTitle() string {
+	id := g.SessionID.Get()
+	path := g.SessionPath.Get()
+	for _, s := range g.Sessions.Get() {
 		if id != "" && s.ID == id || path != "" && s.Path == path {
 			if s.FirstMessage != "" {
 				return truncate(s.FirstMessage, 60)
@@ -244,15 +244,15 @@ func (g *agent) currentSessionTitle() string {
 			break
 		}
 	}
-	for _, e := range g.entries.Get() {
-		if e.kind != entryUser {
+	for _, e := range g.Entries.Get() {
+		if e.Kind != EntryUser {
 			continue
 		}
-		if text := firstLine(e.text.Peek()); text != "" {
+		if text := firstLine(e.Text.Peek()); text != "" {
 			return truncate(text, 60)
 		}
 	}
-	if name := g.sessionName.Get(); name != "" {
+	if name := g.SessionName.Get(); name != "" {
 		return truncate(name, 60)
 	}
 	return "New session"
@@ -275,27 +275,27 @@ func humanAgo(t time.Time) string {
 }
 
 // refreshSessions reloads the session panel from disk off the main thread.
-func (g *agent) refreshSessions() {
-	if !g.a.autoStart || g.sessionsDir == "" {
+func (g *Agent) refreshSessions() {
+	if !g.host.AutoStart() || g.sessionsDir == "" {
 		return
 	}
 	dir := g.sessionsDir
 	go func() {
-		list := listSessions(dir)
-		g.a.post(func() {
-			g.sessions.Set(g.withCurrentSession(list))
+		list := ListSessions(dir)
+		g.host.Post(func() {
+			g.Sessions.Set(g.withCurrentSession(list))
 		})
 	}()
 }
 
 // withCurrentSession keeps the session in use in the list, even before pi has
 // written its first message to disk.
-func (g *agent) withCurrentSession(list []sessionInfo) []sessionInfo {
-	id := g.sessionID.Peek()
+func (g *Agent) withCurrentSession(list []SessionInfo) []SessionInfo {
+	id := g.SessionID.Peek()
 	if id == "" {
 		return list
 	}
-	name := g.sessionName.Peek()
+	name := g.SessionName.Peek()
 	for i := range list {
 		if list[i].ID != id {
 			continue
@@ -305,22 +305,22 @@ func (g *agent) withCurrentSession(list []sessionInfo) []sessionInfo {
 		}
 		return list
 	}
-	current := sessionInfo{
-		Path:     g.sessionPath.Peek(),
+	current := SessionInfo{
+		Path:     g.SessionPath.Peek(),
 		ID:       id,
 		Name:     name,
 		Modified: time.Now(),
 	}
-	return append([]sessionInfo{current}, list...)
+	return append([]SessionInfo{current}, list...)
 }
 
-// switchSession opens a session from the session panel, then draws its
+// SwitchSession opens a session from the session panel, then draws its
 // history, which RPC does not replay as events.
-func (g *agent) switchSession(s sessionInfo) {
-	if s.Path == "" || s.Path == g.sessionPath.Peek() {
+func (g *Agent) SwitchSession(s SessionInfo) {
+	if s.Path == "" || s.Path == g.SessionPath.Peek() {
 		return
 	}
-	g.exec("switch_session", map[string]any{"sessionPath": s.Path}, func(resp *Response, err error) {
+	g.Exec("switch_session", map[string]any{"sessionPath": s.Path}, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "switch_session")
 		if !ok {
 			return
@@ -331,12 +331,12 @@ func (g *agent) switchSession(s sessionInfo) {
 		}
 
 		g.clearConversation()
-		g.busy.Set(false)
+		g.Busy.Set(false)
 		g.runStart = time.Time{}
-		g.sessionID.Set(s.ID)
-		g.sessionPath.Set(s.Path)
-		g.sessionName.Set(s.Name)
-		g.pushNotice("Opened session %s", sessionTitle(s))
+		g.SessionID.Set(s.ID)
+		g.SessionPath.Set(s.Path)
+		g.SessionName.Set(s.Name)
+		g.pushNotice("Opened session %s", SessionTitle(s))
 		g.loadHistory()
 		g.refreshState()
 		g.refreshThinkingLevels()
@@ -347,22 +347,22 @@ func (g *agent) switchSession(s sessionInfo) {
 
 // loadHistory asks pi for the conversation it now has, and renders it as the
 // rows a live run would have made.
-func (g *agent) loadHistory() {
-	g.exec("get_messages", nil, func(resp *Response, err error) {
+func (g *Agent) loadHistory() {
+	g.Exec("get_messages", nil, func(resp *Response, err error) {
 		data, ok := g.expectData(resp, err, "get_messages")
 		if !ok {
 			return
 		}
 		raw, _ := data["messages"].([]any)
 		g.renderHistory(raw)
-		if g.list != nil && g.list.Valid() {
-			g.list.ScrollToEnd()
+		if g.ScrollToEnd != nil {
+			g.ScrollToEnd()
 		}
 	})
 }
 
-func (g *agent) renderHistory(items []any) {
-	g.toolEntries = map[string]*entry{}
+func (g *Agent) renderHistory(items []any) {
+	g.toolEntries = map[string]*Entry{}
 
 	for _, item := range items {
 		payload, err := json.Marshal(item)
@@ -377,8 +377,8 @@ func (g *agent) renderHistory(items []any) {
 		switch msg.Role {
 		case "user":
 			if text := strings.TrimSpace(msg.Text()); text != "" {
-				e := g.newEntry(entryUser)
-				e.text.Set(text)
+				e := g.newEntry(EntryUser)
+				e.Text.Set(text)
 				g.appendEntry(e)
 			}
 
@@ -389,26 +389,26 @@ func (g *agent) renderHistory(items []any) {
 					if block.Thinking == "" {
 						continue
 					}
-					e := g.newEntry(entryThinking)
-					e.text.Set(block.Thinking)
-					e.done.Set(true)
+					e := g.newEntry(EntryThinking)
+					e.Text.Set(block.Thinking)
+					e.Done.Set(true)
 					g.appendEntry(e)
 
 				case "text":
 					if strings.TrimSpace(block.Text) == "" {
 						continue
 					}
-					e := g.newEntry(entryAssistant)
-					e.text.Set(block.Text)
-					e.done.Set(true)
+					e := g.newEntry(EntryAssistant)
+					e.Text.Set(block.Text)
+					e.Done.Set(true)
 					g.appendEntry(e)
 
 				case "toolCall":
 					e := g.toolEntry(block.ID)
-					e.name = block.Name
-					e.args = strings.TrimSpace(formatArgs(block.Arguments))
-					e.status.Set("done")
-					e.done.Set(true)
+					e.Name = block.Name
+					e.Args = strings.TrimSpace(formatArgs(block.Arguments))
+					e.Status.Set("done")
+					e.Done.Set(true)
 					g.appendEntry(e)
 				}
 			}
@@ -416,40 +416,40 @@ func (g *agent) renderHistory(items []any) {
 		case "toolResult":
 			e := g.toolEntries[msg.ToolCallID]
 			if e == nil {
-				e = g.newEntry(entryTool)
-				e.name = msg.ToolName
+				e = g.newEntry(EntryTool)
+				e.Name = msg.ToolName
 				g.appendEntry(e)
 			}
 			if text := strings.TrimSpace(msg.Text()); text != "" {
-				e.text.Set(truncateLines(text, 200))
+				e.Text.Set(truncateLines(text, 200))
 			}
-			e.failed.Set(msg.IsError)
+			e.Failed.Set(msg.IsError)
 			if msg.IsError {
-				e.status.Set("failed")
+				e.Status.Set("failed")
 			} else {
-				e.status.Set("done")
+				e.Status.Set("done")
 			}
-			e.done.Set(true)
+			e.Done.Set(true)
 
 		case "bashExecution":
-			e := g.newEntry(entryCommand)
-			e.name = "bash"
-			e.args = msg.Command
+			e := g.newEntry(EntryCommand)
+			e.Name = "bash"
+			e.Args = msg.Command
 			if msg.Output != "" {
-				e.text.Set(truncateLines(msg.Output, 200))
+				e.Text.Set(truncateLines(msg.Output, 200))
 			}
 			switch {
 			case msg.Cancelled:
-				e.status.Set("cancelled")
+				e.Status.Set("cancelled")
 			case msg.ExitCode != nil && *msg.ExitCode != 0:
-				e.failed.Set(true)
-				e.status.Set(fmt.Sprintf("exit %d", *msg.ExitCode))
+				e.Failed.Set(true)
+				e.Status.Set(fmt.Sprintf("exit %d", *msg.ExitCode))
 			case msg.ExitCode != nil:
-				e.status.Set("exit 0")
+				e.Status.Set("exit 0")
 			default:
-				e.status.Set("done")
+				e.Status.Set("done")
 			}
-			e.done.Set(true)
+			e.Done.Set(true)
 			g.appendEntry(e)
 
 		case "compactionSummary":

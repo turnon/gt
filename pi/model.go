@@ -1,4 +1,4 @@
-package main
+package pi
 
 import (
 	"encoding/json"
@@ -9,57 +9,57 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// entryKind is what a row of the conversation shows.
-type entryKind int
+// EntryKind is what a row of the conversation shows.
+type EntryKind int
 
 const (
-	entryUser entryKind = iota
-	entryAssistant
-	entryThinking
-	entryTool
-	entryCommand
-	entryNotice
-	entryError
+	EntryUser EntryKind = iota
+	EntryAssistant
+	EntryThinking
+	EntryTool
+	EntryCommand
+	EntryNotice
+	EntryError
 )
 
-// entry is one row. What changes while it streams lives in signals, so the
+// Entry is one row. What changes while it streams lives in signals, so the
 // row is made once and only the parts that read them update.
-type entry struct {
-	id   int
-	kind entryKind
+type Entry struct {
+	ID   int
+	Kind EntryKind
 
-	text *ui.Signal[string]
-	done *ui.Signal[bool]
+	Text *ui.Signal[string]
+	Done *ui.Signal[bool]
 
 	// Tool and command rows.
-	name     string
-	args     string
-	failed   *ui.Signal[bool]
-	status   *ui.Signal[string]
-	expanded *ui.Signal[bool]
+	Name     string
+	Args     string
+	Failed   *ui.Signal[bool]
+	Status   *ui.Signal[string]
+	Expanded *ui.Signal[bool]
 }
 
-type modelInfo struct {
+type ModelInfo struct {
 	Provider string
 	ID       string
 	Name     string
 	Context  int
 }
 
-func (m modelInfo) key() string { return m.Provider + "/" + m.ID }
+func (m ModelInfo) Key() string { return m.Provider + "/" + m.ID }
 
-// modelName is how a model is named: its display name, or its ID when it
+// ModelName is how a model is named: its display name, or its ID when it
 // has none.
-func modelName(m modelInfo) string {
+func ModelName(m ModelInfo) string {
 	if m.Name != "" && m.Name != m.ID {
 		return m.Name
 	}
 	return m.ID
 }
 
-// modelDetail is what sits beside a model's name: its provider and context
+// ModelDetail is what sits beside a model's name: its provider and context
 // window.
-func modelDetail(m modelInfo) string {
+func ModelDetail(m ModelInfo) string {
 	detail := m.Provider
 	if m.Context > 0 {
 		detail += " · " + humanTokens(m.Context) + " ctx"
@@ -67,23 +67,23 @@ func modelDetail(m modelInfo) string {
 	return detail
 }
 
-// pickItem is one choice in the model or thinking picker: the main label,
+// PickItem is one choice in the model or thinking picker: the main label,
 // some detail on the right, and what choosing it does.
-type pickItem struct {
-	key     string
-	label   string
-	detail  string
-	current bool
-	choose  func()
+type PickItem struct {
+	Key     string
+	Label   string
+	Detail  string
+	Current bool
+	Choose  func()
 }
 
-type statsInfo struct {
+type StatsInfo struct {
 	Tokens  string
 	Cost    string
 	Context string
 }
 
-func (s statsInfo) line() string {
+func (s StatsInfo) Line() string {
 	var parts []string
 	for _, p := range []string{s.Tokens, s.Cost, s.Context} {
 		if p != "" {
@@ -93,54 +93,54 @@ func (s statsInfo) line() string {
 	return strings.Join(parts, " · ")
 }
 
-func (g *agent) newEntry(kind entryKind) *entry {
+func (g *Agent) newEntry(kind EntryKind) *Entry {
 	g.next++
-	e := &entry{
-		id:       g.next,
-		kind:     kind,
-		text:     ui.NewSignal(""),
-		done:     ui.NewSignal(true),
-		failed:   ui.NewSignal(false),
-		status:   ui.NewSignal(""),
-		expanded: ui.NewSignal(false),
+	e := &Entry{
+		ID:       g.next,
+		Kind:     kind,
+		Text:     ui.NewSignal(""),
+		Done:     ui.NewSignal(true),
+		Failed:   ui.NewSignal(false),
+		Status:   ui.NewSignal(""),
+		Expanded: ui.NewSignal(false),
 	}
-	if kind == entryAssistant || kind == entryThinking || kind == entryTool || kind == entryCommand {
-		e.done.Set(false)
+	if kind == EntryAssistant || kind == EntryThinking || kind == EntryTool || kind == EntryCommand {
+		e.Done.Set(false)
 	}
 	return e
 }
 
-func (g *agent) appendEntry(e *entry) {
-	g.entries.Update(func(es []*entry) []*entry { return append(es, e) })
+func (g *Agent) appendEntry(e *Entry) {
+	g.Entries.Update(func(es []*Entry) []*Entry { return append(es, e) })
 }
 
-func (g *agent) pushNotice(format string, args ...any) {
-	e := g.newEntry(entryNotice)
-	e.text.Set(fmt.Sprintf(format, args...))
+func (g *Agent) pushNotice(format string, args ...any) {
+	e := g.newEntry(EntryNotice)
+	e.Text.Set(fmt.Sprintf(format, args...))
 	g.appendEntry(e)
 }
 
-func (g *agent) pushError(format string, args ...any) {
-	e := g.newEntry(entryError)
-	e.text.Set(fmt.Sprintf(format, args...))
+func (g *Agent) pushError(format string, args ...any) {
+	e := g.newEntry(EntryError)
+	e.Text.Set(fmt.Sprintf(format, args...))
 	g.appendEntry(e)
 }
 
-func (g *agent) pushUser(text string) {
-	e := g.newEntry(entryUser)
-	e.text.Set(text)
+func (g *Agent) pushUser(text string) {
+	e := g.newEntry(EntryUser)
+	e.Text.Set(text)
 	g.appendEntry(e)
 }
 
-// handleEvent renders one pi session event. It runs on the main thread.
-func (g *agent) handleEvent(ev Event) {
+// HandleEvent renders one pi session event. It runs on the main thread.
+func (g *Agent) HandleEvent(ev Event) {
 	switch ev.Type {
 	case "agent_start":
-		g.busy.Set(true)
+		g.Busy.Set(true)
 		g.runStart = time.Now()
 		g.runUsage = Usage{}
 		g.haveUse = false
-		g.toolEntries = map[string]*entry{}
+		g.toolEntries = map[string]*Entry{}
 
 	case "agent_end":
 		if ev.WillRetry {
@@ -148,7 +148,7 @@ func (g *agent) handleEvent(ev Event) {
 		}
 
 	case "agent_settled":
-		g.busy.Set(false)
+		g.Busy.Set(false)
 		g.finishStreams()
 		g.printRunSummary()
 		g.refreshStats()
@@ -156,8 +156,8 @@ func (g *agent) handleEvent(ev Event) {
 
 	case "message_start":
 		if msg := decodeMessage(ev.Message); msg != nil && msg.Role == "assistant" {
-			g.textEntries = map[int]*entry{}
-			g.thinkEntries = map[int]*entry{}
+			g.textEntries = map[int]*Entry{}
+			g.thinkEntries = map[int]*Entry{}
 		}
 
 	case "message_update":
@@ -168,45 +168,45 @@ func (g *agent) handleEvent(ev Event) {
 
 	case "tool_execution_start":
 		e := g.toolEntry(ev.ToolCallID)
-		e.name = ev.ToolName
-		e.args = strings.TrimSpace(formatArgs(ev.Args))
-		e.status.Set("running")
+		e.Name = ev.ToolName
+		e.Args = strings.TrimSpace(formatArgs(ev.Args))
+		e.Status.Set("running")
 		g.appendEntry(e)
 
 	case "tool_execution_update":
 		if e := g.toolEntries[ev.ToolCallID]; e != nil {
 			if preview := formatToolResult(ev.PartialResult); preview != "" {
-				e.text.Set(preview)
+				e.Text.Set(preview)
 			}
 		}
 
 	case "tool_execution_end":
 		e := g.toolEntry(ev.ToolCallID)
-		if e.name == "" {
-			e.name = ev.ToolName
+		if e.Name == "" {
+			e.Name = ev.ToolName
 			g.appendEntry(e)
 		}
 		if preview := formatToolResult(ev.Result); preview != "" {
-			e.text.Set(preview)
+			e.Text.Set(preview)
 		}
-		e.failed.Set(ev.IsError)
-		e.done.Set(true)
+		e.Failed.Set(ev.IsError)
+		e.Done.Set(true)
 		// A tool may have written files: the tree's marks follow them.
-		g.a.refreshGitStatus()
+		g.host.RefreshGitStatus()
 		if ev.DurationMs > 0 {
-			e.status.Set(formatDuration(time.Duration(ev.DurationMs) * time.Millisecond))
+			e.Status.Set(formatDuration(time.Duration(ev.DurationMs) * time.Millisecond))
 		} else if ev.IsError {
-			e.status.Set("failed")
+			e.Status.Set("failed")
 		} else {
-			e.status.Set("done")
+			e.Status.Set("done")
 		}
 		if ev.IsError {
-			e.expanded.Set(true)
+			e.Expanded.Set(true)
 		}
 
 	case "bash_execution_update":
 		if g.liveBash != nil {
-			g.liveBash.text.Update(func(s string) string { return s + ev.Delta })
+			g.liveBash.Text.Update(func(s string) string { return s + ev.Delta })
 		}
 
 	case "auto_retry_start":
@@ -250,17 +250,17 @@ func (g *agent) handleEvent(ev Event) {
 			parts = append(parts, fmt.Sprintf("%d follow-up", n))
 		}
 		if len(parts) == 0 {
-			g.queueLine.Set("")
+			g.QueueLine.Set("")
 		} else {
-			g.queueLine.Set("queued: " + strings.Join(parts, ", "))
+			g.QueueLine.Set("queued: " + strings.Join(parts, ", "))
 		}
 
 	case "thinking_level_changed":
-		g.thinking.Set(ev.Level)
+		g.Thinking.Set(ev.Level)
 
 	case "session_info_changed":
-		g.sessionName.Set(ev.Name)
-		g.sessions.Set(g.withCurrentSession(g.sessions.Peek()))
+		g.SessionName.Set(ev.Name)
+		g.Sessions.Set(g.withCurrentSession(g.Sessions.Peek()))
 
 	case "extension_error":
 		g.pushError("Extension error (%s, %s): %s", ev.ExtensionPath, ev.EventName, ev.Error)
@@ -277,27 +277,27 @@ func (g *agent) handleEvent(ev Event) {
 		// Nothing user-facing.
 
 	default:
-		if g.a.cfg.verbose {
+		if g.host.Verbose() {
 			g.pushNotice("· %s", ev.Type)
 		}
 	}
 }
 
-func (g *agent) toolEntry(id string) *entry {
+func (g *Agent) toolEntry(id string) *Entry {
 	if g.toolEntries == nil {
-		g.toolEntries = map[string]*entry{}
+		g.toolEntries = map[string]*Entry{}
 	}
 	if e := g.toolEntries[id]; e != nil {
 		return e
 	}
-	e := g.newEntry(entryTool)
+	e := g.newEntry(EntryTool)
 	if id != "" {
 		g.toolEntries[id] = e
 	}
 	return e
 }
 
-func (g *agent) blockEntry(m map[int]*entry, index int, kind entryKind) *entry {
+func (g *Agent) blockEntry(m map[int]*Entry, index int, kind EntryKind) *Entry {
 	if m == nil {
 		return g.newEntry(kind)
 	}
@@ -310,43 +310,43 @@ func (g *agent) blockEntry(m map[int]*entry, index int, kind entryKind) *entry {
 	return e
 }
 
-func (g *agent) handleMessageUpdate(ev *AssistantMessageEvent) {
+func (g *Agent) handleMessageUpdate(ev *AssistantMessageEvent) {
 	if ev == nil {
 		return
 	}
 	switch ev.Type {
 	case "text_start":
-		g.blockEntry(g.textEntries, ev.ContentIndex, entryAssistant).done.Set(false)
+		g.blockEntry(g.textEntries, ev.ContentIndex, EntryAssistant).Done.Set(false)
 
 	case "text_delta":
-		e := g.blockEntry(g.textEntries, ev.ContentIndex, entryAssistant)
-		e.text.Update(func(s string) string { return s + ev.Delta })
-		e.done.Set(false)
+		e := g.blockEntry(g.textEntries, ev.ContentIndex, EntryAssistant)
+		e.Text.Update(func(s string) string { return s + ev.Delta })
+		e.Done.Set(false)
 
 	case "text_end":
-		e := g.blockEntry(g.textEntries, ev.ContentIndex, entryAssistant)
+		e := g.blockEntry(g.textEntries, ev.ContentIndex, EntryAssistant)
 		if ev.Content != "" {
-			e.text.Set(ev.Content)
+			e.Text.Set(ev.Content)
 		}
-		e.done.Set(true)
+		e.Done.Set(true)
 
 	case "thinking_start":
-		g.blockEntry(g.thinkEntries, ev.ContentIndex, entryThinking).done.Set(false)
+		g.blockEntry(g.thinkEntries, ev.ContentIndex, EntryThinking).Done.Set(false)
 
 	case "thinking_delta":
-		e := g.blockEntry(g.thinkEntries, ev.ContentIndex, entryThinking)
-		e.text.Update(func(s string) string { return s + ev.Delta })
+		e := g.blockEntry(g.thinkEntries, ev.ContentIndex, EntryThinking)
+		e.Text.Update(func(s string) string { return s + ev.Delta })
 
 	case "thinking_end":
-		e := g.blockEntry(g.thinkEntries, ev.ContentIndex, entryThinking)
+		e := g.blockEntry(g.thinkEntries, ev.ContentIndex, EntryThinking)
 		if ev.Content != "" {
-			e.text.Set(ev.Content)
+			e.Text.Set(ev.Content)
 		}
-		e.done.Set(true)
+		e.Done.Set(true)
 	}
 }
 
-func (g *agent) handleMessageEnd(ev Event) {
+func (g *Agent) handleMessageEnd(ev Event) {
 	msg := decodeMessage(ev.Message)
 	if msg == nil || msg.Role != "assistant" {
 		return
@@ -355,17 +355,17 @@ func (g *agent) handleMessageEnd(ev Event) {
 	for i, b := range msg.Blocks() {
 		switch b.Type {
 		case "text":
-			e := g.blockEntry(g.textEntries, i, entryAssistant)
+			e := g.blockEntry(g.textEntries, i, EntryAssistant)
 			if b.Text != "" {
-				e.text.Set(b.Text)
+				e.Text.Set(b.Text)
 			}
-			e.done.Set(true)
+			e.Done.Set(true)
 		case "thinking":
-			e := g.blockEntry(g.thinkEntries, i, entryThinking)
+			e := g.blockEntry(g.thinkEntries, i, EntryThinking)
 			if b.Thinking != "" {
-				e.text.Set(b.Thinking)
+				e.Text.Set(b.Thinking)
 			}
-			e.done.Set(true)
+			e.Done.Set(true)
 		}
 	}
 	g.finishStreams()
@@ -385,24 +385,24 @@ func (g *agent) handleMessageEnd(ev Event) {
 
 // finishStreams closes every open text or thinking block and any tool left
 // running, so a run that ends early does not leave a spinner behind.
-func (g *agent) finishStreams() {
+func (g *Agent) finishStreams() {
 	for _, e := range g.textEntries {
-		e.done.Set(true)
+		e.Done.Set(true)
 	}
 	for _, e := range g.thinkEntries {
-		e.done.Set(true)
+		e.Done.Set(true)
 	}
 	for _, e := range g.toolEntries {
-		if !e.done.Peek() {
-			e.done.Set(true)
-			if e.status.Peek() == "running" {
-				e.status.Set("interrupted")
+		if !e.Done.Peek() {
+			e.Done.Set(true)
+			if e.Status.Peek() == "running" {
+				e.Status.Set("interrupted")
 			}
 		}
 	}
 }
 
-func (g *agent) addUsage(u Usage) {
+func (g *Agent) addUsage(u Usage) {
 	g.haveUse = true
 	g.runUsage.Input += u.Input
 	g.runUsage.Output += u.Output
@@ -415,7 +415,7 @@ func (g *agent) addUsage(u Usage) {
 	g.runUsage.Cost.Total += u.Cost.Total
 }
 
-func (g *agent) printRunSummary() {
+func (g *Agent) printRunSummary() {
 	if g.runStart.IsZero() {
 		return
 	}

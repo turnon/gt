@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/turnon/gt/pi"
 )
 
 var suggestions = []string{
@@ -78,23 +80,23 @@ var (
 func (a *app) view() {
 	a.c = ui.Current()
 
-	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.withAgent((*agent).newSession) })
+	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.withAgent((*pi.Agent).NewSession) })
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
-		a.withAgent(func(g *agent) {
-			if g.composer != nil {
-				g.composer.Focus()
+		a.withAgent(func(g *pi.Agent) {
+			if c := a.composers[g]; c != nil {
+				c.Focus()
 			}
 		})
 	})
 	ui.Shortcut(0, ui.KeyEscape, func() {
-		a.withAgent(func(g *agent) {
-			if g.busy.Peek() {
-				g.abort()
+		a.withAgent(func(g *pi.Agent) {
+			if g.Busy.Peek() {
+				g.Abort()
 			}
 		})
 	})
-	ui.Shortcut(ui.Cmd, ui.KeyM, func() { a.withAgent((*agent).showModelPicker) })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, func() { a.withAgent((*agent).showThinkingPicker) })
+	ui.Shortcut(ui.Cmd, ui.KeyM, func() { a.withAgent((*pi.Agent).ShowModelPicker) })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, func() { a.withAgent((*pi.Agent).ShowThinkingPicker) })
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.saveActiveEditor)
 	a.watchSelectedFile()
 	a.watchGitStatus()
@@ -327,11 +329,11 @@ func (a *app) choosePaneBody(key paneKey) {
 // own pi agent, started in the workspace folder of the tab that shows it.
 func (a *app) conversationBody(key paneKey) {
 	g := a.agentAt(key)
-	g.paneBody()
+	a.paneBody(g)
 	// Starting writes signals, so it goes through the main thread after the
 	// pane is made.
 	if a.autoStart {
-		a.c.Post(g.start)
+		a.c.Post(g.Start)
 	}
 }
 
@@ -442,10 +444,24 @@ func (a *app) activeTreeRoots() []*fileNode {
 	return nil
 }
 
-// workspaceTree is the tree pane's file tree: the active tab's workspace at
-// its root, its folders opening to the files inside.
+// activeTreeItems is the tree pane's rows: the files and folders under the
+// tab's workspace root, without a row for the root itself. When no tab is
+// open there is no current workspace, so every root shows.
+func (a *app) activeTreeItems() []*fileNode {
+	roots := a.activeTreeRoots()
+	if len(roots) != 1 {
+		return roots
+	}
+	return roots[0].children()
+}
+
+// workspaceTree is the tree pane's file tree: the active tab's workspace
+// contents, its folders opening to the files inside.
 func (a *app) workspaceTree() {
 	roots := ui.NewMemoFunc(a.activeTreeRoots, func(x, y []*fileNode) bool {
+		return slices.Equal(x, y)
+	})
+	items := ui.NewMemoFunc(a.activeTreeItems, func(x, y []*fileNode) bool {
 		return slices.Equal(x, y)
 	})
 	ui.Show(func() bool { return len(roots.Get()) == 0 }, func() {
@@ -455,7 +471,13 @@ func (a *app) workspaceTree() {
 		})
 	})
 	ui.Show(func() bool { return len(roots.Get()) > 0 }, func() {
-		ui.Tree(roots, func(n *fileNode) string { return n.Path }, func(n *fileNode) []*fileNode {
+		// The root has no row of its own, so its listing is read here.
+		ui.Effect(func() {
+			for _, root := range roots.Get() {
+				a.loadDir(root)
+			}
+		})
+		ui.Tree(items, func(n *fileNode) string { return n.Path }, func(n *fileNode) []*fileNode {
 			return n.children()
 		}, func(n *fileNode, r ui.TreeRow) {
 			a.workspaceRow(n, r)
@@ -524,13 +546,13 @@ func editorTagDeleted(f *editorTab) s.Attr {
 	)
 }
 
-func (g *agent) body() {
+func (a *app) body(g *pi.Agent) {
 	ui.Column().Style(body).Children(func() {
-		ui.Show(func() bool { return len(g.entries.Get()) == 0 }, g.welcome, g.conversation)
+		ui.Show(func() bool { return len(g.Entries.Get()) == 0 }, func() { a.welcome(g) }, func() { a.conversation(g) })
 	})
 }
 
-func (g *agent) welcome() {
+func (a *app) welcome(g *pi.Agent) {
 	ui.Column().Style(welcome).Children(func() {
 		ui.Text("How can I help?").Style(greeting)
 		ui.Text("gt is a window for pi's agent. Ask below, or start with one of these.").Style(muted)
@@ -538,9 +560,9 @@ func (g *agent) welcome() {
 			for _, q := range suggestions {
 				q := q
 				ui.Button(q).Style(chip).OnClick(func() {
-					g.input.Set(q)
-					if g.composer != nil {
-						g.composer.Focus()
+					g.Input.Set(q)
+					if c := a.composers[g]; c != nil {
+						c.Focus()
 					}
 				})
 			}
@@ -549,137 +571,139 @@ func (g *agent) welcome() {
 	})
 }
 
-func (g *agent) conversation() {
-	g.list = ui.List(g.entries, func(e *entry) int { return e.id }, func(e *entry, _ ui.ListRow) {
-		g.entryRow(e)
+func (a *app) conversation(g *pi.Agent) {
+	list := ui.List(g.Entries, func(e *pi.Entry) int { return e.ID }, func(e *pi.Entry, _ ui.ListRow) {
+		a.entryRow(g, e)
 	}).Style(listStyle).RowStyle(rowStyle).FollowEnd().Label("Conversation")
-	g.list.ScrollToEnd()
+	a.lists[g] = list
+	g.ScrollToEnd = list.ScrollToEnd
+	list.ScrollToEnd()
 }
 
-func (g *agent) entryRow(e *entry) {
+func (a *app) entryRow(g *pi.Agent, e *pi.Entry) {
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(columnStyle).Children(func() {
-			switch e.kind {
-			case entryUser:
+			switch e.Kind {
+			case pi.EntryUser:
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-					ui.Text(e.text).Selectable().Style(userBubble)
+					ui.Text(e.Text).Selectable().Style(userBubble)
 				})
 
-			case entryAssistant:
-				markdown.Stream(e.text, e.done, &g.a.md)
+			case pi.EntryAssistant:
+				markdown.Stream(e.Text, e.Done, &a.md)
 
-			case entryThinking:
-				g.thinkingRow(e)
+			case pi.EntryThinking:
+				a.thinkingRow(g, e)
 
-			case entryTool:
-				g.toolRow(e, "⚙")
+			case pi.EntryTool:
+				a.toolRow(g, e, "⚙")
 
-			case entryCommand:
-				g.toolRow(e, "$")
+			case pi.EntryCommand:
+				a.toolRow(g, e, "$")
 
-			case entryError:
-				ui.Text(e.text).Selectable().Style(errorText)
+			case pi.EntryError:
+				ui.Text(e.Text).Selectable().Style(errorText)
 
 			default:
-				ui.Text(e.text).Selectable().Style(noticeText)
+				ui.Text(e.Text).Selectable().Style(noticeText)
 			}
 		})
 	})
 }
 
-func (g *agent) thinkingRow(e *entry) {
+func (a *app) thinkingRow(g *pi.Agent, e *pi.Entry) {
 	ui.Column().Style(thinkingBox).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
-				if e.done.Get() {
+				if e.Done.Get() {
 					return "Thinking"
 				}
 				return "Thinking…"
 			}).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
 			ui.Spacer()
 			ui.Button(func() string {
-				if e.expanded.Get() {
+				if e.Expanded.Get() {
 					return "Hide"
 				}
 				return "Show"
-			}).Style(linkButton).OnClick(func() { e.expanded.Set(!e.expanded.Get()) })
+			}).Style(linkButton).OnClick(func() { e.Expanded.Set(!e.Expanded.Get()) })
 		})
-		ui.Show(e.expanded, func() {
+		ui.Show(e.Expanded, func() {
 			ui.ScrollView().Style(s.MaxHeight(280), s.Width(s.Fill)).Children(func() {
-				ui.Text(e.text).Selectable().Style(thinkingTxt)
+				ui.Text(e.Text).Selectable().Style(thinkingTxt)
 			})
 		})
 	})
 }
 
-func (g *agent) toolRow(e *entry, icon string) {
+func (a *app) toolRow(g *pi.Agent, e *pi.Entry, icon string) {
 	ui.Column().Style(card).Children(func() {
 		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
-				if e.failed.Get() {
+				if e.Failed.Get() {
 					return "✗"
 				}
-				if e.done.Get() {
+				if e.Done.Get() {
 					return "✓"
 				}
 				return icon
 			}).Style(s.FontSize(13), s.TextColor(s.Palette.Accent))
 
-			ui.Text(e.name).Style(toolName)
+			ui.Text(e.Name).Style(toolName)
 
-			if e.args != "" {
-				ui.Text(e.args).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0.01))
+			if e.Args != "" {
+				ui.Text(e.Args).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0.01))
 			} else {
 				ui.Spacer()
 			}
 
-			ui.Text(e.status).Style(small)
+			ui.Text(e.Status).Style(small)
 
-			ui.Show(func() bool { return strings.TrimSpace(e.text.Get()) != "" }, func() {
+			ui.Show(func() bool { return strings.TrimSpace(e.Text.Get()) != "" }, func() {
 				ui.Button(func() string {
-					if e.expanded.Get() {
+					if e.Expanded.Get() {
 						return "Hide output"
 					}
 					return "Output"
-				}).Style(linkButton).OnClick(func() { e.expanded.Set(!e.expanded.Get()) })
+				}).Style(linkButton).OnClick(func() { e.Expanded.Set(!e.Expanded.Get()) })
 			})
 		})
-		ui.Show(e.expanded, func() {
+		ui.Show(e.Expanded, func() {
 			ui.ScrollView().Style(s.MaxHeight(360), s.Width(s.Fill)).Children(func() {
-				ui.Text(e.text).Selectable().Style(outputTxt)
+				ui.Text(e.Text).Selectable().Style(outputTxt)
 			})
 		})
 	})
 }
 
-func (g *agent) widgetArea() {
-	ui.Show(func() bool { return len(g.widgets.Get()) > 0 }, func() {
+func (a *app) widgetArea(g *pi.Agent) {
+	ui.Show(func() bool { return len(g.Widgets.Get()) > 0 }, func() {
 		ui.Column().Style(widgetBar).Children(func() {
-			ui.Text(func() string { return strings.Join(g.widgets.Get(), "\n") }).Style(small)
+			ui.Text(func() string { return strings.Join(g.Widgets.Get(), "\n") }).Style(small)
 		})
 	})
 }
 
-func (g *agent) composerArea() {
+func (a *app) composerArea(g *pi.Agent) {
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(composerWrap).Children(func() {
 			ui.Column().Style(composerBox).Children(func() {
 				ui.Row().Style(composerRow).Children(func() {
-					area := ui.TextArea(g.input).
+					area := ui.TextArea(g.Input).
 						Placeholder("Message gt…  (/help for commands)").
 						Lines(1, 8).
-						OnSubmit(func() { g.submit() })
+						OnSubmit(g.Submit)
 					area.Style(inputStyle)
 					area.Label("Message")
 					area.Focus()
-					g.composer = area
+					a.composers[g] = area
 
-					ui.Show(g.busy, func() {
-						ui.Button("Stop").Tooltip("Abort the running turn").OnClick(func() { g.abort() })
+					ui.Show(g.Busy, func() {
+						ui.Button("Stop").Tooltip("Abort the running turn").OnClick(g.Abort)
 					})
 					ui.PrimaryButton("Send").
-						Disabled(func() bool { return strings.TrimSpace(g.input.Get()) == "" }).
-						OnClick(func() { g.submit() })
+						Disabled(func() bool { return strings.TrimSpace(g.Input.Get()) == "" }).
+						OnClick(g.Submit)
 				})
 			})
 		})
@@ -688,60 +712,60 @@ func (g *agent) composerArea() {
 
 // paneBody draws the conversation: the transcript, composer, and status bar
 // of this pane's agent.
-func (g *agent) paneBody() {
-	g.body()
-	g.widgetArea()
-	g.composerArea()
-	g.statusArea()
+func (a *app) paneBody(g *pi.Agent) {
+	a.body(g)
+	a.widgetArea(g)
+	a.composerArea(g)
+	a.statusArea(g)
 }
 
 // modelSelector is the status bar's model button: it raises the model
 // sheet from the bottom of the window.
-func (g *agent) modelSelector() {
-	ui.Button(g.modelLabel).Style(statusChip).Label("Model").Tooltip("Switch model (⌘M)").OnClick(g.showModelSheet)
+func (a *app) modelSelector(g *pi.Agent) {
+	ui.Button(g.ModelLabel).Style(statusChip).Label("Model").Tooltip("Switch model (⌘M)").OnClick(g.ShowModelSheet)
 }
 
 // thinkingSelector is the status bar's thinking button: it raises the
 // thinking sheet from the bottom of the window.
-func (g *agent) thinkingSelector() {
+func (a *app) thinkingSelector(g *pi.Agent) {
 	ui.Button(func() string {
-		if t := g.thinking.Get(); t != "" {
+		if t := g.Thinking.Get(); t != "" {
 			return "thinking: " + t
 		}
 		return "thinking"
-	}).Style(statusChip).Label("Thinking").Tooltip("Thinking level (⌘⇧M)").OnClick(g.showThinkingSheet)
+	}).Style(statusChip).Label("Thinking").Tooltip("Thinking level (⌘⇧M)").OnClick(g.ShowThinkingSheet)
 }
 
 // sessionSelector is the status bar's session button: it names the session
 // in use and raises the session panel.
-func (g *agent) sessionSelector() {
-	ui.Button(func() string { return g.currentSessionTitle() }).
+func (a *app) sessionSelector(g *pi.Agent) {
+	ui.Button(func() string { return g.CurrentSessionTitle() }).
 		Style(statusChip, s.MaxWidth(280)).
 		Label("Session").
 		Tooltip("Switch session").
-		OnClick(g.showSessionSheet)
+		OnClick(g.ShowSessionSheet)
 }
 
-func (g *agent) statusArea() {
+func (a *app) statusArea(g *pi.Agent) {
 	ui.Row().Style(statusBar).Children(func() {
 		// Model and thinking lead the status bar, so a turn can be aimed
 		// without reaching back into the composer; the session follows,
 		// with its first prompt as its name.
-		g.modelSelector()
-		g.thinkingSelector()
-		g.sessionSelector()
+		a.modelSelector(g)
+		a.thinkingSelector(g)
+		a.sessionSelector(g)
 		ui.Text(func() string {
 			var parts []string
-			if !g.connected.Get() && g.a.autoStart {
+			if !g.Connected.Get() && a.autoStart {
 				parts = append(parts, "offline")
 			}
-			if g.busy.Get() {
+			if g.Busy.Get() {
 				parts = append(parts, "working…")
 			}
-			if q := g.queueLine.Get(); q != "" {
+			if q := g.QueueLine.Get(); q != "" {
 				parts = append(parts, q)
 			}
-			if st := g.statuses.Get(); len(st) > 0 {
+			if st := g.Statuses.Get(); len(st) > 0 {
 				keys := make([]string, 0, len(st))
 				for k := range st {
 					keys = append(keys, k)
@@ -754,10 +778,10 @@ func (g *agent) statusArea() {
 			return strings.Join(parts, " · ")
 		}).Style(small)
 		ui.Spacer()
-		ui.Show(func() bool { return g.fatal.Get() != "" }, func() {
-			ui.Text(g.fatal).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+		ui.Show(func() bool { return g.Fatal.Get() != "" }, func() {
+			ui.Text(g.Fatal).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 		})
-		ui.Text(func() string { return g.stats.Get().line() }).Style(small)
+		ui.Text(func() string { return g.Stats.Get().Line() }).Style(small)
 	})
 }
 
@@ -866,17 +890,17 @@ func (a *app) modelSheet() {
 		if g == nil {
 			return nil
 		}
-		models := g.models.Get()
-		current := g.modelKey.Get()
+		models := g.Models.Get()
+		current := g.ModelKey.Get()
 		items := make([]sheetItem, 0, len(models))
 		for _, mi := range models {
 			mi := mi
 			items = append(items, sheetItem{
-				key:     mi.key(),
-				label:   modelName(mi),
-				detail:  modelDetail(mi),
-				current: mi.key() == current,
-				choose:  func() { g.applyModel(mi.Provider, mi.ID) },
+				key:     mi.Key(),
+				label:   pi.ModelName(mi),
+				detail:  pi.ModelDetail(mi),
+				current: mi.Key() == current,
+				choose:  func() { g.ApplyModel(mi.Provider, mi.ID) },
 			})
 		}
 		return items
@@ -891,8 +915,8 @@ func (a *app) thinkingSheet() {
 		if g == nil {
 			return nil
 		}
-		levels := g.thinkingLevels.Get()
-		current := g.thinking.Get()
+		levels := g.ThinkingLevels.Get()
+		current := g.Thinking.Get()
 		items := make([]sheetItem, 0, len(levels))
 		for _, level := range levels {
 			level := level
@@ -900,7 +924,7 @@ func (a *app) thinkingSheet() {
 				key:     level,
 				label:   level,
 				current: level == current,
-				choose:  func() { g.setThinking(level) },
+				choose:  func() { g.SetThinking(level) },
 			})
 		}
 		return items
@@ -916,14 +940,14 @@ func (a *app) sessionSheet() {
 		if g == nil {
 			return nil
 		}
-		list := g.sessions.Get()
-		id, path := g.sessionID.Get(), g.sessionPath.Get()
+		list := g.Sessions.Get()
+		id, path := g.SessionID.Get(), g.SessionPath.Get()
 		items := make([]sheetItem, 0, len(list)+1)
 		items = append(items, sheetItem{
 			key:    "\x00new",
 			label:  "New session",
 			detail: "⌘N",
-			choose: g.newSession,
+			choose: g.NewSession,
 		})
 		for _, s := range list {
 			s := s
@@ -933,10 +957,10 @@ func (a *app) sessionSheet() {
 			}
 			items = append(items, sheetItem{
 				key:     key,
-				label:   sessionTitle(s),
-				detail:  sessionMeta(s),
+				label:   pi.SessionTitle(s),
+				detail:  pi.SessionMeta(s),
 				current: id != "" && s.ID == id || path != "" && s.Path == path,
-				choose:  func() { g.switchSession(s) },
+				choose:  func() { g.SwitchSession(s) },
 			})
 		}
 		return items
@@ -1043,24 +1067,24 @@ func (a *app) pickerDialog() {
 		ui.Text(a.pickTitle).Style(dialogTitle)
 		ui.ScrollView().Style(s.MaxHeight(420), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-				ui.For(a.pickItems, func(it pickItem) string { return it.key }, func(it pickItem) {
-					ui.Button("").Style(pickRow).Label(it.label).Children(func() {
+				ui.For(a.pickItems, func(it pi.PickItem) string { return it.Key }, func(it pi.PickItem) {
+					ui.Button("").Style(pickRow).Label(it.Label).Children(func() {
 						ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 							ui.Text(func() string {
-								if it.current {
+								if it.Current {
 									return "✓"
 								}
 								return ""
 							}).Style(s.Width(14), s.FontSize(12), s.TextColor(s.Palette.Accent))
-							ui.Text(it.label).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
-							if it.detail != "" {
-								ui.Text(it.detail).Style(small)
+							ui.Text(it.Label).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
+							if it.Detail != "" {
+								ui.Text(it.Detail).Style(small)
 							}
 						})
 					}).OnClick(func() {
 						a.pickOpen.Set(false)
-						if it.choose != nil {
-							it.choose()
+						if it.Choose != nil {
+							it.Choose()
 						}
 					})
 				})
@@ -1074,7 +1098,7 @@ func (a *app) pickerDialog() {
 
 // renameSession gives the active conversation's session a display name.
 func (a *app) renameSession() {
-	a.withAgent(func(g *agent) { g.setName(strings.TrimSpace(a.nameDraft.Peek())) })
+	a.withAgent(func(g *pi.Agent) { g.SetName(strings.TrimSpace(a.nameDraft.Peek())) })
 }
 
 func (a *app) nameDialog() {

@@ -381,6 +381,10 @@ func (a *app) watchSelectedFile() {
 		if path == prev || path == "" {
 			return
 		}
+		// A folder opens in the tree, not in the editor.
+		if info, err := os.Stat(path); err == nil && info.IsDir() {
+			return
+		}
 		a.openEditorFile(path)
 	})
 }

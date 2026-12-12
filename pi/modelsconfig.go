@@ -1,4 +1,4 @@
-package main
+package pi
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 
 // modelsConfigPath is the models.json pi reads: the one in its agent
 // directory, ~/.pi/agent unless PI_CODING_AGENT_DIR says otherwise.
-func modelsConfigPath() string {
+func ModelsConfigPath() string {
 	agentDir := os.Getenv("PI_CODING_AGENT_DIR")
 	if agentDir == "" {
 		home, err := os.UserHomeDir()
@@ -25,7 +25,7 @@ func modelsConfigPath() string {
 
 // configuredModelsFrom returns the provider/id keys models.json declares,
 // in the file's order, or nil when it cannot be read.
-func configuredModelsFrom(path string) []string {
+func ConfiguredModelsFrom(path string) []string {
 	if path == "" {
 		return nil
 	}
@@ -33,14 +33,14 @@ func configuredModelsFrom(path string) []string {
 	if err != nil {
 		return nil
 	}
-	return parseConfiguredModels(data)
+	return ParseConfiguredModels(data)
 }
 
 // parseConfiguredModels reads the providers' models entries of a models.json
 // document, with the order the file lists them in. Comments are allowed, as
 // pi allows them.
-func parseConfiguredModels(data []byte) []string {
-	dec := json.NewDecoder(bytes.NewReader(stripJSONComments(data)))
+func ParseConfiguredModels(data []byte) []string {
+	dec := json.NewDecoder(bytes.NewReader(StripJSONComments(data)))
 	tok, err := dec.Token()
 	if err != nil || tok != json.Delim('{') {
 		return nil
@@ -90,9 +90,9 @@ func parseConfiguredModels(data []byte) []string {
 	return keys
 }
 
-// stripJSONComments blanks out // and /* */ comments, leaving strings as
+// StripJSONComments blanks out // and /* */ comments, leaving strings as
 // they are: models.json may carry comments, as pi accepts them.
-func stripJSONComments(data []byte) []byte {
+func StripJSONComments(data []byte) []byte {
 	out := make([]byte, 0, len(data))
 	inString, escaped := false, false
 	for i := 0; i < len(data); i++ {
@@ -133,20 +133,20 @@ func stripJSONComments(data []byte) []byte {
 	return out
 }
 
-// configuredFirst orders models so those models.json declares come first,
+// ConfiguredFirst orders models so those models.json declares come first,
 // in its order, and the rest keep the order pi gave them.
-func (a *app) configuredFirst(models []modelInfo) []modelInfo {
-	if len(a.configuredModels) == 0 {
+func ConfiguredFirst(models []ModelInfo, configured []string) []ModelInfo {
+	if len(configured) == 0 {
 		return models
 	}
-	rank := make(map[string]int, len(a.configuredModels))
-	for i, key := range a.configuredModels {
+	rank := make(map[string]int, len(configured))
+	for i, key := range configured {
 		rank[key] = i
 	}
 	out := slices.Clone(models)
 	sort.SliceStable(out, func(i, j int) bool {
-		ri, iok := rank[out[i].key()]
-		rj, jok := rank[out[j].key()]
+		ri, iok := rank[out[i].Key()]
+		rj, jok := rank[out[j].Key()]
 		switch {
 		case iok && jok:
 			return ri < rj

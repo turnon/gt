@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/turnon/gt/pi"
 )
 
 func TestWorkspacesConfigCreated(t *testing.T) {
@@ -145,10 +147,20 @@ func TestTreePaneListsWorkspaceFiles(t *testing.T) {
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
 
-	for _, want := range []string{workspaceLabel(dir), "docs", "main.go"} {
-		if !tt.HasText(want) {
+	for _, want := range []string{"docs", "main.go"} {
+		row, ok := tt.AccessByRole(ui.RoleTreeItem, want)
+		if !ok {
 			t.Errorf("tree pane missing %q in %q", want, tt.Texts())
+			continue
 		}
+		if row.Level != 1 {
+			t.Errorf("%q is at level %d, want the top level", want, row.Level)
+		}
+	}
+	// The workspace root has no row of its own: its files and folders
+	// are the tree's top rows.
+	if row, ok := tt.AccessByRole(ui.RoleTreeItem, workspaceLabel(dir)); ok {
+		t.Errorf("the tree shows the workspace root as a row at %v", row.Bounds)
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once at %v", u)
@@ -157,11 +169,11 @@ func TestTreePaneListsWorkspaceFiles(t *testing.T) {
 
 func TestStatusBarOrdersModelThinkingSessionStats(t *testing.T) {
 	a := newTestApp()
-	testAgent(a).modelLabel.Set("Sonnet 4.5")
-	testAgent(a).thinking.Set("high")
-	testAgent(a).sessionID.Set("s1")
-	testAgent(a).sessions.Set([]sessionInfo{{ID: "s1", FirstMessage: "Fix the parser"}})
-	testAgent(a).stats.Set(statsInfo{Tokens: "1.2k tokens", Context: "12% context"})
+	testAgent(a).ModelLabel.Set("Sonnet 4.5")
+	testAgent(a).Thinking.Set("high")
+	testAgent(a).SessionID.Set("s1")
+	testAgent(a).Sessions.Set([]pi.SessionInfo{{ID: "s1", FirstMessage: "Fix the parser"}})
+	testAgent(a).Stats.Set(pi.StatsInfo{Tokens: "1.2k tokens", Context: "12% context"})
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()

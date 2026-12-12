@@ -279,18 +279,21 @@ templates keep working.
 
 | File | Purpose |
 |---|---|
-| `main.go` | flags, window startup, pane split/close, agents, event delivery, shutdown |
-| `agent.go` | one pi child per conversation pane: RPC lifecycle and event routing |
-| `rpc.go` | RPC child process client: framing, command/response correlation, events |
-| `model.go` | conversation model: message/tool/thinking/compaction events → rows |
-| `sessions.go` | sessions on disk, the status bar panel, switching, and history |
+| `main.go` | flags, window startup, pane split/close, the pi host, shutdown |
 | `workspaces.go` | `~/.gt97.json` tabs, workspaces, layouts, and the file tree |
 | `tabs.go` | tabs: opening, closing with confirmation, persistence, and the editor load |
 | `layout.go` | layout tree: splits, ids, normalization, and removing a pane |
 | `view.go` | native UI: tabs, panes, transcript, composer, bars, dialogs |
-| `commands.go` | slash commands, model/state/stats requests |
-| `extension.go` | `extension_ui_request` handling and modal dialogs |
-| `format.go` | token, duration, tool argument/result formatting |
+| `extension.go` | extension dialogs and their queue |
+| `pi/agent.go` | one pi child per conversation pane: RPC lifecycle and event routing |
+| `pi/rpc.go` | RPC child process client: framing, command/response correlation, events |
+| `pi/model.go` | conversation model: message/tool/thinking/compaction events → rows |
+| `pi/commands.go` | slash commands, model/state/stats requests |
+| `pi/extension.go` | `extension_ui_request` handling |
+| `pi/sessions.go` | sessions on disk, switching, and history |
+| `pi/modelsconfig.go` | `models.json` providers and their order |
+| `pi/format.go` | token, duration, tool argument/result formatting |
 | `main_test.go` | view tests with a fake backend, streaming, commands, dialogs |
 | `tabs_test.go` | tab open/close, workspace creation, layout placement |
 | `workspaces_test.go` | the config file, normalization, and the file tree |
+| `pi/rpc_test.go` | framing, dispatch, and child process startup |

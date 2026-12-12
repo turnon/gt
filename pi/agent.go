@@ -1,0 +1,262 @@
+package pi
+
+import (
+	"errors"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// Host is what an agent needs from the window: the main thread, the command
+// line it was started with, and the dialogs and toasts its commands raise.
+// The app implements it, so rendering stays out of this package.
+type Host interface {
+	Post(func())
+	AutoStart() bool
+	ClosingApp() bool
+	Verbose() bool
+	StreamingBehavior() string
+	PiCommand() (bin string, args []string)
+	WorkspaceError() string
+
+	Toast(message string)
+	Notify(kind, message string)
+	SetWindowTitle(title string)
+	ShowInfo(title, body string)
+	Quit()
+	CloseNameDialog()
+	RefreshGitStatus()
+	ConfiguredModels() []string
+
+	OpenPicker(title string, items []PickItem)
+	SetSheetAgent(*Agent)
+	OpenModelSheet(*Agent)
+	OpenThinkingSheet(*Agent)
+	OpenSessionSheet(*Agent)
+	AskUI(*Agent, ExtensionUIRequest)
+}
+
+// Agent is one pi child process, started in a workspace folder, and the
+// conversation state its events make. Every conversation pane has its own,
+// so two panes can talk to two agents even in one workspace.
+type Agent struct {
+	host Host
+	Path string
+
+	// sessionsDir is where pi stores this workspace's sessions, for the
+	// status bar's session panel.
+	sessionsDir string
+
+	// started guards the RPC child and its goroutines; Closing says the app
+	// is shutting down, so the child's exit is expected.
+	started bool
+	Closing bool
+	client  *Client
+
+	// Exec sends one command. The real one queues it on the agent's worker
+	// so the main thread, which answers extension dialogs, never waits for
+	// pi.
+	Exec func(cmdType string, fields map[string]any, done func(*Response, error))
+
+	// ReplyHook sees extension UI answers before they go to pi, for tests.
+	ReplyHook func(id string, payload map[string]any)
+
+	// ScrollToEnd brings the conversation's last row into view. The app sets
+	// it when it builds the transcript list.
+	ScrollToEnd func()
+
+	queue       chan func()
+	queueMu     sync.Mutex
+	queueClosed bool
+	drained     chan struct{}
+
+	// next numbers this conversation's rows, so its list has stable keys.
+	next int
+
+	Connected *ui.Signal[bool]
+	Fatal     *ui.Signal[string]
+
+	Entries *ui.Signal[[]*Entry]
+	Input   *ui.Signal[string]
+	Busy    *ui.Signal[bool]
+
+	ModelKey   *ui.Signal[string]
+	ModelLabel *ui.Signal[string]
+	Models     *ui.Signal[[]ModelInfo]
+
+	Thinking       *ui.Signal[string]
+	ThinkingLevels *ui.Signal[[]string]
+
+	SessionID   *ui.Signal[string]
+	SessionPath *ui.Signal[string]
+	SessionName *ui.Signal[string]
+	Sessions    *ui.Signal[[]SessionInfo]
+	Stats       *ui.Signal[StatsInfo]
+	QueueLine   *ui.Signal[string]
+	Statuses    *ui.Signal[map[string]string]
+	Widgets     *ui.Signal[[]string]
+
+	// Streaming state of the assistant message being received.
+	textEntries  map[int]*Entry
+	thinkEntries map[int]*Entry
+	toolEntries  map[string]*Entry
+	liveBash     *Entry
+
+	runStart time.Time
+	runUsage Usage
+	haveUse  bool
+}
+
+// NewAgent makes the state of one workspace's conversation. The pi process
+// itself starts when the workspace's conversation pane is shown.
+func NewAgent(host Host, path string) *Agent {
+	g := &Agent{
+		host:           host,
+		Path:           path,
+		sessionsDir:    SessionsDirForCwd(path),
+		Connected:      ui.NewSignal(false),
+		Fatal:          ui.NewSignal(""),
+		Entries:        ui.NewSignalFunc[[]*Entry](nil, nil),
+		Input:          ui.NewSignal(""),
+		Busy:           ui.NewSignal(false),
+		ModelKey:       ui.NewSignal(""),
+		ModelLabel:     ui.NewSignal("model"),
+		Models:         ui.NewSignalFunc[[]ModelInfo](nil, nil),
+		Thinking:       ui.NewSignal(""),
+		ThinkingLevels: ui.NewSignalFunc[[]string](nil, nil),
+		SessionID:      ui.NewSignal(""),
+		SessionPath:    ui.NewSignal(""),
+		SessionName:    ui.NewSignal(""),
+		Sessions:       ui.NewSignalFunc[[]SessionInfo](nil, nil),
+		Stats:          ui.NewSignal(StatsInfo{}),
+		QueueLine:      ui.NewSignal(""),
+		Statuses:       ui.NewSignalFunc(map[string]string{}, nil),
+		Widgets:        ui.NewSignalFunc[[]string](nil, nil),
+		queue:          make(chan func(), 64),
+		drained:        make(chan struct{}),
+		textEntries:    map[int]*Entry{},
+		thinkEntries:   map[int]*Entry{},
+		toolEntries:    map[string]*Entry{},
+	}
+	g.Exec = g.remoteCommand
+	// The worker runs before pi does, so the queue drains cleanly even for a
+	// pane that never started its agent.
+	go g.worker()
+	return g
+}
+
+// Start launches pi in this workspace and the goroutines that deliver its
+// records to the main thread. It runs once, from the view.
+func (g *Agent) Start() {
+	if g.started || g.Closing || g.host.ClosingApp() || !g.host.AutoStart() {
+		return
+	}
+	g.started = true
+	if err := g.host.WorkspaceError(); err != "" {
+		g.pushError("workspaces: %s", err)
+	}
+	if g.Path == "" {
+		g.Fatal.Set("no workspace folder")
+		return
+	}
+
+	bin, args := g.host.PiCommand()
+	client, err := StartRPC(bin, args, g.Path)
+	if err != nil {
+		g.Fatal.Set(err.Error())
+		g.pushError("could not start pi: %v", err)
+		return
+	}
+	g.client = client
+	g.Connected.Set(true)
+	g.pushNotice("Connected to %s %s in %s", bin, strings.Join(args, " "), g.Path)
+
+	go g.readEvents()
+	g.refreshState()
+	g.refreshModels()
+	g.refreshThinkingLevels()
+	g.refreshStats()
+	g.refreshSessions()
+}
+
+// readEvents hands pi's events, UI requests, and exit to the main thread.
+func (g *Agent) readEvents() {
+	c := g.client
+	go func() {
+		for ev := range c.Events {
+			ev := ev
+			g.host.Post(func() { g.HandleEvent(ev) })
+		}
+	}()
+	go func() {
+		for req := range c.UI {
+			req := req
+			g.host.Post(func() { g.HandleUI(req) })
+		}
+	}()
+	go func() {
+		<-c.ReadDone
+		g.host.Post(g.disconnected)
+	}()
+}
+
+func (g *Agent) disconnected() {
+	if g.Closing || g.host.ClosingApp() {
+		return
+	}
+	g.Connected.Set(false)
+	g.Busy.Set(false)
+	g.pushError("pi exited")
+}
+
+func (g *Agent) remoteCommand(cmdType string, fields map[string]any, done func(*Response, error)) {
+	job := func() {
+		if g.client == nil {
+			if done != nil {
+				g.host.Post(func() { done(nil, errors.New("pi is not running")) })
+			}
+			return
+		}
+		resp, err := g.client.Command(cmdType, fields)
+		if done != nil {
+			g.host.Post(func() { done(resp, err) })
+		}
+	}
+	g.enqueue(job)
+}
+
+func (g *Agent) enqueue(job func()) {
+	g.queueMu.Lock()
+	defer g.queueMu.Unlock()
+	if g.queueClosed {
+		return
+	}
+	g.queue <- job
+}
+
+func (g *Agent) worker() {
+	for job := range g.queue {
+		job()
+	}
+	close(g.drained)
+}
+
+// Shutdown stops taking work, lets queued commands finish, and closes pi.
+func (g *Agent) Shutdown() {
+	g.queueMu.Lock()
+	if !g.queueClosed {
+		g.queueClosed = true
+		close(g.queue)
+	}
+	g.queueMu.Unlock()
+
+	select {
+	case <-g.drained:
+	case <-time.After(5 * time.Second):
+	}
+	if g.client != nil {
+		g.client.Close()
+	}
+}

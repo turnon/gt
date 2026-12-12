@@ -12,6 +12,8 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/turnon/gt/pi"
 )
 
 // config is everything the command line decides.
@@ -38,8 +40,13 @@ type app struct {
 	// agents are the conversation panes' pi processes, made when a pane is
 	// first drawn and stopped when the pane or its tab closes. splitSizes
 	// are the dividers of the layout splits, by tab and node.
-	agents     map[paneKey]*agent
+	agents     map[paneKey]*pi.Agent
 	splitSizes map[paneKey]*ui.Signal[float32]
+
+	// lists and composers are the conversation views of each agent: the
+	// transcript list commands scroll, and the field shortcuts focus.
+	lists     map[*pi.Agent]*ui.ListElement[*pi.Entry, int]
+	composers map[*pi.Agent]*ui.TextAreaElement
 
 	// terms are the terminal panes' shells, made when a pane is first drawn
 	// and closed with the pane, its tab, or the window. termErrs is why a
@@ -52,7 +59,7 @@ type app struct {
 	// sheetAgent is the pane whose status bar raised the model, thinking, or
 	// session sheet; dialogAgent falls back to the active tab's first
 	// conversation.
-	sheetAgent *agent
+	sheetAgent *pi.Agent
 
 	// configPath is ~/.gt97.json. configured says the file has been read,
 	// so an empty tab list shows the empty state rather than the test and
@@ -122,7 +129,7 @@ type app struct {
 	// picker is the model/thinking chooser opened from the composer.
 	pickOpen  *ui.Signal[bool]
 	pickTitle *ui.Signal[string]
-	pickItems *ui.Signal[[]pickItem]
+	pickItems *ui.Signal[[]pi.PickItem]
 
 	// modelOpen, thinkingOpen and sessionOpen are the choice sheets raised
 	// from the status bar, with what is typed in the model sheet's filter.
@@ -175,8 +182,8 @@ type paneRef struct {
 // uiAsk is one extension dialog, with the agent whose extension asked, so
 // the answer goes back to the right pi process.
 type uiAsk struct {
-	ag  *agent
-	req ExtensionUIRequest
+	ag  *pi.Agent
+	req pi.ExtensionUIRequest
 }
 
 func newApp(cfg config) *app {
@@ -184,7 +191,9 @@ func newApp(cfg config) *app {
 		cfg:              cfg,
 		autoStart:        true,
 		md:               markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
-		agents:           map[paneKey]*agent{},
+		agents:           map[paneKey]*pi.Agent{},
+		lists:            map[*pi.Agent]*ui.ListElement[*pi.Entry, int]{},
+		composers:        map[*pi.Agent]*ui.TextAreaElement{},
 		editors:          map[editorKey]*editorPane{},
 		lastEditor:       map[string]string{},
 		splitSizes:       map[paneKey]*ui.Signal[float32]{},
@@ -195,7 +204,7 @@ func newApp(cfg config) *app {
 		nameDraft:        ui.NewSignal(""),
 		pickOpen:         ui.NewSignal(false),
 		pickTitle:        ui.NewSignal(""),
-		pickItems:        ui.NewSignalFunc[[]pickItem](nil, nil),
+		pickItems:        ui.NewSignalFunc[[]pi.PickItem](nil, nil),
 		modelOpen:        ui.NewSignal(false),
 		modelQuery:       ui.NewSignal(""),
 		thinkingOpen:     ui.NewSignal(false),
@@ -216,8 +225,8 @@ func newApp(cfg config) *app {
 	a.newWorkspaceSignals()
 	a.initTerminals()
 	a.configPath = gtConfigPath()
-	a.modelsConfigPath = modelsConfigPath()
-	a.configuredModels = configuredModelsFrom(a.modelsConfigPath)
+	a.modelsConfigPath = pi.ModelsConfigPath()
+	a.configuredModels = pi.ConfiguredModelsFrom(a.modelsConfigPath)
 	if cwd, err := os.Getwd(); err == nil {
 		a.defaultPath = cwd
 	}
@@ -227,7 +236,7 @@ func newApp(cfg config) *app {
 // agentAt returns the agent of one conversation pane, making it on first
 // use. A tab of 0 is the window without tabs, which talks in the folder gt
 // was started in.
-func (a *app) agentAt(key paneKey) *agent {
+func (a *app) agentAt(key paneKey) *pi.Agent {
 	if g := a.agents[key]; g != nil {
 		return g
 	}
@@ -237,8 +246,7 @@ func (a *app) agentAt(key paneKey) *agent {
 			path = t.Path
 		}
 	}
-	g := newAgent(a, path)
-	g.key = key
+	g := pi.NewAgent(a, path)
 	a.agents[key] = g
 	return g
 }
@@ -246,7 +254,7 @@ func (a *app) agentAt(key paneKey) *agent {
 // primaryAgent returns the conversation the window's shortcuts act on: the
 // active tab's first conversation pane, or the folder gt was started in
 // when no tab is open. There is none while a configured window has no tabs.
-func (a *app) primaryAgent() *agent {
+func (a *app) primaryAgent() *pi.Agent {
 	tabs := a.tabs.Peek()
 	if len(tabs) == 0 {
 		if a.configured {
@@ -270,7 +278,7 @@ func (a *app) primaryAgent() *agent {
 
 // dialogAgent returns the agent a model, thinking, or session sheet speaks
 // for: the pane that raised it, else the primary conversation.
-func (a *app) dialogAgent() *agent {
+func (a *app) dialogAgent() *pi.Agent {
 	if a.sheetAgent != nil {
 		return a.sheetAgent
 	}
@@ -278,7 +286,7 @@ func (a *app) dialogAgent() *agent {
 }
 
 // withAgent runs fn on the primary agent, if there is one.
-func (a *app) withAgent(fn func(*agent)) {
+func (a *app) withAgent(fn func(*pi.Agent)) {
 	if g := a.primaryAgent(); g != nil {
 		fn(g)
 	}
@@ -441,13 +449,15 @@ func (a *app) choosePaneType(key paneKey, kind string) {
 }
 
 // stopAgent forgets an agent and closes its pi process off the main thread.
-func (a *app) stopAgent(key paneKey, g *agent) {
+func (a *app) stopAgent(key paneKey, g *pi.Agent) {
 	delete(a.agents, key)
+	delete(a.lists, g)
+	delete(a.composers, g)
 	if a.sheetAgent == g {
 		a.sheetAgent = nil
 	}
-	g.closing = true
-	go g.shutdown()
+	g.Closing = true
+	go g.Shutdown()
 }
 
 // closeTabProcesses stops the agents and terminals of a tab that is
@@ -481,6 +491,73 @@ func (a *app) toast(msg string) {
 		a.c.Toast(msg)
 	}
 }
+
+// The methods below implement pi.Host: what an agent needs from the window.
+
+func (a *app) Post(fn func())                { a.post(fn) }
+func (a *app) AutoStart() bool               { return a.autoStart }
+func (a *app) ClosingApp() bool              { return a.closing }
+func (a *app) Verbose() bool                 { return a.cfg.verbose }
+func (a *app) StreamingBehavior() string     { return a.cfg.streamingBehavior }
+func (a *app) WorkspaceError() string        { return a.workspaceErr }
+func (a *app) ConfiguredModels() []string    { return a.configuredModels }
+func (a *app) PiCommand() (string, []string) { return a.cfg.piBin, a.cfg.piArgs }
+
+func (a *app) Toast(message string) { a.toast(message) }
+
+func (a *app) Notify(kind, message string) {
+	if a.c != nil {
+		a.c.AddToast(ui.Toast{Title: message, Type: kind})
+	}
+}
+
+func (a *app) SetWindowTitle(title string) {
+	if a.win != nil {
+		a.win.SetTitle(title)
+	}
+}
+
+func (a *app) ShowInfo(title, body string) {
+	a.infoTitle.Set(title)
+	a.infoBody.Set(body)
+	a.infoOpen.Set(true)
+}
+
+func (a *app) Quit() {
+	if a.win != nil {
+		a.win.Close()
+	}
+}
+
+func (a *app) CloseNameDialog() { a.nameOpen.Set(false) }
+
+func (a *app) RefreshGitStatus() { a.refreshGitStatus() }
+
+func (a *app) OpenPicker(title string, items []pi.PickItem) {
+	a.pickTitle.Set(title)
+	a.pickItems.Set(items)
+	a.pickOpen.Set(true)
+}
+
+func (a *app) SetSheetAgent(g *pi.Agent) { a.sheetAgent = g }
+
+func (a *app) OpenModelSheet(g *pi.Agent) {
+	a.sheetAgent = g
+	a.modelQuery.Set("")
+	a.modelOpen.Set(true)
+}
+
+func (a *app) OpenThinkingSheet(g *pi.Agent) {
+	a.sheetAgent = g
+	a.thinkingOpen.Set(true)
+}
+
+func (a *app) OpenSessionSheet(g *pi.Agent) {
+	a.sheetAgent = g
+	a.sessionOpen.Set(true)
+}
+
+func (a *app) AskUI(g *pi.Agent, req pi.ExtensionUIRequest) { a.askUI(g, req) }
 
 func main() {
 	cfg, err := parseFlags(os.Args[1:])
@@ -613,17 +690,17 @@ func run(cfg config) error {
 // for the agents together.
 func (a *app) shutdown() {
 	a.stopTerminals(func(paneKey) bool { return true })
-	list := make([]*agent, 0, len(a.agents))
+	list := make([]*pi.Agent, 0, len(a.agents))
 	for _, g := range a.agents {
-		g.closing = true
+		g.Closing = true
 		list = append(list, g)
 	}
 	var wg sync.WaitGroup
 	for _, g := range list {
 		wg.Add(1)
-		go func(g *agent) {
+		go func(g *pi.Agent) {
 			defer wg.Done()
-			g.shutdown()
+			g.Shutdown()
 		}(g)
 	}
 	done := make(chan struct{})
