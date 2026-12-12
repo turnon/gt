@@ -31,7 +31,6 @@ var (
 	editorTagClose   = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
 	addTabButton     = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 	pane             = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(6), s.Padding(10), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	paneTitle        = s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
 	paneHeaderRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill))
 	paneMenuButton   = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted))
 	mainEmpty        = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
@@ -246,11 +245,11 @@ func (a *app) splitSize(tabID int, key string, children int) *ui.Signal[float32]
 	return size
 }
 
-// pane makes one sub-window of the layout: a column titled with its type,
-// carrying the menu button that splits or closes it.
+// pane makes one sub-window of the layout: a column carrying the menu
+// button that splits or closes it.
 func (a *app) pane(tabID int, node layoutNode) {
 	key := paneKey{tab: tabID, cell: node.ID}
-	el := ui.Column().Style(pane)
+	el := ui.Column().Style(pane).Label(node.Type)
 	el.Children(func() {
 		a.paneHeader(node, key)
 		switch node.Type {
@@ -270,21 +269,21 @@ func (a *app) pane(tabID int, node layoutNode) {
 	})
 }
 
-// paneHeader is a sub-window's title bar: its menu button, which splits
-// or closes the pane.
+// paneHeader is a sub-window's title bar: the open files of an editor
+// pane, and the menu button that splits or closes the pane. A pane with
+// neither shows no bar.
 func (a *app) paneHeader(node layoutNode, key paneKey) {
-	title := node.Type
-	if node.Type == paneNew {
-		title = "new pane"
+	hasMenu := key.tab != 0 && key.cell != ""
+	if node.Type != paneEditor && !hasMenu {
+		return
 	}
 	ui.Row().Style(paneHeaderRow).Children(func() {
-		ui.Text(title).Style(paneTitle)
 		if node.Type == paneEditor {
 			a.editorTags(key)
 		} else {
 			ui.Spacer()
 		}
-		if key.tab == 0 || key.cell == "" {
+		if !hasMenu {
 			return
 		}
 		ui.Button("⋯").Style(paneMenuButton).Label(node.Type + " pane menu").

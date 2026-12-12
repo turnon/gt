@@ -152,8 +152,8 @@ Anything after `--` is forwarded to pi, for example:
   to open another. A new tab's panel picks an existing workspace or creates
   one from a folder. Each tab shows its workspace's layout: a tree of
   `tree`, `conversation`, `editor`, and `terminal` panes, as described above.
-- **Sub-windows.** Every pane titles itself with its type and carries a `⋯`
-  menu on the right. The menu has **Split** with **Left**, **Right**, **Up**,
+- **Sub-windows.** Every pane carries a `⋯` menu on the right. The menu
+  has **Split** with **Left**, **Right**, **Up**,
   and **Down**. A split makes a new sub-window on that side and lists the pane
   types (`Tree`,
   `Conversation`, `Editor`, `Terminal`) in its center; choosing one fills the
