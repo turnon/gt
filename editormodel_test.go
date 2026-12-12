@@ -1,0 +1,226 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// editorLayout is a workspace holding a tree pane and two editor panes, with
+// the files written for the test.
+func editorLayout(t *testing.T) (*app, string, []string) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	for _, name := range []string{"one.go", "two.go"} {
+		body := "package " + strings.TrimSuffix(name, ".go") + "\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := newTestApp()
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+	var cells []string
+	for _, node := range editorPanes(a.workspaceLayout(dir)) {
+		cells = append(cells, node.ID)
+	}
+	return a, dir, cells
+}
+
+// leafIDs lists the panes of a layout, by id and type.
+func leafIDs(n layoutNode) map[string]string {
+	out := map[string]string{}
+	var walk func(layoutNode)
+	walk = func(n layoutNode) {
+		if n.isLeaf() {
+			out[n.ID] = n.Type
+			return
+		}
+		for _, child := range n.Children {
+			walk(child)
+		}
+	}
+	walk(n)
+	return out
+}
+
+// TestClosedEditorPaneLeavesNothing is the leak closing a pane used to have:
+// its files stayed in the model, where the file watch kept reading them again
+// for a pane nothing showed.
+func TestClosedEditorPaneLeavesNothing(t *testing.T) {
+	a, dir, cells := editorLayout(t)
+	key := editorKey{path: dir, cell: cells[0]}
+	path := filepath.Join(dir, "one.go")
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.editors.remember(key)
+	a.openEditorFile(path)
+	if got := len(a.editors.tags(key)); got != 1 {
+		t.Fatalf("the pane has %d tags, want 1", got)
+	}
+
+	a.closePane(paneKey{tab: a.tabs.Peek()[0].ID, cell: key.cell}, dir)
+	tt.Frame()
+
+	if p := a.editors.pane(key); p != nil {
+		t.Errorf("the closed pane still holds %d tags", len(p.Tabs.Peek()))
+	}
+	if got := len(a.editors.tabsAt(path)); got != 0 {
+		t.Errorf("the watch still sees %d tabs of the closed pane", got)
+	}
+	if got, ok := a.editors.last[dir]; ok && got == key.cell {
+		t.Errorf("the workspace still remembers the closed pane %q", got)
+	}
+	if a.liveEditors()[key] {
+		t.Error("the closed pane counts as live")
+	}
+}
+
+// TestReopenedEditorPaneStartsEmpty guards the id the layout gives the next
+// pane: a closed pane's cell comes back, and the state of the pane that had
+// it must not.
+func TestReopenedEditorPaneStartsEmpty(t *testing.T) {
+	a, dir, cells := editorLayout(t)
+	closed := editorKey{path: dir, cell: cells[0]}
+	tabID := a.tabs.Peek()[0].ID
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.editors.remember(closed)
+	a.openEditorFile(filepath.Join(dir, "one.go"))
+	waitForAccessText(t, tt, "package one")
+
+	// Closing the middle pane leaves its cell free for the next one to take.
+	a.closePane(paneKey{tab: tabID, cell: closed.cell}, dir)
+	tt.Frame()
+	a.splitPane(paneKey{tab: tabID, cell: "c1"}, splitRight)
+	tt.Frame()
+
+	panes := leafIDs(a.workspaceLayout(dir))
+	fresh := ""
+	for id, kind := range panes {
+		if kind == paneNew {
+			fresh = id
+		}
+	}
+	if fresh == "" {
+		t.Fatalf("the split made no pane to choose a kind for: %v", panes)
+	}
+	if fresh != closed.cell {
+		t.Skipf("the layout gave the new pane %q, not the closed pane's %q", fresh, closed.cell)
+	}
+
+	a.choosePaneType(paneKey{tab: tabID, cell: fresh}, paneEditor)
+	tt.Frame()
+
+	key := editorKey{path: dir, cell: fresh}
+	if got := len(a.editors.tags(key)); got != 0 {
+		t.Errorf("the new pane %q came back with %d tags of the closed pane", fresh, got)
+	}
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "Open one.go") {
+			t.Fatalf("the new pane shows the closed pane's tag: %q", tt.Texts())
+		}
+	}
+}
+
+// TestClosePaneWarnsOfUnsavedFiles checks that the confirmation says what the
+// files of a closed editor pane cost, as closing it discards them.
+func TestClosePaneWarnsOfUnsavedFiles(t *testing.T) {
+	a, dir, cells := editorLayout(t)
+	key := editorKey{path: dir, cell: cells[0]}
+	tabID := a.tabs.Peek()[0].ID
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.editors.remember(key)
+	a.openEditorFile(filepath.Join(dir, "one.go"))
+	tab := a.editors.activeTab(key)
+	if tab == nil {
+		t.Fatal("the file did not open in its pane")
+	}
+
+	a.askClosePane(paneKey{tab: tabID, cell: key.cell}, paneEditor)
+	if got := a.closePaneMessage.Peek(); strings.Contains(got, "unsaved") {
+		t.Errorf("a saved file is reported as unsaved: %q", got)
+	}
+
+	tab.State.Buffer.Set("package changed\n")
+	a.askClosePane(paneKey{tab: tabID, cell: key.cell}, paneEditor)
+	if got := a.closePaneMessage.Peek(); !strings.Contains(got, "unsaved changes, which are lost") {
+		t.Errorf("the confirmation does not say the unsaved file is lost: %q", got)
+	}
+
+	// Confirming it closes the pane and the file with it.
+	a.closePendingPane()
+	tt.Frame()
+	if p := a.editors.pane(key); p != nil {
+		t.Errorf("the pane the confirmation closed still holds %d tags", len(p.Tabs.Peek()))
+	}
+}
+
+// TestRemovedWorkspaceForgetsEditors checks that a workspace taken out of the
+// configuration takes its editor panes' files with it.
+func TestRemovedWorkspaceForgetsEditors(t *testing.T) {
+	a, dir, cells := editorLayout(t)
+	key := editorKey{path: dir, cell: cells[0]}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.editors.remember(key)
+	a.openEditorFile(filepath.Join(dir, "one.go"))
+	if got := len(a.editors.tags(key)); got != 1 {
+		t.Fatalf("the pane has %d tags, want 1", got)
+	}
+
+	other := t.TempDir()
+	a.setConfig(workspaceConfig{Tabs: []string{other}, Workspaces: []workspace{{Path: other}}})
+	if p := a.editors.pane(key); p != nil {
+		t.Errorf("a removed workspace left its editor pane with %d tags", len(p.Tabs.Peek()))
+	}
+	if got := a.editors.last[dir]; got != "" {
+		t.Errorf("a removed workspace is still remembered: %q", got)
+	}
+}
+
+// TestClosedTabKeepsEditorFiles guards the other side of the reaper: editors
+// follow their workspace, not the tab showing it, so closing a tab loses none
+// of them.
+func TestClosedTabKeepsEditorFiles(t *testing.T) {
+	a, dir, cells := editorLayout(t)
+	key := editorKey{path: dir, cell: cells[0]}
+	tabID := a.tabs.Peek()[0].ID
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.editors.remember(key)
+	a.openEditorFile(filepath.Join(dir, "one.go"))
+	if got := len(a.editors.tags(key)); got != 1 {
+		t.Fatalf("the pane has %d tags, want 1", got)
+	}
+
+	a.askCloseTab(tabID)
+	a.closePendingTab()
+	tt.Frame()
+
+	if got := len(a.editors.tags(key)); got != 1 {
+		t.Errorf("closing the tab lost the workspace's files: %d tags left", got)
+	}
+	if !a.liveEditors()[key] {
+		t.Error("the workspace's editor pane no longer counts as live")
+	}
+}

@@ -355,7 +355,7 @@ func (a *app) conversationBody(key paneKey) {
 // pane has. Choosing or pressing a tag makes the pane the last one viewed.
 func (a *app) editorTags(key paneKey) {
 	ek := a.editorKeyAt(key)
-	p := a.editorPaneAt(ek)
+	p := a.editors.paneAt(ek)
 	tabs := ui.TabsBase(p.Active)
 	tabs.List.Style(editorTagList).KeepScrollbars(true).TrackScroll(p.TagScroll).Children(func() {
 		for i, f := range p.Tabs.Get() {
@@ -368,7 +368,7 @@ func (a *app) editorTags(key paneKey) {
 			})
 			el.OnPress(func(down bool) {
 				if down {
-					a.noteEditor(ek)
+					a.editors.remember(ek)
 				}
 			})
 			el.Children(func() {
@@ -392,11 +392,11 @@ func (a *app) editorTags(key paneKey) {
 // editorBody shows the file the editor pane's chosen tag holds.
 func (a *app) editorBody(key paneKey) {
 	ek := a.editorKeyAt(key)
-	p := a.editorPaneAt(ek)
+	p := a.editors.paneAt(ek)
 	body := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(6))
 	// A press anywhere in the pane, on its path, or on its empty state makes
 	// it the editor viewed last; the editor itself says so on its own presses.
-	body.OnPointer(func(ui.PointerEvent) { a.noteEditor(ek) })
+	body.OnPointer(func(ui.PointerEvent) { a.editors.remember(ek) })
 	body.Children(func() {
 		tab := p.activeTab()
 		if tab == nil {
@@ -420,16 +420,16 @@ func (a *app) editorBody(key paneKey) {
 		ui.Watch(func() uint64 { return tab.State.Version() }, func(_, _ uint64) {
 			tab.Modified.Set(tab.State.Buffer.Modified())
 			if used {
-				a.noteEditor(ek)
+				a.editors.remember(ek)
 			}
 			used = true
 		})
 		ui.Dynamic(func() {
-			if tab := a.editorPaneAt(ek).activeTab(); tab != nil {
+			if tab := a.editors.paneAt(ek).activeTab(); tab != nil {
 				ed := editor.View(tab.State).Style(editorBox)
 				// A press anywhere in the editor makes its pane the last one
 				// viewed, even before the caret moves.
-				ed.OnPointer(func(ui.PointerEvent) { a.noteEditor(ek) })
+				ed.OnPointer(func(ui.PointerEvent) { a.editors.remember(ek) })
 			}
 		})
 	})
@@ -1067,14 +1067,14 @@ func (a *app) editorDiffLayer(key paneKey) {
 	// The layer shows the file that raised it: the pane showing another file,
 	// as a tag or the tree chose, closes it.
 	shown := func() bool {
-		return a.diffOpen.Get() && a.diffKey == ek && a.editorPaneAt(ek).activeTab() == a.diffTab
+		return a.diffOpen.Get() && a.diffKey == ek && a.editors.paneAt(ek).activeTab() == a.diffTab
 	}
 	ui.Watch(shown, func(on, _ bool) {
 		if on || !a.diffOpen.Peek() {
 			return
 		}
 		// Another file shows where the diff was: it goes.
-		if a.diffKey == ek && a.editorPaneAt(ek).activeTab() != a.diffTab {
+		if a.diffKey == ek && a.editors.paneAt(ek).activeTab() != a.diffTab {
 			a.diffOpen.Set(false)
 		}
 	})

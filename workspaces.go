@@ -326,6 +326,9 @@ func (a *app) setConfig(cfg workspaceConfig) {
 	cfg = normalizeConfig(cfg)
 	a.configured = true
 	a.workspaces.Set(cfg.Workspaces)
+	// A workspace that left the configuration takes the files its editor
+	// panes showed with it.
+	a.syncEditors()
 	a.rebuildRoots(cfg.Workspaces)
 
 	tabs := make([]tab, 0, len(cfg.Tabs))

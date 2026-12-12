@@ -670,22 +670,22 @@ func TestFileOpensInLastViewedEditor(t *testing.T) {
 	// The first file goes to the first editor, which the workspace remembers.
 	a.openEditorFile(one)
 	waitForAccessText(t, tt, "package one")
-	if p := a.editors[second]; p != nil && len(p.Tabs.Peek()) != 0 {
+	if p := a.editors.pane(second); p != nil && len(p.Tabs.Peek()) != 0 {
 		t.Fatalf("the first file opened in the second editor: %d tags", len(p.Tabs.Peek()))
 	}
-	if got := a.lastEditor[dir]; got != first.cell {
+	if got := a.editors.last[dir]; got != first.cell {
 		t.Fatalf("last editor = %q, want %q", got, first.cell)
 	}
 
 	// Viewing the second editor brings the next file there, leaving the first
 	// with the file it showed.
-	a.noteEditor(second)
+	a.editors.remember(second)
 	a.openEditorFile(two)
 	waitForAccessText(t, tt, "package two")
-	if got := len(a.editors[first].Tabs.Peek()); got != 1 {
+	if got := len(a.editors.tags(first)); got != 1 {
 		t.Errorf("the first editor has %d tags, want 1", got)
 	}
-	if got := len(a.editors[second].Tabs.Peek()); got != 1 {
+	if got := len(a.editors.tags(second)); got != 1 {
 		t.Fatalf("the second editor has %d tags, want 1", got)
 	}
 
@@ -697,10 +697,10 @@ func TestFileOpensInLastViewedEditor(t *testing.T) {
 	tt.Frame()
 	a.openEditorFile(three)
 	waitForAccessText(t, tt, "package three")
-	if got := len(a.editors[first].Tabs.Peek()); got != 2 {
+	if got := len(a.editors.tags(first)); got != 2 {
 		t.Errorf("the first editor has %d tags, want 2", got)
 	}
-	if got := len(a.editors[second].Tabs.Peek()); got != 1 {
+	if got := len(a.editors.tags(second)); got != 1 {
 		t.Errorf("the second editor has %d tags, want 1", got)
 	}
 }
@@ -741,26 +741,26 @@ func TestEditingEditorRemembersIt(t *testing.T) {
 	tt.Frame()
 	a.openEditorFile(one)
 	waitForAccessText(t, tt, "package one")
-	a.noteEditor(second)
+	a.editors.remember(second)
 	a.openEditorFile(two)
 	waitForAccessText(t, tt, "package two")
 
 	// Editing the first editor makes it the one edited last, so the next file
 	// opened shows there too.
-	a.editors[first].Tabs.Peek()[0].State.Buffer.Set("package changed\n")
-	for i := 0; i < 200 && a.lastEditor[dir] != first.cell; i++ {
+	a.editors.tags(first)[0].State.Buffer.Set("package changed\n")
+	for i := 0; i < 200 && a.editors.last[dir] != first.cell; i++ {
 		tt.Frame()
 		time.Sleep(time.Millisecond)
 	}
-	if got := a.lastEditor[dir]; got != first.cell {
+	if got := a.editors.last[dir]; got != first.cell {
 		t.Fatalf("last editor = %q, want the edited %q", got, first.cell)
 	}
 	a.openEditorFile(three)
 	waitForAccessText(t, tt, "package three")
-	if got := len(a.editors[first].Tabs.Peek()); got != 2 {
+	if got := len(a.editors.tags(first)); got != 2 {
 		t.Errorf("the first editor has %d tags, want 2", got)
 	}
-	if got := len(a.editors[second].Tabs.Peek()); got != 1 {
+	if got := len(a.editors.tags(second)); got != 1 {
 		t.Errorf("the second editor has %d tags, want 1", got)
 	}
 }
@@ -812,16 +812,16 @@ func TestEmptyEditorClickRemembersIt(t *testing.T) {
 	}
 	tt.ClickAt(rightmost.Center())
 	tt.Frame()
-	if got := a.lastEditor[dir]; got != second.cell {
+	if got := a.editors.last[dir]; got != second.cell {
 		t.Fatalf("last editor = %q, want the clicked empty %q", got, second.cell)
 	}
 
 	a.openEditorFile(path)
 	waitForAccessText(t, tt, "package one")
-	if p := a.editors[first]; p != nil && len(p.Tabs.Peek()) != 0 {
+	if p := a.editors.pane(first); p != nil && len(p.Tabs.Peek()) != 0 {
 		t.Errorf("the first file went to the first editor")
 	}
-	if got := len(a.editors[second].Tabs.Peek()); got != 1 {
+	if got := len(a.editors.tags(second)); got != 1 {
 		t.Fatalf("the second editor has %d tags, want 1", got)
 	}
 }

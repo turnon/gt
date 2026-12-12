@@ -106,11 +106,9 @@ type app struct {
 
 	// The editor panes show the files opened from the tree: editors keeps,
 	// per editor pane of a workspace, the files open there, the one showing,
-	// and where their tags scroll. lastEditor remembers, per workspace, the
-	// pane the user viewed or edited last, where a file opened from the tree
-	// shows.
-	editors    map[editorKey]*editorPane
-	lastEditor map[string]string
+	// and where their tags scroll, with the pane the user viewed or edited
+	// last. syncEditors drops the panes the workspaces no longer place.
+	editors editorModel
 
 	// modelsConfigPath and configuredModels put the models models.json
 	// declares at the front of the model list.
@@ -203,8 +201,6 @@ func newApp(cfg config) *app {
 		agents:           map[paneKey]*pi.Agent{},
 		lists:            map[*pi.Agent]*ui.ListElement[*pi.Entry, int]{},
 		composers:        map[*pi.Agent]*ui.TextAreaElement{},
-		editors:          map[editorKey]*editorPane{},
-		lastEditor:       map[string]string{},
 		splitSizes:       map[paneKey]*ui.Signal[float32]{},
 		infoOpen:         ui.NewSignal(false),
 		infoTitle:        ui.NewSignal(""),
@@ -325,6 +321,13 @@ func (a *app) askClosePane(key paneKey, kind string) {
 	case paneTerminal:
 		message = path + "\nThe sub-window is removed, and its shell hangs up."
 	}
+	// The pane takes its files with it, unsaved changes too: the confirmation
+	// says so.
+	if n := a.editors.dirty(editorKey{path: path, cell: key.cell}); n == 1 {
+		message += "\nThe file open in it has unsaved changes, which are lost."
+	} else if n > 1 {
+		message += fmt.Sprintf("\nThe %d files open in it have unsaved changes, which are lost.", n)
+	}
 	a.closePaneMessage.Set(message)
 	a.closePaneOpen.Set(true)
 }
@@ -357,9 +360,9 @@ func (a *app) closePane(key paneKey, path string) {
 	}
 	a.resetSplitSizes(path)
 	a.workspaces.Set(list)
-	if a.lastEditor[path] == key.cell {
-		delete(a.lastEditor, path)
-	}
+	// The pane is gone from the layout: it is no editor pane of the
+	// workspace any more, so the files it showed go with it.
+	a.syncEditors()
 	a.persistConfig()
 
 	for k, g := range a.agents {

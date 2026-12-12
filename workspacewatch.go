@@ -134,17 +134,17 @@ func (a *app) handleFileEvents(root string, events []mygo.FileEvent) {
 func (a *app) fileEvent(path, old string, op mygo.FileOp) {
 	switch op {
 	case mygo.FileRemove:
-		for _, f := range a.editorTabsWithin(path) {
+		for _, f := range a.editors.tabsWithin(path) {
 			a.setEditorDeleted(f, true)
 		}
 	case mygo.FileRename:
 		if old != "" {
-			for _, f := range a.editorTabsWithin(old) {
+			for _, f := range a.editors.tabsWithin(old) {
 				a.setEditorDeleted(f, true)
 			}
 		}
 	case mygo.FileCreate, mygo.FileWrite:
-		for _, f := range a.editorTabsAt(path) {
+		for _, f := range a.editors.tabsAt(path) {
 			a.setEditorDeleted(f, false)
 			a.reloadEditorTab(f)
 		}
@@ -184,34 +184,6 @@ func (a *app) loadedDirs() map[string][]*fileNode {
 		walk(root)
 	}
 	return dirs
-}
-
-// editorTabsAt are the files open in the editor panes at exactly path.
-func (a *app) editorTabsAt(path string) []*editorTab {
-	var out []*editorTab
-	for _, p := range a.editors {
-		for _, f := range p.Tabs.Peek() {
-			if f.Path == path {
-				out = append(out, f)
-			}
-		}
-	}
-	return out
-}
-
-// editorTabsWithin are the files open in the editor panes at path or under
-// it, as of a folder that went away.
-func (a *app) editorTabsWithin(path string) []*editorTab {
-	prefix := path + string(filepath.Separator)
-	var out []*editorTab
-	for _, p := range a.editors {
-		for _, f := range p.Tabs.Peek() {
-			if f.Path == path || strings.HasPrefix(f.Path, prefix) {
-				out = append(out, f)
-			}
-		}
-	}
-	return out
 }
 
 // reloadEditorTab reads a file again after the watch saw it written, when
