@@ -30,6 +30,9 @@ type editorTab struct {
 	Err       *ui.Signal[string]
 	Modified  *ui.Signal[bool]
 	Truncated *ui.Signal[bool]
+	// Deleted says the file is gone from disk while its text stays open: its
+	// tag shows it struck through, and saving it brings the file back.
+	Deleted *ui.Signal[bool]
 }
 
 // editorKey names one editor pane: its workspace's folder and the layout
@@ -411,6 +414,7 @@ func (a *app) openEditorFile(path string) {
 		Err:       ui.NewSignal(""),
 		Modified:  ui.NewSignal(false),
 		Truncated: ui.NewSignal(false),
+		Deleted:   ui.NewSignal(false),
 		State: &editor.State{
 			Buffer:      editor.NewBuffer(""),
 			ReadOnly:    true, // until the file is read
@@ -571,6 +575,10 @@ func (a *app) saveEditorFile(f *editorTab) error {
 	}
 	f.State.Buffer.MarkSaved()
 	f.Modified.Set(false)
+	// Saving a file that went recreates it, so its tag stops showing it gone.
+	if f.Deleted.Peek() {
+		a.setEditorDeleted(f, false)
+	}
 	// The saved text is the working tree's now: the tree marks what differs
 	// from HEAD, which a save does not change.
 	a.refreshGitStatus()

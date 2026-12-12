@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -350,6 +351,9 @@ func (a *app) rebuildRoots(list []workspace) {
 		a.filesExpanded.Add(root.Path)
 	}
 	a.workspaceRoots.Set(roots)
+	// The files of the workspaces that came or went: following them is
+	// possible only once the app runs.
+	mygo.App.WhenReady(a.syncWatches)
 }
 
 // loadDir reads a folder's children off the main thread the first time the
@@ -357,6 +361,16 @@ func (a *app) rebuildRoots(list []workspace) {
 // notice.
 func (a *app) loadDir(n *fileNode) {
 	if !n.Dir || n.loaded || n.loading {
+		return
+	}
+	a.refreshDir(n)
+}
+
+// refreshDir reads a folder's children again, as one the watch saw change or
+// one the tree opens for the first time: the files that came show in it and
+// those gone drop out.
+func (a *app) refreshDir(n *fileNode) {
+	if !n.Dir || n.loading {
 		return
 	}
 	n.loading = true

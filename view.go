@@ -347,7 +347,12 @@ func (a *app) editorTags(key paneKey) {
 	tabs.List.Style(editorTagList).KeepScrollbars(true).TrackScroll(p.TagScroll).Children(func() {
 		for i, f := range p.Tabs.Get() {
 			i, f := i, f
-			el := tabs.Tab().Style(editorTag).Label("Open " + f.Name).Tooltip(f.Path)
+			el := tabs.Tab().Style(editorTag).Label("Open " + f.Name).Tooltip(func() string {
+				if f.Deleted.Get() {
+					return f.Path + " (deleted from disk)"
+				}
+				return f.Path
+			})
 			el.OnPress(func(down bool) {
 				if down {
 					a.noteEditor(ek)
@@ -357,7 +362,7 @@ func (a *app) editorTags(key paneKey) {
 				ui.Show(f.Modified, func() {
 					ui.Text("●").Label("Unsaved changes").Style(editorTagDirty)
 				})
-				ui.Text(f.Name).Style(editorTagText)
+				ui.Text(f.Name).Style(editorTagText, editorTagDeleted(f))
 				ui.Button("×").Style(editorTagClose).Label("Close " + f.Name).
 					Tooltip(func() string {
 						if f.Modified.Get() {
@@ -385,12 +390,15 @@ func (a *app) editorBody(key paneKey) {
 			ui.Text("Select a file in the tree.").Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted))
 			return
 		}
-		ui.Text(tab.Path).Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted))
+		ui.Text(tab.Path).Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted), editorTagDeleted(tab))
 		ui.Show(func() bool { return tab.Err.Get() != "" }, func() {
 			ui.Text(tab.Err).Style(errorText)
 		})
 		ui.Show(func() bool { return tab.Truncated.Get() }, func() {
 			ui.Text("This file is larger than 512 KiB; showing a read-only copy.").Style(small)
+		})
+		ui.Show(tab.Deleted, func() {
+			ui.Text("This file was deleted from disk; saving writes it again.").Style(errorText)
 		})
 		// The tag's mark follows the buffer's saved text, as undo can take an
 		// edit back to it. Moving the caret or editing also makes the pane the
@@ -499,6 +507,22 @@ func changeColor(c fileChange) s.Color {
 	default:
 		return s.Palette.Warning
 	}
+}
+
+// editorTagDeleted marks a file deleted from disk: its name red and struck
+// through, as editors show a file that is gone.
+func editorTagDeleted(f *editorTab) s.Attr {
+	return s.Of(
+		s.TextColor(func() s.Color {
+			if f.Deleted.Get() {
+				return s.Palette.Danger
+			}
+			return s.Palette.TextMuted
+		}),
+		s.Strikethrough(func() bool { return f.Deleted.Get() }),
+		s.DecorationColor(s.Palette.Danger),
+		s.DecorationThickness(1.5),
+	)
 }
 
 func (g *agent) body() {

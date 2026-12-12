@@ -81,6 +81,10 @@ type app struct {
 	gitStatus *ui.Signal[map[string]fileChange]
 	gitGen    int
 
+	// watches follow the workspaces' files and refresh the tree and the
+	// editors open on them, by root: canceling one stops its watch.
+	watches map[string]*workspaceWatch
+
 	// addTabOpen, addTabPath and addTabErr are the new-tab panel. closeTab*
 	// is the confirmation that closing a tab raises; pendingCloseID names
 	// the tab it closes.
@@ -206,6 +210,7 @@ func newApp(cfg config) *app {
 		filesExpanded:    ui.NewSet[string](),
 		fileSel:          ui.NewSignal(""),
 		gitStatus:        ui.NewSignalFunc[map[string]fileChange](map[string]fileChange{}, nil),
+		watches:          map[string]*workspaceWatch{},
 		pending:          ui.NewSignal[*uiAsk](nil),
 	}
 	a.newWorkspaceSignals()
@@ -595,6 +600,9 @@ func run(cfg config) error {
 		})
 		a.win.OnClosed(func() {
 			a.closing = true
+			// The watches write the app's map of them, as syncWatches does:
+			// they stop here, on the main thread, before the goroutine.
+			a.stopWatches()
 			go a.shutdown()
 		})
 	})
