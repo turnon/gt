@@ -321,7 +321,7 @@ func TestConfiguredModelsComeFirst(t *testing.T) {
 	}
 }
 
-func TestStatusModelChipOpensSheetAndFilters(t *testing.T) {
+func TestStatusModelChipOpensMenuAndFilters(t *testing.T) {
 	a := newTestApp()
 	var calls []string
 	var setFields map[string]any
@@ -351,16 +351,24 @@ func TestStatusModelChipOpensSheetAndFilters(t *testing.T) {
 	}
 	settle(tt)
 	if !tt.HasText("Sonnet 4.5") || !tt.HasText("Opus 4.1") {
-		t.Fatalf("sheet missing models: %q", tt.Texts())
+		t.Fatalf("menu missing models: %q", tt.Texts())
 	}
 	if !tt.Focused("Filter models") {
 		t.Fatalf("the filter does not have the focus: %q", tt.Texts())
 	}
-	if r, ok := tt.Find("Filter models"); !ok || r.X != 16 || r.W != 980-32 {
-		t.Errorf("the sheet is not as wide as the status bar: %v", r)
+	pane, ok := tt.AccessByRole(ui.RoleGroup, "conversation")
+	if !ok {
+		t.Fatalf("no conversation sub-window in %q", tt.Texts())
 	}
-	if r, ok := tt.Find("Type to filter · Esc to close"); !ok || r.Y+r.H != 760-16 {
-		t.Errorf("the sheet does not sit on the bottom edge: %v", r)
+	chip, ok := tt.Find("Model")
+	if !ok {
+		t.Fatalf("no model chip in the header: %q", tt.Texts())
+	}
+	if r, ok := tt.Find("Filter models"); !ok || r.Y <= chip.Y || r.X < pane.Bounds.X || r.X+r.W > pane.Bounds.X+pane.Bounds.W {
+		t.Errorf("the model menu is not below the header inside the sub-window: %v in %v", r, pane.Bounds)
+	}
+	if r, ok := tt.Find("Type to filter · Esc to close"); !ok || r.Y+r.H > pane.Bounds.Y+pane.Bounds.H {
+		t.Errorf("the model menu leaves its sub-window: %v in %v", r, pane.Bounds)
 	}
 
 	tt.Type("opus")
@@ -394,22 +402,22 @@ func TestStatusModelChipOpensSheetAndFilters(t *testing.T) {
 		t.Errorf("model label = %q", got)
 	}
 	if tt.HasText("Sonnet 4.5") {
-		t.Errorf("sheet still open: %q", tt.Texts())
+		t.Errorf("menu still open: %q", tt.Texts())
 	}
 	if !tt.HasText("Opus 4.1") {
 		t.Errorf("status bar does not show the model: %q", tt.Texts())
 	}
 }
 
-// settle runs frames until nothing animates, as a sheet raised from the
-// bottom takes a moment to arrive and leave.
+// settle runs frames until nothing animates, as a menu opening from a
+// header takes a moment to arrive and leave.
 func settle(tt *ui.Tester) {
 	for tt.Animating() {
 		tt.Frame()
 	}
 }
 
-func TestStatusThinkingChipOpensSheetAndPicks(t *testing.T) {
+func TestStatusThinkingChipOpensMenuAndPicks(t *testing.T) {
 	a := newTestApp()
 	var fields map[string]any
 	testAgent(a).Exec = func(cmdType string, cmdFields map[string]any, done func(*pi.Response, error)) {
@@ -428,13 +436,21 @@ func TestStatusThinkingChipOpensSheetAndPicks(t *testing.T) {
 	}
 	settle(tt)
 	if !tt.HasText("off") || !tt.HasText("low") || !tt.HasText("high") {
-		t.Fatalf("sheet missing levels: %q", tt.Texts())
+		t.Fatalf("menu missing levels: %q", tt.Texts())
 	}
-	if r, ok := tt.Find("Thinking level"); !ok || r.X != 0 || r.W != 980 {
-		t.Errorf("the sheet is not as wide as the status bar: %v", r)
+	pane, ok := tt.AccessByRole(ui.RoleGroup, "conversation")
+	if !ok {
+		t.Fatalf("no conversation sub-window in %q", tt.Texts())
+	}
+	chip, ok := tt.Find("Thinking")
+	if !ok {
+		t.Fatalf("no thinking chip in the header: %q", tt.Texts())
+	}
+	if r, ok := tt.Find("Thinking level"); !ok || r.Y <= chip.Y || r.X < pane.Bounds.X || r.X+r.W > pane.Bounds.X+pane.Bounds.W || r.Y+r.H > pane.Bounds.Y+pane.Bounds.H {
+		t.Errorf("the thinking menu is not below the header inside the sub-window: %v in %v", r, pane.Bounds)
 	}
 	if tt.HasText("Filter levels") {
-		t.Errorf("the thinking sheet has a filter: %q", tt.Texts())
+		t.Errorf("the thinking menu has a filter: %q", tt.Texts())
 	}
 	if err := tt.Click("high"); err != nil {
 		t.Fatal(err)
@@ -448,7 +464,7 @@ func TestStatusThinkingChipOpensSheetAndPicks(t *testing.T) {
 		t.Errorf("thinking = %q", got)
 	}
 	if tt.HasText("low") {
-		t.Errorf("sheet still open: %q", tt.Texts())
+		t.Errorf("menu still open: %q", tt.Texts())
 	}
 	if !tt.HasText("thinking: high") {
 		t.Errorf("status bar does not show the level: %q", tt.Texts())
@@ -605,6 +621,24 @@ func TestSessionPanelListsSessionsAndOpensOne(t *testing.T) {
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once at %v", u)
+	}
+}
+
+func TestSessionMenuShowsWholePrompt(t *testing.T) {
+	a := newTestApp()
+	// Longer than the 60 characters the row used to cut prompts to, and
+	// shorter than what reading a session file keeps.
+	prompt := "Explain how the session loader parses entries and builds titles from the first user prompt it finds"
+	testAgent(a).Sessions.Set([]pi.SessionInfo{{Path: "/tmp/long.jsonl", ID: "s1", FirstMessage: prompt, Modified: time.Now(), Messages: 3}})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if err := tt.Click("Session"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText(prompt) {
+		t.Fatalf("the session menu cuts its prompt: %q", tt.Texts())
 	}
 }
 

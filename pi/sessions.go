@@ -199,13 +199,14 @@ func firstLine(text string) string {
 }
 
 // SessionTitle is the heading of a session row: the name pi knows, else what
-// the conversation started with.
+// the conversation started with, whole, so the row shows as much as its room
+// lets it.
 func SessionTitle(s SessionInfo) string {
 	if s.Name != "" {
-		return truncate(s.Name, 60)
+		return s.Name
 	}
 	if s.FirstMessage != "" {
-		return truncate(s.FirstMessage, 60)
+		return s.FirstMessage
 	}
 	if s.ID != "" {
 		return "Session " + shortSession(s.ID)
@@ -213,10 +214,16 @@ func SessionTitle(s SessionInfo) string {
 	return "New session"
 }
 
+// sessionTimeFormat is how a session row shows when it last changed: the
+// exact point in local time, so sessions from one day can be told apart.
+const sessionTimeFormat = "2006-01-02 15:04:05"
+
+// SessionMeta is what sits beside a session's title: when it last changed,
+// and how many messages it holds.
 func SessionMeta(s SessionInfo) string {
 	parts := make([]string, 0, 2)
 	if !s.Modified.IsZero() {
-		parts = append(parts, humanAgo(s.Modified))
+		parts = append(parts, s.Modified.Local().Format(sessionTimeFormat))
 	}
 	if s.Messages > 0 {
 		parts = append(parts, fmt.Sprintf("%d msgs", s.Messages))
@@ -256,22 +263,6 @@ func (g *Agent) CurrentSessionTitle() string {
 		return truncate(name, 60)
 	}
 	return "New session"
-}
-
-func humanAgo(t time.Time) string {
-	d := time.Since(t)
-	switch {
-	case d < time.Minute:
-		return "now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
-	case d < 7*24*time.Hour:
-		return fmt.Sprintf("%dd", int(d.Hours()/24))
-	default:
-		return t.Format("Jan 2")
-	}
 }
 
 // refreshSessions reloads the session panel from disk off the main thread.

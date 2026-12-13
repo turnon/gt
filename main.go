@@ -57,10 +57,15 @@ type app struct {
 	termErrs    map[paneKey]string
 	newTerminal func(dir string) (*terminal.Terminal, error)
 
-	// sheetAgent is the pane whose status bar raised the model, thinking, or
-	// session sheet; dialogAgent falls back to the active tab's first
+	// sheetAgent is the pane whose header raised the model, thinking, or
+	// session menu; dialogAgent falls back to the active tab's first
 	// conversation.
 	sheetAgent *pi.Agent
+
+	// sheets are the menus of each conversation pane, raised from its
+	// header: the model menu and its filter, the thinking levels, and the
+	// session panel.
+	sheets map[paneKey]*paneSheets
 
 	// configPath is ~/.gt97.json. configured says the file has been read,
 	// so an empty tab list shows the empty state rather than the test and
@@ -139,13 +144,6 @@ type app struct {
 	pickTitle *ui.Signal[string]
 	pickItems *ui.Signal[[]pi.PickItem]
 
-	// modelOpen, thinkingOpen and sessionOpen are the choice sheets raised
-	// from the status bar, with what is typed in the model sheet's filter.
-	modelOpen    *ui.Signal[bool]
-	modelQuery   *ui.Signal[string]
-	thinkingOpen *ui.Signal[bool]
-	sessionOpen  *ui.Signal[bool]
-
 	// closePane* is the confirmation closing a sub-window raises; pendingPane
 	// names the pane and workspace it closes.
 	closePaneOpen    *ui.Signal[bool]
@@ -174,6 +172,15 @@ type app struct {
 	// their turn, each tied to the agent that asked.
 	pending *ui.Signal[*uiAsk]
 	uiQueue []*uiAsk
+}
+
+// paneSheets are the menus of one conversation sub-window, raised from its
+// header.
+type paneSheets struct {
+	model    *ui.Signal[bool]
+	query    *ui.Signal[string]
+	thinking *ui.Signal[bool]
+	session  *ui.Signal[bool]
 }
 
 // paneKey names one sub-window with a process of its own: a tab and a
@@ -219,10 +226,7 @@ func newApp(cfg config) *app {
 		pickOpen:         ui.NewSignal(false),
 		pickTitle:        ui.NewSignal(""),
 		pickItems:        ui.NewSignalFunc[[]pi.PickItem](nil, nil),
-		modelOpen:        ui.NewSignal(false),
-		modelQuery:       ui.NewSignal(""),
-		thinkingOpen:     ui.NewSignal(false),
-		sessionOpen:      ui.NewSignal(false),
+		sheets:           map[paneKey]*paneSheets{},
 		closePaneOpen:    ui.NewSignal(false),
 		closePaneTitle:   ui.NewSignal(""),
 		closePaneMessage: ui.NewSignal(""),
@@ -293,13 +297,64 @@ func (a *app) primaryAgent() *pi.Agent {
 	return nil
 }
 
-// dialogAgent returns the agent a model, thinking, or session sheet speaks
+// dialogAgent returns the agent a model, thinking, or session menu speaks
 // for: the pane that raised it, else the primary conversation.
 func (a *app) dialogAgent() *pi.Agent {
 	if a.sheetAgent != nil {
 		return a.sheetAgent
 	}
 	return a.primaryAgent()
+}
+
+// sheetsAt returns the menus of one conversation pane, making them on first
+// use.
+func (a *app) sheetsAt(key paneKey) *paneSheets {
+	if sh := a.sheets[key]; sh != nil {
+		return sh
+	}
+	sh := &paneSheets{
+		model:    ui.NewSignal(false),
+		query:    ui.NewSignal(""),
+		thinking: ui.NewSignal(false),
+		session:  ui.NewSignal(false),
+	}
+	a.sheets[key] = sh
+	return sh
+}
+
+// paneOf finds the conversation pane an agent speaks for.
+func (a *app) paneOf(g *pi.Agent) (paneKey, bool) {
+	for key, ag := range a.agents {
+		if ag == g {
+			return key, true
+		}
+	}
+	return paneKey{}, false
+}
+
+// sheetKind names one of a conversation header's menus.
+type sheetKind int
+
+const (
+	sheetModel sheetKind = iota
+	sheetThinking
+	sheetSession
+)
+
+// openSheet raises one of a conversation header's menus, and closes the
+// others, so that one shows at a time.
+func (a *app) openSheet(g *pi.Agent, kind sheetKind) {
+	key, ok := a.paneOf(g)
+	if !ok {
+		return
+	}
+	sh := a.sheetsAt(key)
+	sh.model.Set(kind == sheetModel)
+	sh.thinking.Set(kind == sheetThinking)
+	sh.session.Set(kind == sheetSession)
+	if kind == sheetModel {
+		sh.query.Set("")
+	}
 }
 
 // withAgent runs fn on the primary agent, if there is one.
@@ -477,6 +532,7 @@ func (a *app) stopAgent(key paneKey, g *pi.Agent) {
 	delete(a.agents, key)
 	delete(a.lists, g)
 	delete(a.composers, g)
+	delete(a.sheets, key)
 	if a.sheetAgent == g {
 		a.sheetAgent = nil
 	}
@@ -567,18 +623,17 @@ func (a *app) SetSheetAgent(g *pi.Agent) { a.sheetAgent = g }
 
 func (a *app) OpenModelSheet(g *pi.Agent) {
 	a.sheetAgent = g
-	a.modelQuery.Set("")
-	a.modelOpen.Set(true)
+	a.openSheet(g, sheetModel)
 }
 
 func (a *app) OpenThinkingSheet(g *pi.Agent) {
 	a.sheetAgent = g
-	a.thinkingOpen.Set(true)
+	a.openSheet(g, sheetThinking)
 }
 
 func (a *app) OpenSessionSheet(g *pi.Agent) {
 	a.sheetAgent = g
-	a.sessionOpen.Set(true)
+	a.openSheet(g, sheetSession)
 }
 
 func (a *app) AskUI(g *pi.Agent, req pi.ExtensionUIRequest) { a.askUI(g, req) }

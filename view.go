@@ -20,62 +20,61 @@ var suggestions = []string{
 }
 
 var (
-	page             = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
-	header           = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.Padding(6, 10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
-	tabList          = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.MinWidth(0.01))
-	tabStyle         = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(6, 10), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
-	tabText          = s.Of(s.FontSize(13), s.MaxLines(1), s.MaxWidth(220))
-	tabClose         = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
-	editorTagList    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX), s.Padding(0, 0, 7, 0))
-	editorTag        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(3, 8), s.Radius(6), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
-	editorTagText    = s.Of(s.FontSize(12), s.MaxLines(1), s.MaxWidth(160))
-	editorTagDirty   = s.Of(s.FontSize(9), s.TextColor(s.Palette.Accent), s.MaxLines(1))
-	editorTagClose   = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
-	addTabButton     = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
-	pane             = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(6), s.Padding(10), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	paneHeaderRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill))
-	paneMenuButton   = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted))
-	mainEmpty        = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
-	workspaceList    = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
-	workspaceRoot    = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
-	workspaceDir     = s.Of(s.FontSize(12), s.MaxLines(1))
-	workspaceFile    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
-	emptyHead        = s.Of(s.FontSize(13), s.MaxLines(1))
-	emptySub         = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
-	mainColumn       = s.Of(s.Grow(1), s.MinWidth(0.01), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Vertical))
-	muted            = s.TextColor(s.Palette.TextMuted)
-	small            = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	body             = s.Of(s.Grow(1), s.MinHeight(0))
-	welcome          = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(40, 24))
-	greeting         = s.Of(s.FontSize(30), s.FontWeight(s.Bold))
-	chips            = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Justify(s.Center), s.Padding(16, 0, 0, 0))
-	chip             = s.Of(s.Padding(9, 14), s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(13), s.Hover(s.Background(s.Palette.SurfaceHover)))
-	listStyle        = s.Of(s.Grow(1), s.Padding(18, 20, 8, 20), s.Gap(14))
-	rowStyle         = s.Of(s.Width(s.Fill))
-	columnStyle      = s.Of(s.Width(s.Fill), s.MaxWidth(760), s.Gap(6))
-	userBubble       = s.Of(s.Padding(9, 13), s.Radius(14), s.Background(s.Palette.Surface), s.MaxWidth(560))
-	noticeText       = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-	errorText        = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
-	thinkingBox      = s.Of(s.Padding(8, 10), s.Radius(10), s.Background(s.Palette.Surface), s.Gap(6))
-	thinkingTxt      = s.Of(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
-	card             = s.Of(s.Padding(8, 10), s.Radius(10), s.Background(s.Palette.Surface), s.Gap(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	toolName         = s.Of(s.FontSize(13), s.FontWeight(s.Bold))
-	outputTxt        = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(6))
-	editorBox        = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Background), s.Radius(6))
-	linkButton       = s.Of(s.FontSize(12), s.Padding(2, 6), s.Radius(6))
-	composerWrap     = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
-	composerBox      = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), s.Background(s.Palette.Surface))
-	composerRow      = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill))
-	inputStyle       = s.Of(s.Grow(1), s.MinHeight(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
-	statusChip       = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(999), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
-	pickRow          = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(8), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
-	choiceSheetStyle = s.Of(s.Width(s.Fill), s.Padding(14, 16, 16, 16), s.Gap(10), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border), ui.Animate(&ui.Transition{Animation: ui.Snappy}), s.Enter(s.Y(600)), s.Exit(s.Y(600)))
-	sheetInput       = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
-	statusBar        = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Padding(4, 16), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
-	widgetBar        = s.Of(s.Padding(4, 20), s.Gap(2))
-	dialogTitle      = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
-	infoText         = s.Of(s.FontSize(13), s.LineHeight(1.5))
-	diffLayer        = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.Height(diffPeekHeight), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
+	page           = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
+	header         = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.Padding(6, 10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
+	tabList        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.MinWidth(0.01))
+	tabStyle       = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(6, 10), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
+	tabText        = s.Of(s.FontSize(13), s.MaxLines(1), s.MaxWidth(220))
+	tabClose       = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
+	editorTagList  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX), s.Padding(0, 0, 7, 0))
+	editorTag      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(3, 8), s.Radius(6), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
+	editorTagText  = s.Of(s.FontSize(12), s.MaxLines(1), s.MaxWidth(160))
+	editorTagDirty = s.Of(s.FontSize(9), s.TextColor(s.Palette.Accent), s.MaxLines(1))
+	editorTagClose = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
+	addTabButton   = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+	pane           = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(6), s.Padding(10), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	paneHeaderRow  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.Overflow(s.ClipX))
+	paneMenuButton = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted))
+	mainEmpty      = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
+	workspaceList  = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
+	workspaceRoot  = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
+	workspaceDir   = s.Of(s.FontSize(12), s.MaxLines(1))
+	workspaceFile  = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+	emptyHead      = s.Of(s.FontSize(13), s.MaxLines(1))
+	emptySub       = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+	mainColumn     = s.Of(s.Grow(1), s.MinWidth(0.01), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Vertical))
+	muted          = s.TextColor(s.Palette.TextMuted)
+	small          = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	body           = s.Of(s.Grow(1), s.MinHeight(0))
+	welcome        = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(40, 24))
+	greeting       = s.Of(s.FontSize(30), s.FontWeight(s.Bold))
+	chips          = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Justify(s.Center), s.Padding(16, 0, 0, 0))
+	chip           = s.Of(s.Padding(9, 14), s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(13), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	listStyle      = s.Of(s.Grow(1), s.Padding(18, 20, 8, 20), s.Gap(14))
+	rowStyle       = s.Of(s.Width(s.Fill))
+	columnStyle    = s.Of(s.Width(s.Fill), s.MaxWidth(760), s.Gap(6))
+	userBubble     = s.Of(s.Padding(9, 13), s.Radius(14), s.Background(s.Palette.Surface), s.MaxWidth(560))
+	noticeText     = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+	errorText      = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
+	thinkingBox    = s.Of(s.Padding(8, 10), s.Radius(10), s.Background(s.Palette.Surface), s.Gap(6))
+	thinkingTxt    = s.Of(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+	card           = s.Of(s.Padding(8, 10), s.Radius(10), s.Background(s.Palette.Surface), s.Gap(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	toolName       = s.Of(s.FontSize(13), s.FontWeight(s.Bold))
+	outputTxt      = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(6))
+	editorBox      = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Background), s.Radius(6))
+	linkButton     = s.Of(s.FontSize(12), s.Padding(2, 6), s.Radius(6))
+	composerWrap   = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
+	composerBox    = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), s.Background(s.Palette.Surface))
+	composerRow    = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill))
+	inputStyle     = s.Of(s.Grow(1), s.MinHeight(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
+	statusChip     = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(999), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	pickRow        = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(8), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	menuPanel      = s.Of(s.Padding(12), s.Gap(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(10), s.Overflow(s.Clip), ui.Animate(&ui.Transition{Animation: ui.Snappy, Flip: true}), s.Enter(s.Opacity(0), s.Y(-6)), s.Exit(s.Opacity(0), s.Y(-6)))
+	sheetInput     = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
+	widgetBar      = s.Of(s.Padding(4, 20), s.Gap(2))
+	dialogTitle    = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
+	infoText       = s.Of(s.FontSize(13), s.LineHeight(1.5))
+	diffLayer      = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.Height(diffPeekHeight), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
 )
 
 // The diff layer shows ten lines of its text at most, centered in its
@@ -123,9 +122,6 @@ func (a *app) view() {
 		a.infoDialog()
 		a.nameDialog()
 		a.pickerDialog()
-		a.modelSheet()
-		a.thinkingSheet()
-		a.sessionSheet()
 		a.addTabDialog()
 		a.closeTabDialog()
 		a.closePaneDialog()
@@ -264,7 +260,7 @@ func (a *app) pane(tabID int, node layoutNode) {
 	key := paneKey{tab: tabID, cell: node.ID}
 	el := ui.Column().Style(pane).Label(node.Type)
 	el.Children(func() {
-		a.paneHeader(node, key)
+		a.paneHeader(node, key, el)
 		switch node.Type {
 		case paneTree:
 			a.workspaceTree()
@@ -284,9 +280,13 @@ func (a *app) pane(tabID int, node layoutNode) {
 }
 
 // paneHeader is a sub-window's title bar: the open files of an editor
-// pane, and the menu button that splits or closes the pane. A pane with
-// neither shows no bar.
-func (a *app) paneHeader(node layoutNode, key paneKey) {
+// pane, the status bar of a conversation, and the menu button that splits
+// or closes the pane. A pane with neither shows no bar.
+func (a *app) paneHeader(node layoutNode, key paneKey, paneEl ui.Element) {
+	if node.Type == paneConversation {
+		a.conversationHeader(node, key, paneEl)
+		return
+	}
 	hasMenu := key.tab != 0 && key.cell != ""
 	if node.Type != paneEditor && !hasMenu {
 		return
@@ -303,6 +303,26 @@ func (a *app) paneHeader(node layoutNode, key paneKey) {
 		ui.Button("⋯").Style(paneMenuButton).Label(node.Type + " pane menu").
 			PopoverMenuButton(func(m *ui.Menu) { a.paneMenu(m, key, node.Type) })
 	})
+}
+
+// conversationHeader is a conversation pane's title bar: the status bar of
+// its agent, so that the next turn is aimed from the top of the pane, and
+// the menu button that splits or closes it. The model, thinking, and
+// session menus open below it, from the top of the sub-window.
+func (a *app) conversationHeader(node layoutNode, key paneKey, paneEl ui.Element) {
+	g := a.agentAt(key)
+	row := ui.Row().Style(paneHeaderRow)
+	row.Children(func() {
+		a.statusArea(g)
+		if key.tab != 0 && key.cell != "" {
+			ui.Button("⋯").Style(paneMenuButton).Label(node.Type + " pane menu").
+				PopoverMenuButton(func(m *ui.Menu) { a.paneMenu(m, key, node.Type) })
+		}
+	})
+	sh := a.sheetsAt(key)
+	a.modelSheet(g, row, paneEl, sh.model, sh.query)
+	a.thinkingSheet(g, row, paneEl, sh.thinking)
+	a.sessionSheet(g, row, paneEl, sh.session)
 }
 
 // paneMenu is the context menu of a sub-window: split it on a side, or
@@ -722,23 +742,22 @@ func (a *app) composerArea(g *pi.Agent) {
 	})
 }
 
-// paneBody draws the conversation: the transcript, composer, and status bar
-// of this pane's agent.
+// paneBody draws the conversation: the transcript, the widgets, and the
+// composer of this pane's agent. Its status bar is in the pane's header.
 func (a *app) paneBody(g *pi.Agent) {
 	a.body(g)
 	a.widgetArea(g)
 	a.composerArea(g)
-	a.statusArea(g)
 }
 
 // modelSelector is the status bar's model button: it raises the model
-// sheet from the bottom of the window.
+// menu below the header.
 func (a *app) modelSelector(g *pi.Agent) {
 	ui.Button(g.ModelLabel).Style(statusChip).Label("Model").Tooltip("Switch model (⌘M)").OnClick(g.ShowModelSheet)
 }
 
 // thinkingSelector is the status bar's thinking button: it raises the
-// thinking sheet from the bottom of the window.
+// thinking menu below the header.
 func (a *app) thinkingSelector(g *pi.Agent) {
 	ui.Button(func() string {
 		if t := g.Thinking.Get(); t != "" {
@@ -749,7 +768,7 @@ func (a *app) thinkingSelector(g *pi.Agent) {
 }
 
 // sessionSelector is the status bar's session button: it names the session
-// in use and raises the session panel.
+// in use and raises the session menu below the header.
 func (a *app) sessionSelector(g *pi.Agent) {
 	ui.Button(func() string { return g.CurrentSessionTitle() }).
 		Style(statusChip, s.MaxWidth(280)).
@@ -758,47 +777,47 @@ func (a *app) sessionSelector(g *pi.Agent) {
 		OnClick(g.ShowSessionSheet)
 }
 
+// statusArea fills a conversation pane's header: the status bar of its
+// agent, moved to the top of the sub-window so a turn is aimed there. The
+// agent's state takes the room left, and the stats keep their room.
 func (a *app) statusArea(g *pi.Agent) {
-	ui.Row().Style(statusBar).Children(func() {
-		// Model and thinking lead the status bar, so a turn can be aimed
-		// without reaching back into the composer; the session follows,
-		// with its first prompt as its name.
-		a.modelSelector(g)
-		a.thinkingSelector(g)
-		a.sessionSelector(g)
-		ui.Text(func() string {
-			var parts []string
-			if !g.Connected.Get() && a.autoStart {
-				parts = append(parts, "offline")
+	// Model and thinking lead the status bar, so a turn can be aimed
+	// without reaching back into the composer; the session follows, with
+	// its first prompt as its name.
+	a.modelSelector(g)
+	a.thinkingSelector(g)
+	a.sessionSelector(g)
+	ui.Text(func() string {
+		var parts []string
+		if !g.Connected.Get() && a.autoStart {
+			parts = append(parts, "offline")
+		}
+		if g.Busy.Get() {
+			parts = append(parts, "working…")
+		}
+		if q := g.QueueLine.Get(); q != "" {
+			parts = append(parts, q)
+		}
+		if st := g.Statuses.Get(); len(st) > 0 {
+			keys := make([]string, 0, len(st))
+			for k := range st {
+				keys = append(keys, k)
 			}
-			if g.Busy.Get() {
-				parts = append(parts, "working…")
+			sort.Strings(keys)
+			for _, k := range keys {
+				parts = append(parts, k+": "+st[k])
 			}
-			if q := g.QueueLine.Get(); q != "" {
-				parts = append(parts, q)
-			}
-			if st := g.Statuses.Get(); len(st) > 0 {
-				keys := make([]string, 0, len(st))
-				for k := range st {
-					keys = append(keys, k)
-				}
-				sort.Strings(keys)
-				for _, k := range keys {
-					parts = append(parts, k+": "+st[k])
-				}
-			}
-			return strings.Join(parts, " · ")
-		}).Style(small)
-		ui.Spacer()
-		ui.Show(func() bool { return g.Fatal.Get() != "" }, func() {
-			ui.Text(g.Fatal).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
-		})
-		ui.Text(func() string { return g.Stats.Get().Line() }).Style(small)
+		}
+		return strings.Join(parts, " · ")
+	}).Style(small, s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
+	ui.Show(func() bool { return g.Fatal.Get() != "" }, func() {
+		ui.Text(g.Fatal).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.NoShrink(true), s.MaxLines(1))
 	})
+	ui.Text(func() string { return g.Stats.Get().Line() }).Style(small, s.NoShrink(true))
 }
 
-// sheetItem is one choice in a bottom sheet: its main label, some detail
-// on the right, whether it is the current one, and what choosing it does.
+// sheetItem is one choice in a menu: its main label, some detail on the
+// right, whether it is the current one, and what choosing it does.
 type sheetItem struct {
 	key     string
 	label   string
@@ -807,21 +826,45 @@ type sheetItem struct {
 	choose  func()
 }
 
-// choiceSheet raises a chooser from the bottom of the window, as wide as
-// the status bar, listing the items with the current one marked: choosing
-// one runs its choose and closes the sheet. A nil query leaves the filter
-// out; given one, a field over the list filters it by name.
-func (a *app) choiceSheet(open *ui.Signal[bool], query *ui.Signal[string], title, placeholder, filterLabel string, items func() []sheetItem) {
-	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Justify(s.End), s.Background(s.RGBA(0, 0, 0, 0.35)))
-		panel.Label(title).Style(choiceSheetStyle)
+// menuWidth is how wide a conversation header's menu is: as wide as the
+// sub-window lets it be, so a session's name and detail fit, and never past
+// the sub-window's edges.
+func menuWidth(pane ui.Element) float32 {
+	if w := pane.LayoutBounds().W; w > 0 {
+		return max(w-22, 0)
+	}
+	return 360
+}
+
+// menuRoom is the height a conversation header's menu has: from the header
+// down to the sub-window's bottom, less a margin, and never too short to
+// show anything.
+func menuRoom(pane, header ui.Element) float32 {
+	pr, hr := pane.LayoutBounds(), header.LayoutBounds()
+	if pr.H <= 0 || hr.H <= 0 {
+		return 360
+	}
+	return max(pr.Y+pr.H-(hr.Y+hr.H)-12, 96)
+}
+
+// paneMenuPanel raises one of a conversation header's menus below the
+// header: the panel opens from the top of the sub-window, and no wider or
+// taller than the sub-window lets it be. A nil query leaves the filter out;
+// given one, a field over the list filters it by name.
+func (a *app) paneMenuPanel(anchor, pane ui.Element, open *ui.Signal[bool], query *ui.Signal[string], title, placeholder, filterLabel string, items func() []sheetItem) {
+	ui.Popover(anchor, open, func(panel ui.Element) {
+		room := menuRoom(pane, anchor)
+		panel.Label(title)
+		panel.Style(menuPanel, s.Width(menuWidth(pane)), s.MaxHeight(room))
 
 		ui.Text(title).Style(dialogTitle)
+		listHeight := room - 96
 		if query != nil {
 			filter := ui.TextInput(query).Placeholder(placeholder)
 			filter.Style(sheetInput)
 			filter.Label(filterLabel)
 			filter.Focus()
+			listHeight = room - 130
 		}
 
 		matches := ui.NewMemoFunc(func() []sheetItem {
@@ -838,7 +881,7 @@ func (a *app) choiceSheet(open *ui.Signal[bool], query *ui.Signal[string], title
 				ui.Text("No matches.").Style(small)
 			})
 		}
-		ui.ScrollView().Style(s.MaxHeight(360), s.Width(s.Fill)).Children(func() {
+		ui.ScrollView().Style(s.MaxHeight(max(listHeight, 80)), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				ui.For(matches, func(it sheetItem) string { return it.key }, func(it sheetItem) {
 					choiceRow(open, it)
@@ -850,10 +893,10 @@ func (a *app) choiceSheet(open *ui.Signal[bool], query *ui.Signal[string], title
 			hint = "Type to filter · " + hint
 		}
 		ui.Text(hint).Style(small)
-	})
+	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4})
 }
 
-// choiceRow is one choice in a sheet, marked when it is the current one.
+// choiceRow is one choice in a menu, marked when it is the current one.
 func choiceRow(open *ui.Signal[bool], it sheetItem) {
 	ui.Button("").Style(pickRow).Label(it.label).Children(func() {
 		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
@@ -863,9 +906,9 @@ func choiceRow(open *ui.Signal[bool], it sheetItem) {
 				}
 				return ""
 			}).Style(s.Width(14), s.FontSize(12), s.TextColor(s.Palette.Accent))
-			ui.Text(it.label).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
+			ui.Text(it.label).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0.01), s.MaxLines(2))
 			if it.detail != "" {
-				ui.Text(it.detail).Style(small)
+				ui.Text(it.detail).Style(small, s.NoShrink(true))
 			}
 		})
 	}).OnClick(func() {
@@ -894,14 +937,10 @@ func filterSheetItems(items []sheetItem, query string) []sheetItem {
 	return matches
 }
 
-// modelSheet raises the model chooser, with the models models.json
-// declares first.
-func (a *app) modelSheet() {
-	a.choiceSheet(a.modelOpen, a.modelQuery, "Switch model", "Filter models…", "Filter models", func() []sheetItem {
-		g := a.dialogAgent()
-		if g == nil {
-			return nil
-		}
+// modelSheet raises the model menu below a conversation pane's header,
+// with the models models.json declares first.
+func (a *app) modelSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool], query *ui.Signal[string]) {
+	a.paneMenuPanel(anchor, pane, open, query, "Switch model", "Filter models…", "Filter models", func() []sheetItem {
 		models := g.Models.Get()
 		current := g.ModelKey.Get()
 		items := make([]sheetItem, 0, len(models))
@@ -919,14 +958,10 @@ func (a *app) modelSheet() {
 	})
 }
 
-// thinkingSheet raises the thinking-level chooser for the current model:
-// the levels are few, so it has no filter.
-func (a *app) thinkingSheet() {
-	a.choiceSheet(a.thinkingOpen, nil, "Thinking level", "", "", func() []sheetItem {
-		g := a.dialogAgent()
-		if g == nil {
-			return nil
-		}
+// thinkingSheet raises the thinking-level menu below a conversation pane's
+// header for the current model: the levels are few, so it has no filter.
+func (a *app) thinkingSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
+	a.paneMenuPanel(anchor, pane, open, nil, "Thinking level", "", "", func() []sheetItem {
 		levels := g.ThinkingLevels.Get()
 		current := g.Thinking.Get()
 		items := make([]sheetItem, 0, len(levels))
@@ -943,15 +978,11 @@ func (a *app) thinkingSheet() {
 	})
 }
 
-// sessionSheet raises the session chooser from the status bar: this
-// project's saved sessions, newest first, with the one in use marked, and
-// a row to start another.
-func (a *app) sessionSheet() {
-	a.choiceSheet(a.sessionOpen, nil, "Switch session", "", "", func() []sheetItem {
-		g := a.dialogAgent()
-		if g == nil {
-			return nil
-		}
+// sessionSheet raises the session menu below a conversation pane's header:
+// this project's saved sessions, newest first, with the one in use marked,
+// and a row to start another.
+func (a *app) sessionSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
+	a.paneMenuPanel(anchor, pane, open, nil, "Switch session", "", "", func() []sheetItem {
 		list := g.Sessions.Get()
 		id, path := g.SessionID.Get(), g.SessionPath.Get()
 		items := make([]sheetItem, 0, len(list)+1)
