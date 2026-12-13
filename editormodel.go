@@ -20,8 +20,11 @@ type editorKey struct {
 // editorTab is one file open in an editor pane, with the editor state it
 // keeps across switches: its text, carets, folds, and scroll.
 type editorTab struct {
-	Path      string
-	Name      string
+	Path string
+	Name string
+	// Root is the workspace folder the file opened from, which decides the
+	// language server that serves it with the module it is in.
+	Root      string
 	State     *editor.State
 	Err       *ui.Signal[string]
 	Modified  *ui.Signal[bool]
@@ -29,6 +32,9 @@ type editorTab struct {
 	// Deleted says the file is gone from disk while its text stays open: its
 	// tag shows it struck through, and saving it brings the file back.
 	Deleted *ui.Signal[bool]
+	// loaded says the file's text is in State, rather than the empty buffer a
+	// tag starts with, so the language server may open it.
+	loaded bool
 	// baseRead is the read of the base the gutter marks changes against
 	// that the editor applies: the last one asked for, as it reads HEAD no
 	// earlier than those before it.
@@ -183,16 +189,14 @@ func (m *editorModel) forget(key editorKey) {
 }
 
 // reap drops the state of the editor panes live does not list, and returns
-// the keys it dropped.
-func (m *editorModel) reap(live map[editorKey]bool) []editorKey {
-	var gone []editorKey
-	for key := range m.panes {
+// the files they had open.
+func (m *editorModel) reap(live map[editorKey]bool) []*editorTab {
+	var gone []*editorTab
+	for key, p := range m.panes {
 		if !live[key] {
-			gone = append(gone, key)
+			gone = append(gone, p.Tabs.Peek()...)
+			m.forget(key)
 		}
-	}
-	for _, key := range gone {
-		m.forget(key)
 	}
 	return gone
 }
@@ -223,5 +227,9 @@ func (a *app) liveEditors() map[editorKey]bool {
 // the configuration. Their files go with their pane, as the confirmation
 // closing a pane says.
 func (a *app) syncEditors() {
-	a.editors.reap(a.liveEditors())
+	for _, f := range a.editors.reap(a.liveEditors()) {
+		if len(a.editors.tabsAt(f.Path)) == 0 {
+			a.languageServers.closeDocument(f)
+		}
+	}
 }

@@ -1,0 +1,568 @@
+package lsp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ErrDocumentNotOpen is what a request about a document the client has
+// not opened fails with.
+var ErrDocumentNotOpen = errors.New("lsp: document is not open")
+
+// Config starts a language server for one workspace.
+type Config struct {
+	// Command and Args start the server, which speaks LSP over stdio, as
+	// gopls does with no arguments.
+	Command string
+	Args    []string
+	// Dir is the workspace root: the server's working directory, and the
+	// root URI it is given. A module root, for gopls.
+	Dir     string
+	RootURI string
+	Env     []string
+	// Stderr receives the server's diagnostics, which are not protocol
+	// messages. os.Stderr when nil.
+	Stderr io.Writer
+
+	// InitializationOptions goes to the server's initialize, as gopls's
+	// settings, and Settings answers the workspace/configuration requests
+	// it makes, by section.
+	InitializationOptions any
+	Settings              map[string]any
+	ClientName            string
+	ClientVersion         string
+
+	// OnDiagnostics sees the diagnostics a server publishes for a
+	// document: its path, the revision the document's version had, and
+	// the diagnostics with Start and End in bytes of that text.
+	OnDiagnostics func(path string, revision uint64, diagnostics []Diagnostic)
+	// Logf sees the server's log and show-message notifications, which
+	// are not errors: a server may log its progress there.
+	Logf func(format string, args ...any)
+
+	// Timeout bounds initialize. 30 seconds when zero.
+	Timeout time.Duration
+}
+
+// Client is one language server process and the documents open with it.
+type Client struct {
+	conn *Conn
+
+	root    string
+	rootURI string
+	info    *ServerInfo
+	caps    ServerCapabilities
+	enc     PositionEncoding
+
+	cfg Config
+
+	docMu       sync.Mutex
+	docs        map[string]*Document
+	diagnostics map[string][]Diagnostic
+}
+
+// Start starts a language server, initializes it on cfg.Dir, and connects
+// the client's handlers to it.
+func Start(ctx context.Context, cfg Config) (*Client, error) {
+	if cfg.Command == "" {
+		return nil, errors.New("lsp: no server command")
+	}
+	if cfg.Dir == "" {
+		dir, err := os.Getwd()
+		if err != nil {
+			return nil, fmt.Errorf("lsp: working directory: %w", err)
+		}
+		cfg.Dir = dir
+	}
+	if abs, err := filepath.Abs(cfg.Dir); err == nil {
+		cfg.Dir = abs
+	}
+	if cfg.RootURI == "" {
+		cfg.RootURI = PathToURI(cfg.Dir)
+	}
+	if cfg.Stderr == nil {
+		cfg.Stderr = os.Stderr
+	}
+	if cfg.ClientName == "" {
+		cfg.ClientName = "gt"
+	}
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+
+	conn, err := startProcess(ProcessConfig{
+		Command: cfg.Command,
+		Args:    cfg.Args,
+		Dir:     cfg.Dir,
+		Env:     cfg.Env,
+		Stderr:  cfg.Stderr,
+	})
+	if err != nil {
+		return nil, err
+	}
+	c := &Client{
+		conn:        conn,
+		root:        cfg.Dir,
+		rootURI:     cfg.RootURI,
+		enc:         UTF16,
+		cfg:         cfg,
+		docs:        map[string]*Document{},
+		diagnostics: map[string][]Diagnostic{},
+	}
+	c.installHandlers()
+
+	initCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var result InitializeResult
+	if err := c.conn.Request(initCtx, "initialize", c.initializeParams(), &result); err != nil {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = conn.Close(closeCtx)
+		closeCancel()
+		return nil, fmt.Errorf("lsp: initialize: %w", err)
+	}
+	c.caps = result.Capabilities
+	c.info = result.ServerInfo
+	c.enc = normalizeEncoding(result.Capabilities.PositionEncoding)
+	if err := c.conn.Notify("initialized", struct{}{}); err != nil {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = conn.Close(closeCtx)
+		closeCancel()
+		return nil, fmt.Errorf("lsp: initialized: %w", err)
+	}
+	return c, nil
+}
+
+// Capabilities are what the server says it can do.
+func (c *Client) Capabilities() ServerCapabilities { return c.caps }
+
+// ServerInfo names the server.
+func (c *Client) ServerInfo() *ServerInfo { return c.info }
+
+// Encoding is the unit the server counts positions in.
+func (c *Client) Encoding() PositionEncoding { return c.enc }
+
+// Root is the workspace root the server serves.
+func (c *Client) Root() string { return c.root }
+
+// Request sends a protocol request, for methods this package does not
+// wrap.
+func (c *Client) Request(ctx context.Context, method string, params, result any) error {
+	return c.conn.Request(ctx, method, params, result)
+}
+
+// Notify sends a protocol notification, for methods this package does
+// not wrap.
+func (c *Client) Notify(method string, params any) error {
+	return c.conn.Notify(method, params)
+}
+
+func (c *Client) initializeParams() InitializeParams {
+	rootName := filepath.Base(c.root)
+	if rootName == "" || rootName == string(filepath.Separator) {
+		rootName = c.root
+	}
+	return InitializeParams{
+		ProcessID:             os.Getpid(),
+		ClientInfo:            &ClientInfo{Name: c.cfg.ClientName, Version: c.cfg.ClientVersion},
+		RootPath:              c.root,
+		RootURI:               c.rootURI,
+		InitializationOptions: c.cfg.InitializationOptions,
+		Capabilities: ClientCapabilities{
+			Workspace: &WorkspaceClientCapabilities{
+				ApplyEdit:        false,
+				Configuration:    true,
+				WorkspaceFolders: true,
+			},
+			TextDocument: &TextDocumentClientCapabilities{
+				Synchronization: &SynchronizationClientCapabilities{
+					DidSave: true,
+				},
+				PublishDiagnostics: &PublishDiagnosticsClientCapabilities{
+					VersionSupport: true,
+				},
+				Completion: &CompletionClientCapabilities{
+					ContextSupport: true,
+					CompletionItem: &CompletionItemClientCapabilities{
+						SnippetSupport:      true,
+						DocumentationFormat: []string{"markdown", "plaintext"},
+					},
+				},
+				Hover: &HoverClientCapabilities{
+					ContentFormat: []string{"markdown", "plaintext"},
+				},
+				Definition: &DefinitionClientCapabilities{
+					LinkSupport: true,
+				},
+			},
+			General: &GeneralClientCapabilities{
+				PositionEncodings: []PositionEncoding{UTF8, UTF16, UTF32},
+			},
+			Window: &WindowClientCapabilities{},
+		},
+		Trace:            "off",
+		WorkspaceFolders: []WorkspaceFolder{{URI: c.rootURI, Name: rootName}},
+	}
+}
+
+func (c *Client) installHandlers() {
+	c.conn.SetNotificationHandler("textDocument/publishDiagnostics", c.publishDiagnostics)
+	c.conn.SetNotificationHandler("window/logMessage", c.logMessage)
+	c.conn.SetNotificationHandler("window/showMessage", c.showMessage)
+	c.conn.SetNotificationHandler("$/progress", nil)
+
+	c.conn.SetRequestHandler("client/registerCapability", func(json.RawMessage) (any, error) { return nil, nil })
+	c.conn.SetRequestHandler("client/unregisterCapability", func(json.RawMessage) (any, error) { return nil, nil })
+	c.conn.SetRequestHandler("window/workDoneProgress/create", func(json.RawMessage) (any, error) { return nil, nil })
+	c.conn.SetRequestHandler("workspace/workspaceFolders", func(json.RawMessage) (any, error) {
+		name := filepath.Base(c.root)
+		return []WorkspaceFolder{{URI: c.rootURI, Name: name}}, nil
+	})
+	c.conn.SetRequestHandler("workspace/configuration", func(raw json.RawMessage) (any, error) {
+		var params ConfigurationParams
+		if err := json.Unmarshal(raw, &params); err != nil {
+			return nil, err
+		}
+		out := make([]any, len(params.Items))
+		for i, item := range params.Items {
+			if c.cfg.Settings != nil {
+				out[i] = c.cfg.Settings[item.Section]
+			}
+		}
+		return out, nil
+	})
+	c.conn.SetRequestHandler("workspace/applyEdit", func(json.RawMessage) (any, error) {
+		return ApplyWorkspaceEditResponse{Applied: false, FailureReason: "gt does not apply server edits"}, nil
+	})
+	c.conn.SetRequestHandler("window/showMessageRequest", func(json.RawMessage) (any, error) { return nil, nil })
+	c.conn.SetRequestHandler("window/showDocument", func(json.RawMessage) (any, error) {
+		return ShowDocumentResult{Success: false}, nil
+	})
+}
+
+func (c *Client) logf(format string, args ...any) {
+	if c.cfg.Logf != nil {
+		c.cfg.Logf(format, args...)
+	}
+}
+
+func (c *Client) logMessage(raw json.RawMessage) {
+	var m struct {
+		Type    int    `json:"type"`
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &m); err == nil && m.Message != "" {
+		c.logf("lsp: %s", m.Message)
+	}
+}
+
+func (c *Client) showMessage(raw json.RawMessage) {
+	c.logMessage(raw)
+}
+
+// Open opens a document, or synchronizes it when it is already open. The
+// revision is the caller's version of the text, which diagnostics of a
+// document version carry back.
+func (c *Client) Open(path, languageID, text string, revision uint64) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	c.docMu.Lock()
+	defer c.docMu.Unlock()
+	if doc := c.docs[path]; doc != nil {
+		return c.syncLocked(doc, text, revision)
+	}
+	doc := newDocument(path, PathToURI(path), languageID, text, revision, c.enc)
+	c.docs[path] = doc
+	params := DidOpenTextDocumentParams{TextDocument: TextDocumentItem{
+		URI:        doc.URI,
+		LanguageID: languageID,
+		Version:    doc.Version,
+		Text:       text,
+	}}
+	if err := c.conn.Notify("textDocument/didOpen", params); err != nil {
+		delete(c.docs, path)
+		return err
+	}
+	return nil
+}
+
+// Sync sends the new text of an open document, incrementally or whole as
+// the server asked, and records the revision it is of.
+func (c *Client) Sync(path, text string, revision uint64) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	c.docMu.Lock()
+	defer c.docMu.Unlock()
+	doc := c.docs[path]
+	if doc == nil {
+		return ErrDocumentNotOpen
+	}
+	return c.syncLocked(doc, text, revision)
+}
+
+func (c *Client) syncLocked(doc *Document, text string, revision uint64) error {
+	oldText := doc.Text()
+	start, end, changed := doc.update(text, revision)
+	if !changed {
+		return nil
+	}
+	kind := c.caps.TextDocumentSync.Change
+	if !c.caps.TextDocumentSync.Supported {
+		return nil
+	}
+	if kind == SyncNone {
+		return nil
+	}
+	params := DidChangeTextDocumentParams{
+		TextDocument: VersionedTextDocumentIdentifier{URI: doc.URI, Version: doc.Version},
+	}
+	if kind == SyncIncremental {
+		oldStart := PositionAt(oldText, c.enc, start)
+		oldEnd := PositionAt(oldText, c.enc, end)
+		params.ContentChanges = []TextDocumentContentChangeEvent{{
+			Range:       &Range{Start: oldStart, End: oldEnd},
+			RangeLength: end - start,
+			Text:        text[start : len(text)-(len(oldText)-end)],
+		}}
+	} else {
+		params.ContentChanges = []TextDocumentContentChangeEvent{{Text: text}}
+	}
+	return c.conn.Notify("textDocument/didChange", params)
+}
+
+// Save tells the server a document was saved, with its text when the
+// server asked for it.
+func (c *Client) Save(path, text string) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	c.docMu.Lock()
+	defer c.docMu.Unlock()
+	doc := c.docs[path]
+	if doc == nil {
+		return nil
+	}
+	params := DidSaveTextDocumentParams{TextDocument: TextDocumentIdentifier{URI: doc.URI}}
+	if save := c.caps.TextDocumentSync.Save; save != nil && save.IncludeText {
+		params.Text = text
+	}
+	return c.conn.Notify("textDocument/didSave", params)
+}
+
+// CloseDocument closes a document, forgetting its diagnostics. Closing
+// one that is not open does nothing.
+func (c *Client) CloseDocument(path string) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	c.docMu.Lock()
+	defer c.docMu.Unlock()
+	doc := c.docs[path]
+	if doc == nil {
+		return nil
+	}
+	delete(c.docs, path)
+	delete(c.diagnostics, path)
+	return c.conn.Notify("textDocument/didClose", DidCloseTextDocumentParams{
+		TextDocument: TextDocumentIdentifier{URI: doc.URI},
+	})
+}
+
+// Document returns an open document.
+func (c *Client) Document(path string) (*Document, bool) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, false
+	}
+	c.docMu.Lock()
+	defer c.docMu.Unlock()
+	doc := c.docs[path]
+	return doc, doc != nil
+}
+
+// Offset is the byte offset in an open document of a protocol position.
+func (c *Client) Offset(path string, pos Position) (int, bool) {
+	doc, ok := c.Document(path)
+	if !ok {
+		return 0, false
+	}
+	return doc.Offset(pos), true
+}
+
+// Diagnostics are the last diagnostics a server published for a document.
+func (c *Client) Diagnostics(path string) ([]Diagnostic, bool) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, false
+	}
+	c.docMu.Lock()
+	defer c.docMu.Unlock()
+	ds, ok := c.diagnostics[path]
+	if !ok {
+		return nil, false
+	}
+	return append([]Diagnostic(nil), ds...), true
+}
+
+func (c *Client) publishDiagnostics(raw json.RawMessage) {
+	var params PublishDiagnosticsParams
+	if err := json.Unmarshal(raw, &params); err != nil {
+		c.logf("lsp: decode diagnostics: %v", err)
+		return
+	}
+	path := URIToPath(params.URI)
+	c.docMu.Lock()
+	doc := c.docs[path]
+	if doc == nil {
+		c.docMu.Unlock()
+		return
+	}
+	revision := doc.revisionFor(params.Version)
+	ds := make([]Diagnostic, len(params.Diagnostics))
+	for i, d := range params.Diagnostics {
+		d.Start = doc.Offset(d.Range.Start)
+		d.End = doc.Offset(d.Range.End)
+		if d.End < d.Start {
+			d.End = d.Start
+		}
+		ds[i] = d
+	}
+	c.diagnostics[path] = ds
+	cb := c.cfg.OnDiagnostics
+	c.docMu.Unlock()
+	if cb != nil {
+		cb(path, revision, ds)
+	}
+}
+
+// Completion are the completions at a byte offset of an open document.
+func (c *Client) Completion(ctx context.Context, path string, offset int) ([]CompletionItem, error) {
+	doc, ok := c.Document(path)
+	if !ok {
+		return nil, ErrDocumentNotOpen
+	}
+	params := CompletionParams{
+		TextDocument: TextDocumentIdentifier{URI: doc.URI},
+		Position:     doc.Position(offset),
+		Context:      &CompletionContext{TriggerKind: 1},
+	}
+	var raw json.RawMessage
+	if err := c.conn.Request(ctx, "textDocument/completion", params, &raw); err != nil {
+		return nil, err
+	}
+	return decodeCompletionResult(raw)
+}
+
+// Hover is what the server says about the text at a byte offset of an
+// open document.
+func (c *Client) Hover(ctx context.Context, path string, offset int) (*Hover, error) {
+	doc, ok := c.Document(path)
+	if !ok {
+		return nil, ErrDocumentNotOpen
+	}
+	params := HoverParams{
+		TextDocument: TextDocumentIdentifier{URI: doc.URI},
+		Position:     doc.Position(offset),
+	}
+	var raw json.RawMessage
+	if err := c.conn.Request(ctx, "textDocument/hover", params, &raw); err != nil {
+		return nil, err
+	}
+	raw = trimJSON(raw)
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var h Hover
+	if err := json.Unmarshal(raw, &h); err != nil {
+		return nil, err
+	}
+	return &h, nil
+}
+
+// Definition are the locations the symbol at a byte offset of an open
+// document is defined at.
+func (c *Client) Definition(ctx context.Context, path string, offset int) ([]Location, error) {
+	doc, ok := c.Document(path)
+	if !ok {
+		return nil, ErrDocumentNotOpen
+	}
+	params := DefinitionParams{
+		TextDocument: TextDocumentIdentifier{URI: doc.URI},
+		Position:     doc.Position(offset),
+	}
+	var raw json.RawMessage
+	if err := c.conn.Request(ctx, "textDocument/definition", params, &raw); err != nil {
+		return nil, err
+	}
+	return decodeLocations(raw)
+}
+
+// DocumentSymbols asks for a document's symbols, for a client's own
+// outline.
+func (c *Client) DocumentSymbols(ctx context.Context, path string) (json.RawMessage, error) {
+	doc, ok := c.Document(path)
+	if !ok {
+		return nil, ErrDocumentNotOpen
+	}
+	var raw json.RawMessage
+	err := c.conn.Request(ctx, "textDocument/documentSymbol", struct {
+		TextDocument TextDocumentIdentifier `json:"textDocument"`
+	}{TextDocumentIdentifier{URI: doc.URI}}, &raw)
+	return raw, err
+}
+
+// Format asks the server to format an open document into text edits.
+func (c *Client) Format(ctx context.Context, path string, tabSize int, insertSpaces bool) ([]TextEdit, error) {
+	doc, ok := c.Document(path)
+	if !ok {
+		return nil, ErrDocumentNotOpen
+	}
+	params := DocumentFormattingParams{
+		TextDocument: TextDocumentIdentifier{URI: doc.URI},
+		Options:      FormattingOptions{TabSize: tabSize, InsertSpaces: insertSpaces},
+	}
+	var edits []TextEdit
+	if err := c.conn.Request(ctx, "textDocument/formatting", params, &edits); err != nil {
+		return nil, err
+	}
+	return edits, nil
+}
+
+// Shutdown asks the server to shut down, sends exit, and waits for the
+// process, killing it as ctx ends.
+func (c *Client) Shutdown(ctx context.Context) error {
+	return c.conn.Close(ctx)
+}
+
+// Close shuts the client down with a five-second bound.
+func (c *Client) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = c.Shutdown(ctx)
+}
+
+// LanguageIDForPath is the language ID of a file's extension for the
+// servers gt starts, when it has one.
+func LanguageIDForPath(path string) (string, bool) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".go":
+		return "go", true
+	case ".py", ".pyi":
+		return "python", true
+	}
+	return "", false
+}

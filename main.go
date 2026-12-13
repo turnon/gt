@@ -113,6 +113,12 @@ type app struct {
 	// last. syncEditors drops the panes the workspaces no longer place.
 	editors editorModel
 
+	// languageServers runs the language servers of the open editor files,
+	// one per Go module for gopls, and pendingReveal holds the definition a
+	// file opened for before its text loaded.
+	languageServers *languageServers
+	pendingReveal   map[string]revealTarget
+
 	// modelsConfigPath and configuredModels put the models models.json
 	// declares at the front of the model list.
 	modelsConfigPath string
@@ -233,6 +239,8 @@ func newApp(cfg config) *app {
 	}
 	a.newWorkspaceSignals()
 	a.initTerminals()
+	a.languageServers = newLanguageServers(a)
+	a.pendingReveal = map[string]revealTarget{}
 	a.configPath = gtConfigPath()
 	a.modelsConfigPath = pi.ModelsConfigPath()
 	a.configuredModels = pi.ConfiguredModelsFrom(a.modelsConfigPath)
@@ -702,9 +710,10 @@ func run(cfg config) error {
 	return mygo.App.Run()
 }
 
-// shutdown closes every agent's pi process and every terminal, waiting
-// for the agents together.
+// shutdown closes every agent's pi process, every terminal, and the
+// language servers, waiting for the agents together.
 func (a *app) shutdown() {
+	a.languageServers.closeAll()
 	a.stopTerminals(func(paneKey) bool { return true })
 	list := make([]*pi.Agent, 0, len(a.agents))
 	for _, g := range a.agents {

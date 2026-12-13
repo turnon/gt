@@ -358,8 +358,7 @@ func (a *app) editorTags(key paneKey) {
 	p := a.editors.paneAt(ek)
 	tabs := ui.TabsBase(p.Active)
 	tabs.List.Style(editorTagList).KeepScrollbars(true).TrackScroll(p.TagScroll).Children(func() {
-		for i, f := range p.Tabs.Get() {
-			i, f := i, f
+		ui.For(p.Tabs, func(f *editorTab) string { return f.Path }, func(f *editorTab) {
 			el := tabs.Tab().Style(editorTag).Label("Open " + f.Name).Tooltip(func() string {
 				if f.Deleted.Get() {
 					return f.Path + " (deleted from disk)"
@@ -383,9 +382,9 @@ func (a *app) editorTags(key paneKey) {
 						}
 						return "Close " + f.Name
 					}).
-					OnClick(func() { a.askCloseEditorFile(ek, i) })
+					OnClick(func() { a.askCloseEditorFile(ek, slices.Index(p.Tabs.Peek(), f)) })
 			})
-		}
+		})
 	})
 }
 
@@ -419,6 +418,7 @@ func (a *app) editorBody(key paneKey) {
 		used := false
 		ui.Watch(func() uint64 { return tab.State.Version() }, func(_, _ uint64) {
 			tab.Modified.Set(tab.State.Buffer.Modified())
+			a.languageServers.syncDocument(tab)
 			if used {
 				a.editors.remember(ek)
 			}

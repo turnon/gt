@@ -308,6 +308,8 @@ func (a *app) reloadEditorTab(f *editorTab) {
 			f.State.Buffer.Reset(text)
 			f.Truncated.Set(truncated)
 			f.State.Refresh()
+			f.loaded = true
+			a.languageServers.syncDocument(f)
 		})
 	}()
 }

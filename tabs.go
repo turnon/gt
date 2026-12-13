@@ -330,6 +330,7 @@ func (a *app) openEditorFile(path string) {
 	f := &editorTab{
 		Path:      path,
 		Name:      name,
+		Root:      key.path,
 		Err:       ui.NewSignal(""),
 		Modified:  ui.NewSignal(false),
 		Truncated: ui.NewSignal(false),
@@ -345,6 +346,11 @@ func (a *app) openEditorFile(path string) {
 	// A click on a line's change in the gutter shows its diff against HEAD,
 	// as Git's gutter marks it.
 	f.State.OnGutterClick = func(line int) { a.showEditorDiff(key, f, line) }
+	// The language server of the file, when it has one, answers what the
+	// editor asks of it: completions, hovers and definitions.
+	f.State.OnCompletion = func(req editor.CompletionRequest) { a.languageServers.complete(f, req) }
+	f.State.OnHover = func(req editor.HoverRequest) { a.languageServers.hover(f, req) }
+	f.State.OnDefinition = func(offset int) { a.languageServers.definition(f, offset) }
 	next := make([]*editorTab, 0, len(tabs)+1)
 	next = append(next, tabs...)
 	next = append(next, f)
@@ -368,6 +374,7 @@ func (a *app) closeEditorFile(key editorKey, i int) {
 	if i < 0 || i >= len(tabs) {
 		return
 	}
+	f := tabs[i]
 	active := p.Active.Peek()
 	next := make([]*editorTab, 0, len(tabs)-1)
 	next = append(next, tabs[:i]...)
@@ -382,6 +389,11 @@ func (a *app) closeEditorFile(key editorKey, i int) {
 		active = len(next) - 1
 	}
 	p.Active.Set(active)
+	// The file the tag showed goes with it: no editor shows it any more,
+	// so its language server closes the document.
+	if len(a.editors.tabsAt(f.Path)) == 0 {
+		a.languageServers.closeDocument(f)
+	}
 }
 
 // showEditorDiff shows the changes against HEAD at the line clicked in an
@@ -483,6 +495,12 @@ func (a *app) loadEditorFile(f *editorTab, read int) {
 		}
 		f.Truncated.Set(truncated)
 		f.Modified.Set(false)
+		f.loaded = true
+		a.languageServers.syncDocument(f)
+		if target, ok := a.pendingReveal[f.Path]; ok {
+			delete(a.pendingReveal, f.Path)
+			a.revealEditorPosition(f, target.pos, target.enc)
+		}
 	})
 }
 
@@ -596,6 +614,7 @@ func (a *app) saveEditorFile(f *editorTab) error {
 	if f.Deleted.Peek() {
 		a.setEditorDeleted(f, false)
 	}
+	a.languageServers.saveDocument(f)
 	// The saved text is the working tree's now: the tree marks what differs
 	// from HEAD, which a save does not change.
 	a.refreshGitStatus()

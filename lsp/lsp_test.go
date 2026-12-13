@@ -1,0 +1,275 @@
+package lsp
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestPositionConversions(t *testing.T) {
+	text := "aé中😀\nnext\n"
+	tests := []struct {
+		enc PositionEncoding
+		off int
+		pos Position
+	}{
+		{UTF8, 0, Position{0, 0}},
+		{UTF8, 1, Position{0, 1}},
+		{UTF8, 3, Position{0, 3}},   // é is 2 bytes
+		{UTF8, 6, Position{0, 6}},   // 中 is 3 bytes
+		{UTF8, 10, Position{0, 10}}, // 😀 is 4 bytes
+		{UTF16, 0, Position{0, 0}},
+		{UTF16, 3, Position{0, 2}},  // after é
+		{UTF16, 6, Position{0, 3}},  // after 中
+		{UTF16, 10, Position{0, 5}}, // 😀 is a surrogate pair
+		{UTF32, 3, Position{0, 2}},
+		{UTF32, 6, Position{0, 3}},
+		{UTF32, 10, Position{0, 4}},
+	}
+	for _, tt := range tests {
+		if got := PositionAt(text, tt.enc, tt.off); got != tt.pos {
+			t.Errorf("PositionAt(%s, %d) = %+v, want %+v", tt.enc, tt.off, got, tt.pos)
+		}
+		if got := OffsetAt(text, tt.enc, tt.pos); got != tt.off {
+			t.Errorf("OffsetAt(%s, %+v) = %d, want %d", tt.enc, tt.pos, got, tt.off)
+		}
+	}
+
+	if got := PositionAt(text, UTF16, len("aé中😀\n")); got != (Position{1, 0}) {
+		t.Errorf("second line starts at %+v", got)
+	}
+	if got := OffsetAt(text, UTF16, Position{1, 2}); got != len("aé中😀\nne") {
+		t.Errorf("second line offset = %d", got)
+	}
+	if got := OffsetAt(text, UTF16, Position{99, 0}); got != len(text) {
+		t.Errorf("past the last line = %d", got)
+	}
+}
+
+func TestChangedRange(t *testing.T) {
+	tests := []struct {
+		old, new   string
+		start, end int
+	}{
+		{"abc", "abc", 3, 3},
+		{"abc", "abXc", 2, 2},
+		{"abXc", "abc", 2, 3},
+		{"hello", "world", 0, 5},
+		{"aé", "aè", 1, 3},
+		{"😀x", "😁x", 0, 4},
+		{"", "abc", 0, 0},
+		{"abc", "", 0, 3},
+	}
+	for _, tt := range tests {
+		start, end := changedRange(tt.old, tt.new)
+		if start != tt.start || end != tt.end {
+			t.Errorf("changedRange(%q, %q) = %d, %d, want %d, %d", tt.old, tt.new, start, end, tt.start, tt.end)
+		}
+	}
+}
+
+func TestDocumentUpdates(t *testing.T) {
+	d := newDocument("/tmp/a.go", "file:///tmp/a.go", "go", "one\ntwo\n", 10, UTF16)
+	if d.Version != 1 || d.Revision != 10 || d.Text() != "one\ntwo\n" {
+		t.Fatalf("document = %+v", d)
+	}
+	start, end, changed := d.update("one\nTWO\n", 11)
+	if !changed || start != 4 || end != 7 {
+		t.Fatalf("update = %d, %d, %v", start, end, changed)
+	}
+	if d.Version != 2 || d.Revision != 11 {
+		t.Fatalf("version = %d, revision = %d", d.Version, d.Revision)
+	}
+	if got := d.revisionFor(1); got != 10 {
+		t.Errorf("revision of version 1 = %d, want 10", got)
+	}
+	if got := d.revisionFor(2); got != 11 {
+		t.Errorf("revision of version 2 = %d, want 11", got)
+	}
+	if got := d.revisionFor(0); got != 11 {
+		t.Errorf("revision of no version = %d, want 11", got)
+	}
+	if _, _, changed := d.update("one\nTWO\n", 12); changed {
+		t.Error("the same text changed")
+	}
+	if d.Revision != 12 {
+		t.Errorf("revision after the same text = %d, want 12", d.Revision)
+	}
+}
+
+func TestURIRoundTrip(t *testing.T) {
+	path := t.TempDir() + "/a file.go"
+	uri := PathToURI(path)
+	if !strings.HasPrefix(uri, "file://") {
+		t.Fatalf("uri = %s", uri)
+	}
+	if got := URIToPath(uri); got != path {
+		t.Fatalf("URIToPath(PathToURI(%q)) = %q", path, got)
+	}
+}
+
+// TestLSPHelperProcess is the fake language server: the client tests start
+// the test binary again with the environment set, and it serves the
+// protocol on stdio.
+func TestLSPHelperProcess(t *testing.T) {
+	if os.Getenv("GT_LSP_HELPER") != "1" {
+		return
+	}
+	serveFake()
+	os.Exit(0)
+}
+
+func serveFake() {
+	r := bufio.NewReader(os.Stdin)
+	docs := map[string]string{}
+	for {
+		body, err := readMessage(r)
+		if err != nil {
+			return
+		}
+		var m rpcMessage
+		if err := json.Unmarshal(body, &m); err != nil {
+			return
+		}
+		hasID := len(m.ID) > 0 && string(m.ID) != "null"
+		switch m.Method {
+		case "initialize":
+			fakeReply(m.ID, map[string]any{
+				"capabilities": map[string]any{
+					"positionEncoding": "utf-16",
+					"textDocumentSync": map[string]any{
+						"openClose": true,
+						"change":    2,
+						"save":      map[string]any{"includeText": true},
+					},
+					"completionProvider": map[string]any{"triggerCharacters": []string{"."}},
+					"hoverProvider":      true,
+					"definitionProvider": true,
+				},
+				"serverInfo": map[string]any{"name": "fake", "version": "1"},
+			})
+		case "shutdown":
+			fakeReply(m.ID, nil)
+		case "exit":
+			return
+		case "textDocument/didOpen":
+			var p DidOpenTextDocumentParams
+			_ = json.Unmarshal(m.Params, &p)
+			docs[p.TextDocument.URI] = p.TextDocument.Text
+			fakeDiagnostics(p.TextDocument.URI, p.TextDocument.Version, p.TextDocument.Text)
+		case "textDocument/didChange":
+			var p DidChangeTextDocumentParams
+			_ = json.Unmarshal(m.Params, &p)
+			text := docs[p.TextDocument.URI]
+			if len(p.ContentChanges) > 0 {
+				text = applyFakeChange(text, p.ContentChanges)
+			}
+			docs[p.TextDocument.URI] = text
+			fakeDiagnostics(p.TextDocument.URI, p.TextDocument.Version, text)
+		case "textDocument/didClose":
+			var p DidCloseTextDocumentParams
+			_ = json.Unmarshal(m.Params, &p)
+			delete(docs, p.TextDocument.URI)
+		case "textDocument/completion":
+			fakeReply(m.ID, CompletionList{Items: []CompletionItem{{
+				Label:            "Println",
+				Kind:             CompletionFunction,
+				Detail:           "func Println",
+				Documentation:    MarkupContent{Kind: "markdown", Value: "prints"},
+				InsertText:       "Println",
+				InsertTextFormat: InsertTextPlain,
+				TextEdit: &TextEdit{
+					Range:   Range{Start: Position{0, 0}, End: Position{0, 0}},
+					NewText: "Println",
+				},
+			}}})
+		case "textDocument/hover":
+			fakeReply(m.ID, map[string]any{
+				"contents": map[string]any{"kind": "markdown", "value": "**fake hover**"},
+				"range":    map[string]any{"start": map[string]int{"line": 0, "character": 0}, "end": map[string]int{"line": 0, "character": 3}},
+			})
+		case "textDocument/definition":
+			var p DefinitionParams
+			_ = json.Unmarshal(m.Params, &p)
+			fakeReply(m.ID, []Location{{
+				URI: p.TextDocument.URI,
+				Range: Range{
+					Start: Position{Line: 1, Character: 0},
+					End:   Position{Line: 1, Character: 4},
+				},
+			}})
+		default:
+			if hasID {
+				fakeReplyError(m.ID, -32601, "method not found: "+m.Method)
+			}
+		}
+	}
+}
+
+func applyFakeChange(text string, changes []TextDocumentContentChangeEvent) string {
+	for _, ch := range changes {
+		if ch.Range == nil {
+			text = ch.Text
+			continue
+		}
+		start := OffsetAt(text, UTF16, ch.Range.Start)
+		end := OffsetAt(text, UTF16, ch.Range.End)
+		text = text[:start] + ch.Text + text[end:]
+	}
+	return text
+}
+
+func fakeDiagnostics(uri string, version int, text string) {
+	at := strings.Index(text, "bad")
+	var ds []map[string]any
+	if at >= 0 {
+		start := PositionAt(text, UTF16, at)
+		end := PositionAt(text, UTF16, at+3)
+		ds = append(ds, map[string]any{
+			"range":    map[string]any{"start": start, "end": end},
+			"severity": 1,
+			"source":   "fake",
+			"message":  "bad is undeclared",
+		})
+	}
+	fakeNotify("textDocument/publishDiagnostics", map[string]any{
+		"uri":         uri,
+		"version":     version,
+		"diagnostics": ds,
+	})
+}
+
+func fakeSend(v any) {
+	body, _ := json.Marshal(v)
+	fmt.Fprintf(os.Stdout, "Content-Length: %d\r\n\r\n%s", len(body), body)
+}
+
+func fakeReply(id json.RawMessage, result any) {
+	fakeSend(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
+}
+
+func fakeReplyError(id json.RawMessage, code int, message string) {
+	fakeSend(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": message}})
+}
+
+func fakeNotify(method string, params any) {
+	fakeSend(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+}
+
+func TestLanguageIDForPath(t *testing.T) {
+	tests := map[string]string{
+		"main.go": "go",
+		"a.py":    "python",
+		"b.PYI":   "python",
+		"c.txt":   "",
+	}
+	for path, want := range tests {
+		got, ok := LanguageIDForPath(path)
+		if got != want || ok != (want != "") {
+			t.Errorf("LanguageIDForPath(%q) = %q, %v, want %q", path, got, ok, want)
+		}
+	}
+}

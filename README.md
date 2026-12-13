@@ -196,6 +196,17 @@ Anything after `--` is forwarded to pi, for example:
   download it once into `~/Library/Caches/mygo/natives`, so `mygo.json` sets
   macOS's `minimumSystemVersion` to 13.0. A pane whose terminal cannot start
   says why in place of the shell.
+- **Language servers.** An editor file that has a language server gets
+  completions (`⌃Space`, or as a word is typed), hovers as the pointer rests
+  on a symbol, go-to-definition (`F12` or `⌘`-click), diagnostics from the
+  server, and a save notification. Go files use `gopls`, one server per
+  Go module, started when the first file of the module opens; `GT_GOPLS`
+  names another executable. Python files use `ty server`, one server per
+  project (`pyproject.toml`, `setup.py`, or `setup.cfg`), started when the
+  first file of the project opens; `GT_TY` names another executable.
+  Files without a server, and copies cut short at
+  512 KiB, stay with the editor alone. The client is package
+  `github.com/turnon/gt/lsp`.
 - **Composer.** Type a prompt and press `⌘↩` (Ctrl+Enter elsewhere) or click
   **Send**. While pi works, **Stop** aborts the run, and sending again steers
   the current run instead of rejecting the message. Each conversation pane
