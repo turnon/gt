@@ -80,7 +80,7 @@ func (a *app) stopTerminals(sel func(paneKey) bool) {
 func (a *app) terminalBody(key paneKey) {
 	term, msg := a.terminalAt(key)
 	if term == nil {
-		ui.Column().Style(s.Gap(4)).Children(func() {
+		ui.Column().Style(s.Gap(4), s.Padding(6, 10)).Children(func() {
 			ui.Text("The terminal could not start.").Style(emptyHead)
 			ui.Text(msg).Style(termErrText)
 		})

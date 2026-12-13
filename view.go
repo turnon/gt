@@ -19,6 +19,10 @@ var suggestions = []string{
 	"Run the tests and fix failures",
 }
 
+// closeIcon is the cross that closes a tag, as the single image view's
+// tags close with: under the pointer it turns red.
+var closeIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`))
+
 var (
 	page           = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
 	header         = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.Padding(6, 10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
@@ -26,15 +30,18 @@ var (
 	tabStyle       = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(6, 10), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
 	tabText        = s.Of(s.FontSize(13), s.MaxLines(1), s.MaxWidth(220))
 	tabClose       = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
-	editorTagList  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX), s.Padding(0, 0, 7, 0))
-	editorTag      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(3, 8), s.Radius(6), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
-	editorTagText  = s.Of(s.FontSize(12), s.MaxLines(1), s.MaxWidth(160))
+	paneHeaderBar  = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(26), s.Overflow(s.ClipX), s.Background(s.Palette.Surface))
+	paneHeaderLine = s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border), s.ZIndex(-1))
+	statusRow      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Grow(1), s.MinWidth(0), s.Padding(0, 10))
+	editorTagList  = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
+	editorTag      = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(editorTagWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
+	editorTagFace  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(3, 8, 3, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
+	editorTagText  = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
 	editorTagDirty = s.Of(s.FontSize(9), s.TextColor(s.Palette.Accent), s.MaxLines(1))
-	editorTagClose = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
+	editorTagClose = s.Of(s.Padding(2, 4), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
 	addTabButton   = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
-	pane           = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(6), s.Padding(10), s.Background(s.Palette.Background))
-	paneHeaderRow  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.Overflow(s.ClipX))
-	paneMenuButton = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted))
+	pane           = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(s.Palette.Background))
+	paneMenuButton = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.AlignSelf(s.Center))
 	mainEmpty      = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
 	workspaceList  = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
 	workspaceRoot  = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
@@ -259,7 +266,9 @@ func (a *app) splitSize(tabID int, key string, children int) *ui.Signal[float32]
 }
 
 // pane makes one sub-window of the layout: a column carrying the menu
-// button that splits or closes it.
+// button that splits or closes it. It has no padding of its own, so that
+// what it shows reaches its edges, as the single image view's tags and
+// photo do: each body pads its content as it needs.
 func (a *app) pane(tabID int, node layoutNode) {
 	key := paneKey{tab: tabID, cell: node.ID}
 	el := ui.Column().Style(pane).Label(node.Type)
@@ -283,50 +292,52 @@ func (a *app) pane(tabID int, node layoutNode) {
 	})
 }
 
-// paneHeader is a sub-window's title bar: the open files of an editor
-// pane, the status bar of a conversation, and the menu button that splits
-// or closes the pane. A pane with neither shows no bar.
+// paneHeader is a sub-window's bar: the tags of an editor pane, the status
+// bar of a conversation, and the menu button that splits or closes the
+// pane, on the face the header has with the line along its bottom. A pane
+// with none of them shows no bar.
 func (a *app) paneHeader(node layoutNode, key paneKey, paneEl ui.Element) {
-	if node.Type == paneConversation {
-		a.conversationHeader(node, key, paneEl)
-		return
-	}
 	hasMenu := key.tab != 0 && key.cell != ""
-	if node.Type != paneEditor && !hasMenu {
+	if node.Type != paneEditor && node.Type != paneConversation && !hasMenu {
 		return
 	}
-	ui.Row().Style(paneHeaderRow).Children(func() {
-		if node.Type == paneEditor {
+	bar := ui.Row().Style(paneHeaderBar)
+	bar.Children(func() {
+		ui.Box().Style(paneHeaderLine).IgnoreInput(true)
+		switch node.Type {
+		case paneEditor:
+			// The tag showing takes the pane's background and covers the
+			// line, so that it looks one with the file below, as a tab bar
+			// does.
 			a.editorTags(key)
-		} else {
+		case paneConversation:
+			a.conversationHeader(key)
+		default:
 			ui.Spacer()
 		}
-		if !hasMenu {
-			return
-		}
-		ui.Button("⋯").Style(paneMenuButton).Label(node.Type + " pane menu").
-			PopoverMenuButton(func(m *ui.Menu) { a.paneMenu(m, key, node.Type) })
-	})
-}
-
-// conversationHeader is a conversation pane's title bar: the status bar of
-// its agent, so that the next turn is aimed from the top of the pane, and
-// the menu button that splits or closes it. The model, thinking, and
-// session menus open below it, from the top of the sub-window.
-func (a *app) conversationHeader(node layoutNode, key paneKey, paneEl ui.Element) {
-	g := a.agentAt(key)
-	row := ui.Row().Style(paneHeaderRow)
-	row.Children(func() {
-		a.statusArea(g)
-		if key.tab != 0 && key.cell != "" {
+		if hasMenu {
 			ui.Button("⋯").Style(paneMenuButton).Label(node.Type + " pane menu").
 				PopoverMenuButton(func(m *ui.Menu) { a.paneMenu(m, key, node.Type) })
 		}
 	})
-	sh := a.sheetsAt(key)
-	a.modelSheet(g, row, paneEl, sh.model, sh.query)
-	a.thinkingSheet(g, row, paneEl, sh.thinking)
-	a.sessionSheet(g, row, paneEl, sh.session)
+	if node.Type == paneConversation {
+		g := a.agentAt(key)
+		sh := a.sheetsAt(key)
+		a.modelSheet(g, bar, paneEl, sh.model, sh.query)
+		a.thinkingSheet(g, bar, paneEl, sh.thinking)
+		a.sessionSheet(g, bar, paneEl, sh.session)
+	}
+}
+
+// conversationHeader is the status bar of a conversation pane's agent, so
+// that the next turn is aimed from the top of the pane. The model,
+// thinking, and session menus open below it, from the top of the
+// sub-window.
+func (a *app) conversationHeader(key paneKey) {
+	g := a.agentAt(key)
+	ui.Row().Style(statusRow).Children(func() {
+		a.statusArea(g)
+	})
 }
 
 // paneMenu is the context menu of a sub-window: split it on a side, or
@@ -373,15 +384,23 @@ func (a *app) conversationBody(key paneKey) {
 	}
 }
 
+// editorTagWidth is how wide a tag of an editor pane is, whatever the
+// length of the file's name: the name cuts with an ellipsis.
+const editorTagWidth = 150
+
 // editorTags is the strip of open files in an editor pane's header: one
-// tag per file, the chosen one checked, each with the cross that closes
-// it. The strip scrolls sideways when the tags need more room than the
-// pane has. Choosing or pressing a tag makes the pane the last one viewed.
+// tag per file, the chosen one sharing the pane's background and marked
+// with the accent along its top, each with the cross that closes it. A
+// line on a tag's right sets it apart from the tag beside it. The strip
+// scrolls sideways when the tags need more room than the pane has.
+// Choosing or pressing a tag makes the pane the last one viewed.
 func (a *app) editorTags(key paneKey) {
 	ek := a.editorKeyAt(key)
 	p := a.editors.paneAt(ek)
 	tabs := ui.TabsBase(p.Active)
-	tabs.List.Style(editorTagList).KeepScrollbars(true).TrackScroll(p.TagScroll).Children(func() {
+	tabs.List.Style(editorTagList).KeepScrollbars(true).TrackScroll(p.TagScroll).
+		ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 4, ThumbWidth: 4, MinLength: 24}).
+		ScrollbarAxes(true, false).Children(func() {
 		ui.For(p.Tabs, func(f *editorTab) string { return f.Path }, func(f *editorTab) {
 			el := tabs.Tab().Style(editorTag).Label("Open " + f.Name).Tooltip(func() string {
 				if f.Deleted.Get() {
@@ -395,18 +414,25 @@ func (a *app) editorTags(key paneKey) {
 				}
 			})
 			el.Children(func() {
-				ui.Show(f.Modified, func() {
-					ui.Text("●").Label("Unsaved changes").Style(editorTagDirty)
+				// The accent runs along the top of the tag showing, over the
+				// face both its name and its cross sit on.
+				ui.Row().Style(s.Of(editorTagFace, s.When(func() bool { return p.activeTab() == f }, s.BorderColor(s.Palette.Accent)))).Children(func() {
+					ui.Show(f.Modified, func() {
+						ui.Text("●").Label("Unsaved changes").Style(editorTagDirty)
+					})
+					ui.Text(f.Name).Style(editorTagText, editorTagDeleted(f, s.Palette.Text))
+					ui.Button("").Style(editorTagClose).Label("Close " + f.Name).
+						Tooltip(func() string {
+							if f.Modified.Get() {
+								return "Close " + f.Name + " (unsaved changes)"
+							}
+							return "Close " + f.Name
+						}).
+						OnClick(func() { a.askCloseEditorFile(ek, slices.Index(p.Tabs.Peek(), f)) }).
+						Children(func() {
+							ui.Icon(closeIcon).Style(s.Width(10), s.Height(10))
+						})
 				})
-				ui.Text(f.Name).Style(editorTagText, editorTagDeleted(f))
-				ui.Button("×").Style(editorTagClose).Label("Close " + f.Name).
-					Tooltip(func() string {
-						if f.Modified.Get() {
-							return "Close " + f.Name + " (unsaved changes)"
-						}
-						return "Close " + f.Name
-					}).
-					OnClick(func() { a.askCloseEditorFile(ek, slices.Index(p.Tabs.Peek(), f)) })
 			})
 		})
 	})
@@ -423,18 +449,18 @@ func (a *app) editorBody(key paneKey) {
 	body.Children(func() {
 		tab := p.activeTab()
 		if tab == nil {
-			ui.Text("Select a file in the tree.").Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted))
+			ui.Text("Select a file in the tree.").Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted), s.Padding(6, 10))
 			return
 		}
-		ui.Text(tab.Path).Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted), editorTagDeleted(tab))
+		ui.Text(tab.Path).Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted), s.Padding(6, 10, 0, 10), editorTagDeleted(tab, s.Palette.TextMuted))
 		ui.Show(func() bool { return tab.Err.Get() != "" }, func() {
-			ui.Text(tab.Err).Style(errorText)
+			ui.Text(tab.Err).Style(errorText, s.Padding(0, 10))
 		})
 		ui.Show(func() bool { return tab.Truncated.Get() }, func() {
-			ui.Text("This file is larger than 512 KiB; showing a read-only copy.").Style(small)
+			ui.Text("This file is larger than 512 KiB; showing a read-only copy.").Style(small, s.Padding(0, 10))
 		})
 		ui.Show(tab.Deleted, func() {
-			ui.Text("This file was deleted from disk; saving writes it again.").Style(errorText)
+			ui.Text("This file was deleted from disk; saving writes it again.").Style(errorText, s.Padding(0, 10))
 		})
 		// The tag's mark follows the buffer's saved text, as undo can take an
 		// edit back to it. Moving the caret or editing also makes the pane the
@@ -501,7 +527,7 @@ func (a *app) workspaceTree() {
 		return slices.Equal(x, y)
 	})
 	ui.Show(func() bool { return len(roots.Get()) == 0 }, func() {
-		ui.Column().Style(s.Gap(2)).Children(func() {
+		ui.Column().Style(s.Gap(2), s.Padding(6, 10)).Children(func() {
 			ui.Text("No workspaces").Style(emptyHead)
 			ui.Text("Add a workspace with the + in the header").Style(emptySub)
 		})
@@ -567,14 +593,15 @@ func changeColor(c fileChange) s.Color {
 }
 
 // editorTagDeleted marks a file deleted from disk: its name red and struck
-// through, as editors show a file that is gone.
-func editorTagDeleted(f *editorTab) s.Attr {
+// through, as editors show a file that is gone, and none its color while
+// it is there.
+func editorTagDeleted(f *editorTab, none s.Color) s.Attr {
 	return s.Of(
 		s.TextColor(func() s.Color {
 			if f.Deleted.Get() {
 				return s.Palette.Danger
 			}
-			return s.Palette.TextMuted
+			return none
 		}),
 		s.Strikethrough(func() bool { return f.Deleted.Get() }),
 		s.DecorationColor(s.Palette.Danger),
