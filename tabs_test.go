@@ -290,6 +290,45 @@ func TestLayoutPlacesSubWindows(t *testing.T) {
 	}
 }
 
+// TestLayoutPanesShareOneDivider is the doubled border the panes used to
+// have: each drew its own border, so siblings met in a 2 DIP line. The
+// split draws the one line, and the panes draw none.
+func TestLayoutPanesShareOneDivider(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneConversation},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	left, ok := tt.AccessByRole(ui.RoleGroup, "tree")
+	if !ok {
+		t.Fatalf("no tree pane in %q", tt.Texts())
+	}
+	right, ok := tt.AccessByRole(ui.RoleGroup, "conversation")
+	if !ok {
+		t.Fatalf("no conversation pane in %q", tt.Texts())
+	}
+	l, r := left.Bounds, right.Bounds
+	if gap := r.X - (l.X + l.W); gap != 1 {
+		t.Errorf("the panes are %v DIPs apart, want the 1 DIP divider: tree %v, conversation %v", gap, l, r)
+	}
+	if l.X != 0 || r.X+r.W != 980 {
+		t.Errorf("the panes do not reach the window's edges: tree %v, conversation %v", l, r)
+	}
+	if l.Y != r.Y || l.H != r.H {
+		t.Errorf("side by side panes differ: tree %v, conversation %v", l, r)
+	}
+}
+
 func TestLayoutSplitsThreePanes(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()

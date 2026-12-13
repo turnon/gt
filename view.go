@@ -32,7 +32,7 @@ var (
 	editorTagDirty = s.Of(s.FontSize(9), s.TextColor(s.Palette.Accent), s.MaxLines(1))
 	editorTagClose = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
 	addTabButton   = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
-	pane           = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(6), s.Padding(10), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	pane           = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(6), s.Padding(10), s.Background(s.Palette.Background))
 	paneHeaderRow  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.Overflow(s.ClipX))
 	paneMenuButton = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted))
 	mainEmpty      = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
@@ -196,7 +196,7 @@ func (a *app) renderLayout(root layoutNode, tabID int) {
 		})
 		return
 	}
-	ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Padding(8))).Children(func() {
+	ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))).Children(func() {
 		a.renderLayoutNode(root, tabID)
 	})
 }
@@ -235,7 +235,11 @@ func (a *app) renderLayoutChildren(tabID int, key string, children []layoutNode,
 		split = ui.SplitPercent(size, func() { a.renderLayoutNode(first, tabID) }, second)
 	}
 	split.Style(s.Width(s.Fill), s.Height(s.Fill))
-	split.Gap(8).Reset(float32(100) / float32(len(children)))
+	// The split draws its own 1 DIP line between the panes, and the panes
+	// draw no border of their own: a border on each would double to two
+	// DIPs where siblings meet. The line still shows where a drag on the
+	// divider lands, and is the divider's only width.
+	split.Reset(float32(100) / float32(len(children)))
 }
 
 // splitSize is the divider size of one split, kept across redraws so a
