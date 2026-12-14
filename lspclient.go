@@ -504,10 +504,13 @@ func (m *languageServers) hover(f *editorTab, req editor.HoverRequest) {
 }
 
 // definition asks where the symbol at offset is defined, and reveals it.
-func (m *languageServers) definition(f *editorTab, offset int) {
+// On the definition itself, where F12 would stay put, it asks for the
+// symbol's references instead, showing its callers.
+func (m *languageServers) definition(f *editorTab, key editorKey, offset int) {
 	if m == nil || f == nil {
 		return
 	}
+	gen := m.app.beginReference()
 	s := m.serverFor(f)
 	if s == nil {
 		return
@@ -526,7 +529,77 @@ func (m *languageServers) definition(f *editorTab, offset int) {
 			return
 		}
 		enc := c.Encoding()
+		if definitionIsSelf(c, path, loc, offset) {
+			m.referencesWith(c, f, key, path, offset, enc, gen)
+			return
+		}
 		m.app.post(func() { m.app.revealDefinition(target, loc.Range.Start, enc) })
+	})
+}
+
+// definitionIsSelf reports whether a definition location is the symbol at
+// offset itself, so that going to it would not move.
+func definitionIsSelf(c *lsp.Client, path string, loc lsp.Location, offset int) bool {
+	if lsp.URIToPath(loc.URI) != path {
+		return false
+	}
+	start, ok := c.Offset(path, loc.Range.Start)
+	if !ok {
+		return false
+	}
+	end, ok := c.Offset(path, loc.Range.End)
+	if !ok {
+		return false
+	}
+	return start <= offset && offset <= end
+}
+
+// references asks where the symbol at offset is referenced, and shows the
+// callers grouped by file in a layer over the editor pane key names.
+func (m *languageServers) references(f *editorTab, key editorKey, offset int) {
+	if m == nil || f == nil {
+		return
+	}
+	gen := m.app.beginReference()
+	s := m.serverFor(f)
+	if s == nil {
+		return
+	}
+	path := f.Path
+	s.enqueue(func(c *lsp.Client) {
+		m.referencesWith(c, f, key, path, offset, c.Encoding(), gen)
+	})
+}
+
+// referencesWith asks a server for references on its queue, reads the
+// referenced files off the main thread, and shows them unless a newer
+// lookup has since started.
+func (m *languageServers) referencesWith(c *lsp.Client, f *editorTab, key editorKey, path string, offset int, enc lsp.PositionEncoding, gen int) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	locs, err := c.References(ctx, path, offset, false)
+	if err != nil {
+		return
+	}
+	if len(locs) == 0 {
+		m.app.post(func() {
+			if gen != m.app.referenceGen {
+				return
+			}
+			m.app.toast("No references found")
+		})
+		return
+	}
+	res := buildReferences(f.Root, locs, enc)
+	m.app.post(func() {
+		if gen != m.app.referenceGen {
+			return
+		}
+		p := m.app.editors.pane(key)
+		if p == nil || p.activeTab() != f {
+			return
+		}
+		m.app.showReferences(key, f, res)
 	})
 }
 

@@ -263,6 +263,9 @@ func (c ServerCapabilities) HasHover() bool { return ProviderEnabled(c.HoverProv
 // HasDefinition reports whether the server offers definitions.
 func (c ServerCapabilities) HasDefinition() bool { return ProviderEnabled(c.DefinitionProvider) }
 
+// HasReferences reports whether the server offers references.
+func (c ServerCapabilities) HasReferences() bool { return ProviderEnabled(c.ReferencesProvider) }
+
 // HasCompletion reports whether the server offers completions.
 func (c ServerCapabilities) HasCompletion() bool { return c.CompletionProvider != nil }
 
@@ -621,6 +624,18 @@ type HoverParams = TextDocumentPositionParams
 
 // DefinitionParams asks where the symbol at a position is defined.
 type DefinitionParams = TextDocumentPositionParams
+
+// ReferenceContext says what a references request includes.
+type ReferenceContext struct {
+	IncludeDeclaration bool `json:"includeDeclaration"`
+}
+
+// ReferenceParams asks where the symbol at a position is referenced.
+type ReferenceParams struct {
+	TextDocument TextDocumentIdentifier `json:"textDocument"`
+	Position     Position               `json:"position"`
+	Context      ReferenceContext       `json:"context"`
+}
 
 // FormattingOptions are the editor's formatting preferences.
 type FormattingOptions struct {

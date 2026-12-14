@@ -98,6 +98,9 @@ var (
 	dialogTitle      = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
 	infoText         = s.Of(s.FontSize(13), s.LineHeight(1.5))
 	diffLayer        = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.Height(diffPeekHeight), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
+	referencesLayer  = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.Height(diffPeekHeight), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10, 0, 0, 0), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
+	referencePane    = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(0), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
+	referenceList    = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(1))
 )
 
 // The diff layer shows ten lines of its text at most, centered in its
@@ -144,6 +147,10 @@ func (a *app) view() {
 		})
 	})
 	ui.Shortcut(0, ui.KeyEscape, func() {
+		if a.referenceOpen.Peek() {
+			a.closeReferences()
+			return
+		}
 		a.withAgent(func(g *pi.Agent) {
 			if g.Busy.Peek() {
 				g.Abort()
@@ -321,6 +328,7 @@ func (a *app) pane(tabID int, node layoutNode) {
 		case paneEditor:
 			a.editorBody(key)
 			a.editorDiffLayer(key)
+			a.editorReferencesLayer(key)
 		case paneTerminal:
 			a.terminalBody(key)
 		case paneNew:

@@ -206,8 +206,18 @@ Anything after `--` is forwarded to pi, for example:
   says why in place of the shell.
 - **Language servers.** An editor file that has a language server gets
   completions (`⌃Space`, or as a word is typed), hovers as the pointer rests
-  on a symbol, go-to-definition (`F12` or `⌘`-click), diagnostics from the
-  server, and a save notification. Go files use `gopls`, one server per
+  on a symbol, go-to-definition (`F12` or `⌘`-click), go-to-references
+  (`⇧F12`, or **Find References** in the context menu), diagnostics from the
+  server, and a save notification. Pressing `F12` on a definition itself
+  also asks for its references, so `F12` on a caller jumps to the callee and
+  `F12` there lists its callers. One caller jumps straight to it; several
+  open in a layer over the editor, with the callers grouped by file on the
+  right and an editable editor on the left showing the selected caller's
+  file with the caller selected, flush against the tree and split by a
+  divider the user can drag. Choosing another caller previews it;
+  double-clicking the preview editor or a caller line closes the layer and
+  jumps there, keeping unsaved preview edits as open tags. Escape or `×`
+  closes the layer, as does switching files. Go files use `gopls`, one server per
   Go module, started when the first file of the module opens; `GT_GOPLS`
   names another executable. Python files use `ty server`, one server per
   project (`pyproject.toml`, `setup.py`, or `setup.cfg`), started when the
@@ -309,6 +319,7 @@ templates keep working.
 | `workspaces.go` | `~/.gt97.json` tabs, workspaces, layouts, and the file tree |
 | `treeSearch.go` | tree pane views: search and replace across the workspace |
 | `tabs.go` | tabs: opening, closing with confirmation, persistence, and the editor load |
+| `references.go` | go-to-references: the callers tree and preview layer |
 | `layout.go` | layout tree: splits, ids, normalization, and removing a pane |
 | `view.go` | native UI: tabs, panes, transcript, composer, bars, dialogs |
 | `extension.go` | extension dialogs and their queue |

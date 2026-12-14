@@ -511,6 +511,26 @@ func (c *Client) Definition(ctx context.Context, path string, offset int) ([]Loc
 	return decodeLocations(raw)
 }
 
+// References are the locations the symbol at a byte offset of an open
+// document is referenced at. The declaration is left out unless
+// includeDeclaration is set.
+func (c *Client) References(ctx context.Context, path string, offset int, includeDeclaration bool) ([]Location, error) {
+	doc, ok := c.Document(path)
+	if !ok {
+		return nil, ErrDocumentNotOpen
+	}
+	params := ReferenceParams{
+		TextDocument: TextDocumentIdentifier{URI: doc.URI},
+		Position:     doc.Position(offset),
+		Context:      ReferenceContext{IncludeDeclaration: includeDeclaration},
+	}
+	var raw json.RawMessage
+	if err := c.conn.Request(ctx, "textDocument/references", params, &raw); err != nil {
+		return nil, err
+	}
+	return decodeLocations(raw)
+}
+
 // DocumentSymbols asks for a document's symbols, for a client's own
 // outline.
 func (c *Client) DocumentSymbols(ctx context.Context, path string) (json.RawMessage, error) {

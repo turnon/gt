@@ -308,24 +308,9 @@ func (a *app) watchSelectedFile() {
 // shown cut short.
 const editorReadLimit = 512 * 1024
 
-// openEditorFile shows path in the editor pane the user viewed or edited
-// last, as a new tag when it is not open there yet, and as the one chosen
-// when it is.
-func (a *app) openEditorFile(path string) {
-	key, ok := a.fileEditorKey()
-	if !ok {
-		return
-	}
-	a.editors.remember(key)
-	p := a.editors.paneAt(key)
-	tabs := p.Tabs.Peek()
-	for i, open := range tabs {
-		if open.Path == path {
-			p.Active.Set(i)
-			return
-		}
-	}
-
+// newEditorTab makes an editor tag for path in the editor pane key names,
+// with its language server and editor callbacks wired up.
+func (a *app) newEditorTab(key editorKey, path string) *editorTab {
 	name := filepath.Base(path)
 	f := &editorTab{
 		Path:      path,
@@ -347,10 +332,55 @@ func (a *app) openEditorFile(path string) {
 	// as Git's gutter marks it.
 	f.State.OnGutterClick = func(line int) { a.showEditorDiff(key, f, line) }
 	// The language server of the file, when it has one, answers what the
-	// editor asks of it: completions, hovers and definitions.
+	// editor asks of it: completions, hovers, definitions and references.
 	f.State.OnCompletion = func(req editor.CompletionRequest) { a.languageServers.complete(f, req) }
 	f.State.OnHover = func(req editor.HoverRequest) { a.languageServers.hover(f, req) }
-	f.State.OnDefinition = func(offset int) { a.languageServers.definition(f, offset) }
+	f.State.OnDefinition = func(offset int) { a.languageServers.definition(f, key, offset) }
+	f.State.OnInput = func(ev editor.InputEvent) bool {
+		// A double click in the references preview goes to the caller it
+		// shows, closing the layer.
+		if ev.Kind == editor.InputPointerDown && ev.Button == 0 && ev.Clicks == 2 &&
+			a.referenceOpen.Peek() && f.State == a.referencePreview.Peek() {
+			a.openReferenceSelection()
+			return true
+		}
+		if ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyEscape &&
+			a.referenceOpen.Peek() && f.State == a.referencePreview.Peek() {
+			a.closeReferences()
+			return true
+		}
+		if ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyF12 && ev.Mods == ui.Shift {
+			a.languageServers.references(f, key, f.State.Cursor())
+			return true
+		}
+		return false
+	}
+	f.State.ContextMenu = func(m *ui.Menu) {
+		m.Item("Find References").Shortcut(ui.Shift, ui.KeyF12).OnClick(func() {
+			a.languageServers.references(f, key, f.State.Cursor())
+		})
+	}
+	return f
+}
+
+// openEditorFile shows path in the editor pane the user viewed or edited
+// last, as a new tag when it is not open there yet, and as the one chosen
+// when it is.
+func (a *app) openEditorFile(path string) {
+	key, ok := a.fileEditorKey()
+	if !ok {
+		return
+	}
+	a.editors.remember(key)
+	p := a.editors.paneAt(key)
+	tabs := p.Tabs.Peek()
+	for i, open := range tabs {
+		if open.Path == path {
+			p.Active.Set(i)
+			return
+		}
+	}
+	f := a.newEditorTab(key, path)
 	next := make([]*editorTab, 0, len(tabs)+1)
 	next = append(next, tabs...)
 	next = append(next, f)
@@ -566,9 +596,13 @@ func (a *app) failEditorFile(f *editorTab, msg string) {
 	f.State.Refresh()
 }
 
-// saveActiveEditor saves the file of the editor pane, as ⌘S does.
+// saveActiveEditor saves the file of the editor pane, as ⌘S does, or the
+// file the references preview is editing while its layer shows.
 func (a *app) saveActiveEditor() {
 	f := a.activeEditorTab()
+	if a.referenceOpen.Peek() && a.referencePreviewTab != nil {
+		f = a.referencePreviewTab
+	}
 	if f == nil || !f.State.Buffer.Modified() {
 		return
 	}

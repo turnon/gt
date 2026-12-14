@@ -173,6 +173,32 @@ type app struct {
 	diffTab   *editorTab
 	diffKey   editorKey
 
+	// referenceOpen shows the references layer over the editor pane
+	// referenceKey names, for the file referenceSource: referenceRoots is
+	// the callers grouped by file, referenceSel the selected caller,
+	// referenceExpanded the files open in its tree, referencePreview the
+	// read-only editor of the selected caller, and referenceSummary and
+	// referencePreviewLabel the texts its header shows. referenceGen tells
+	// a newer lookup from one that finished after it.
+	referenceOpen         *ui.Signal[bool]
+	referenceKey          *ui.Signal[editorKey]
+	referenceSource       *ui.Signal[*editorTab]
+	referenceRoots        *ui.Signal[[]*referenceNode]
+	referenceSel          *ui.Signal[string]
+	referenceExpanded     *ui.Set[string]
+	referencePreview      *ui.Signal[*editor.State]
+	referencePreviewTab   *editorTab
+	referenceTabs         map[string]*editorTab
+	referenceEdited       map[string]bool
+	referenceInitial      map[string]uint64
+	referenceSummary      *ui.Signal[string]
+	referencePreviewLabel *ui.Signal[string]
+	referenceHits         map[string]*referenceHit
+	referenceFiles        map[string]string
+	referencePreviewKey   string
+	referenceSplit        *ui.Signal[float32]
+	referenceGen          int
+
 	// pending is the extension dialog showing, and uiQueue the ones waiting
 	// their turn, each tied to the agent that asked.
 	pending *ui.Signal[*uiAsk]
@@ -216,36 +242,49 @@ type uiAsk struct {
 
 func newApp(cfg config) *app {
 	a := &app{
-		cfg:              cfg,
-		autoStart:        true,
-		md:               markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
-		agents:           map[paneKey]*pi.Agent{},
-		lists:            map[*pi.Agent]*ui.ListElement[*pi.Entry, int]{},
-		composers:        map[*pi.Agent]*ui.TextAreaElement{},
-		splitSizes:       map[paneKey]*ui.Signal[float32]{},
-		infoOpen:         ui.NewSignal(false),
-		infoTitle:        ui.NewSignal(""),
-		infoBody:         ui.NewSignal(""),
-		nameOpen:         ui.NewSignal(false),
-		nameDraft:        ui.NewSignal(""),
-		pickOpen:         ui.NewSignal(false),
-		pickTitle:        ui.NewSignal(""),
-		pickItems:        ui.NewSignalFunc[[]pi.PickItem](nil, nil),
-		sheets:           map[paneKey]*paneSheets{},
-		treePanes:        map[paneKey]*treePane{},
-		closePaneOpen:    ui.NewSignal(false),
-		closePaneTitle:   ui.NewSignal(""),
-		closePaneMessage: ui.NewSignal(""),
-		closeFileOpen:    ui.NewSignal(false),
-		closeFileTitle:   ui.NewSignal(""),
-		closeFileMessage: ui.NewSignal(""),
-		diffOpen:         ui.NewSignal(false),
-		workspaceRoots:   ui.NewSignalFunc[[]*fileNode](nil, nil),
-		filesExpanded:    ui.NewSet[string](),
-		fileSel:          ui.NewSignal(""),
-		gitStatus:        ui.NewSignalFunc[map[string]fileChange](map[string]fileChange{}, nil),
-		watches:          map[string]*workspaceWatch{},
-		pending:          ui.NewSignal[*uiAsk](nil),
+		cfg:                   cfg,
+		autoStart:             true,
+		md:                    markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
+		agents:                map[paneKey]*pi.Agent{},
+		lists:                 map[*pi.Agent]*ui.ListElement[*pi.Entry, int]{},
+		composers:             map[*pi.Agent]*ui.TextAreaElement{},
+		splitSizes:            map[paneKey]*ui.Signal[float32]{},
+		infoOpen:              ui.NewSignal(false),
+		infoTitle:             ui.NewSignal(""),
+		infoBody:              ui.NewSignal(""),
+		nameOpen:              ui.NewSignal(false),
+		nameDraft:             ui.NewSignal(""),
+		pickOpen:              ui.NewSignal(false),
+		pickTitle:             ui.NewSignal(""),
+		pickItems:             ui.NewSignalFunc[[]pi.PickItem](nil, nil),
+		sheets:                map[paneKey]*paneSheets{},
+		treePanes:             map[paneKey]*treePane{},
+		closePaneOpen:         ui.NewSignal(false),
+		closePaneTitle:        ui.NewSignal(""),
+		closePaneMessage:      ui.NewSignal(""),
+		closeFileOpen:         ui.NewSignal(false),
+		closeFileTitle:        ui.NewSignal(""),
+		closeFileMessage:      ui.NewSignal(""),
+		diffOpen:              ui.NewSignal(false),
+		referenceOpen:         ui.NewSignal(false),
+		referenceKey:          ui.NewSignal(editorKey{}),
+		referenceSource:       ui.NewSignal[*editorTab](nil),
+		referenceRoots:        ui.NewSignalFunc[[]*referenceNode](nil, nil),
+		referenceSel:          ui.NewSignal(""),
+		referenceExpanded:     ui.NewSet[string](),
+		referencePreview:      ui.NewSignal[*editor.State](nil),
+		referenceTabs:         map[string]*editorTab{},
+		referenceEdited:       map[string]bool{},
+		referenceInitial:      map[string]uint64{},
+		referenceSummary:      ui.NewSignal(""),
+		referencePreviewLabel: ui.NewSignal(""),
+		referenceSplit:        ui.NewSignal(float32(62)),
+		workspaceRoots:        ui.NewSignalFunc[[]*fileNode](nil, nil),
+		filesExpanded:         ui.NewSet[string](),
+		fileSel:               ui.NewSignal(""),
+		gitStatus:             ui.NewSignalFunc[map[string]fileChange](map[string]fileChange{}, nil),
+		watches:               map[string]*workspaceWatch{},
+		pending:               ui.NewSignal[*uiAsk](nil),
 	}
 	a.newWorkspaceSignals()
 	a.initTerminals()

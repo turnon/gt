@@ -342,8 +342,8 @@ func decodeCompletionResult(raw json.RawMessage) ([]CompletionItem, error) {
 	return list.Items, nil
 }
 
-// decodeLocations reads a definition result: a Location, an array of
-// Locations, or LocationLinks.
+// decodeLocations reads a definition or references result: a Location, an
+// array of Locations, or LocationLinks.
 func decodeLocations(raw json.RawMessage) ([]Location, error) {
 	raw = trimJSON(raw)
 	if len(raw) == 0 || string(raw) == "null" {

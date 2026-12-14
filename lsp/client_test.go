@@ -107,6 +107,21 @@ func TestClientDocumentRequests(t *testing.T) {
 		t.Errorf("definition offset = %d, %v", off, ok)
 	}
 
+	refs, err := c.References(ctx, path, strings.Index(text, "bad"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 1 || refs[0].URI != PathToURI(path) || refs[0].Range.Start.Line != 2 {
+		t.Fatalf("references = %+v", refs)
+	}
+	decls, err := c.References(ctx, path, strings.Index(text, "bad"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decls) != 1 || decls[0].Range.Start.Line != 0 {
+		t.Fatalf("references with declaration = %+v", decls)
+	}
+
 	next := "package main\n\nfunc main() { }\n"
 	if err := c.Sync(path, next, 8); err != nil {
 		t.Fatal(err)
