@@ -68,6 +68,10 @@ type app struct {
 	// session panel.
 	sheets map[paneKey]*paneSheets
 
+	// treePanes are the tree panes' state: whether each shows the file tree
+	// or search and replace, and the search fields and results.
+	treePanes map[paneKey]*treePane
+
 	// configPath is ~/.gt97.json. configured says the file has been read,
 	// so an empty tab list shows the empty state rather than the test and
 	// first-run conversation view.
@@ -228,6 +232,7 @@ func newApp(cfg config) *app {
 		pickTitle:        ui.NewSignal(""),
 		pickItems:        ui.NewSignalFunc[[]pi.PickItem](nil, nil),
 		sheets:           map[paneKey]*paneSheets{},
+		treePanes:        map[paneKey]*treePane{},
 		closePaneOpen:    ui.NewSignal(false),
 		closePaneTitle:   ui.NewSignal(""),
 		closePaneMessage: ui.NewSignal(""),
@@ -441,6 +446,11 @@ func (a *app) closePane(key paneKey, path string) {
 	a.stopTerminals(func(k paneKey) bool {
 		return k.cell == key.cell && a.panePath(k) == path
 	})
+	for k := range a.treePanes {
+		if k.cell == key.cell && a.panePath(k) == path {
+			delete(a.treePanes, k)
+		}
+	}
 }
 
 // resetSplitSizes forgets the divider positions of the tabs showing a
@@ -554,6 +564,11 @@ func (a *app) closeTabProcesses(id int) {
 	for k := range a.splitSizes {
 		if k.tab == id {
 			delete(a.splitSizes, k)
+		}
+	}
+	for k := range a.treePanes {
+		if k.tab == id {
+			delete(a.treePanes, k)
 		}
 	}
 }

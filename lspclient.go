@@ -20,6 +20,8 @@ import (
 type revealTarget struct {
 	pos lsp.Position
 	enc lsp.PositionEncoding
+	// length is how many bytes to select from pos, 0 for a caret.
+	length int
 }
 
 // languageServers runs the language servers of the editor files, one per
@@ -584,9 +586,34 @@ func (a *app) revealDefinition(path string, pos lsp.Position, enc lsp.PositionEn
 
 // revealEditorPosition selects a protocol position of a loaded editor.
 func (a *app) revealEditorPosition(f *editorTab, pos lsp.Position, enc lsp.PositionEncoding) {
+	a.revealEditorSelection(f, pos, enc, 0)
+}
+
+// revealEditorSelection selects length bytes from a protocol position of a
+// loaded editor, or a caret when length is 0.
+func (a *app) revealEditorSelection(f *editorTab, pos lsp.Position, enc lsp.PositionEncoding, length int) {
 	if f == nil || !f.loaded {
 		return
 	}
-	offset := lsp.OffsetAt(f.State.Buffer.String(), enc, pos)
-	f.State.Select(offset, offset)
+	text := f.State.Buffer.String()
+	offset := lsp.OffsetAt(text, enc, pos)
+	end := min(offset+max(length, 0), len(text))
+	f.State.Select(min(offset, len(text)), end)
+}
+
+// openEditorSelection opens path in the editor pane the user viewed last,
+// selecting length bytes from the line and byte column of a search match.
+func (a *app) openEditorSelection(path string, line, col, length int) {
+	pos := lsp.Position{Line: line, Character: col}
+	a.openEditorFile(path)
+	for _, f := range a.editors.tabsAt(path) {
+		if f.loaded {
+			a.revealEditorSelection(f, pos, lsp.UTF8, length)
+			return
+		}
+	}
+	if a.pendingReveal == nil {
+		a.pendingReveal = map[string]revealTarget{}
+	}
+	a.pendingReveal[path] = revealTarget{pos: pos, enc: lsp.UTF8, length: length}
 }

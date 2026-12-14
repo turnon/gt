@@ -1,0 +1,260 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// treeSearchApp makes a window with a workspace's tree beside an editor.
+func treeSearchApp(t *testing.T, files map[string]string) (*app, *ui.Tester, string) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	for name, body := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := newTestApp()
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{ID: "tree", Type: paneTree},
+				{ID: "editor", Type: paneEditor},
+			}},
+		}},
+	})
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	return a, tt, dir
+}
+
+// The tree pane's header has two icon-only tags: the file tree, and search
+// and replace.
+func TestTreeHeaderSwitchesBetweenTreeAndSearch(t *testing.T) {
+	a, tt, _ := treeSearchApp(t, map[string]string{"main.go": "package main\n"})
+	if !waitFrames(t, tt, func() bool { return tt.HasText("main.go") }) {
+		t.Fatalf("the tree did not show main.go: %q", tt.Texts())
+	}
+	for _, label := range []string{"File system tree", "Search and replace"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("tree header missing %q", label)
+		}
+	}
+
+	if err := tt.Click("Search and replace"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Replace all") || !tt.HasText("Search the workspace, and replace every match.") {
+		t.Fatalf("search pane missing: %q", tt.Texts())
+	}
+
+	if err := tt.Click("File system tree"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("main.go") {
+		t.Fatalf("the file tree did not come back: %q", tt.Texts())
+	}
+	key := paneKey{tab: a.tabs.Peek()[0].ID, cell: "tree"}
+	if got := a.treeStateAt(key).mode.Peek(); got != treeModeFiles {
+		t.Errorf("pane mode = %d, want file tree", got)
+	}
+}
+
+// Search lists the workspace's matches, clicking one opens its file at the
+// match, and replace all rewrites the files and the open editor.
+func TestTreeSearchAndReplace(t *testing.T) {
+	a, tt, dir := treeSearchApp(t, map[string]string{
+		"one.go":   "package one\n// needle here\n",
+		"two.txt":  "needle\nneedle\n",
+		".hidden":  "needle\n",
+		"sub/note": "a needle in a note\n",
+	})
+	one := filepath.Join(dir, "one.go")
+	a.openEditorFile(one)
+	waitForAccessText(t, tt, "needle here")
+
+	if err := tt.Click("Search and replace"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	key := paneKey{tab: a.tabs.Peek()[0].ID, cell: "tree"}
+	st := a.treeStateAt(key)
+	st.query.Set("needle")
+	if !waitFrames(t, tt, func() bool { return tt.HasText("4 matches in 3 files") }) {
+		t.Fatalf("search results missing: %q", tt.Texts())
+	}
+	if tt.HasText(".hidden") {
+		t.Errorf("search listed a hidden file: %q", tt.Texts())
+	}
+
+	if err := tt.Click("Collapse one.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("one.go:2"); ok {
+		t.Errorf("collapsed file still shows its matches: %q", tt.Texts())
+	}
+	if err := tt.Click("Expand one.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	if err := tt.Click("one.go:2"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := a.activeEditorTab().State.SelectedText(); got != "needle" {
+		t.Errorf("clicking a result selected %q, want needle", got)
+	}
+
+	st.replacement.Set("changed")
+	tt.Frame()
+	if err := tt.Click("Replace all"); err != nil {
+		t.Fatal(err)
+	}
+	if !waitFrames(t, tt, func() bool {
+		data, err := os.ReadFile(one)
+		return err == nil && string(data) == "package one\n// changed here\n"
+	}) {
+		t.Fatalf("one.go was not replaced")
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "two.txt")); string(got) != "changed\nchanged\n" {
+		t.Errorf("two.txt = %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "sub", "note")); string(got) != "a changed in a note\n" {
+		t.Errorf("sub/note = %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, ".hidden")); string(got) != "needle\n" {
+		t.Errorf("hidden file changed: %q", got)
+	}
+	if !waitFrames(t, tt, func() bool {
+		return a.activeEditorTab().State.Buffer.String() == "package one\n// changed here\n"
+	}) {
+		t.Errorf("open editor = %q", a.activeEditorTab().State.Buffer.String())
+	}
+}
+
+// Matches of the same file show under one file heading, in order.
+func TestTreeSearchGroupsMatchesByFile(t *testing.T) {
+	groups := groupTreeSearchMatches([]treeSearchMatch{
+		{Path: "/a.go", Rel: "a.go", Line: 0},
+		{Path: "/b.go", Rel: "b.go", Line: 1},
+		{Path: "/a.go", Rel: "a.go", Line: 4},
+	})
+	if len(groups) != 2 || groups[0].Rel != "a.go" || len(groups[0].Matches) != 2 || groups[1].Rel != "b.go" {
+		t.Fatalf("groups = %+v", groups)
+	}
+	if groups[0].Matches[1].Line != 4 {
+		t.Errorf("grouped matches out of order: %+v", groups[0].Matches)
+	}
+}
+
+// Matched words are split into highlighted spans.
+func TestHighlightSpansMarksMatches(t *testing.T) {
+	spans := highlightSpans("a needle and needle", "needle", treeSearchOptions{MatchCase: true})
+	if len(spans) != 4 || spans[1].Text != "needle" || spans[3].Text != "needle" {
+		t.Fatalf("spans = %+v", spans)
+	}
+	if spans[0].Text != "a " || spans[2].Text != " and " {
+		t.Errorf("unexpected spans: %+v", spans)
+	}
+}
+
+// The search field has case and regular-expression toggles, and they change
+// what matches.
+func TestTreeSearchOptions(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "one.txt"), []byte("Needle\nneedle\nabc123\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	matches, _, err := searchWorkspace([]string{dir}, "needle", treeSearchOptions{})
+	if err != nil || len(matches) != 2 {
+		t.Fatalf("case-insensitive matches = %d, err %v, want 2", len(matches), err)
+	}
+	matches, _, err = searchWorkspace([]string{dir}, "needle", treeSearchOptions{MatchCase: true})
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("case-sensitive matches = %d, err %v, want 1", len(matches), err)
+	}
+	matches, _, err = searchWorkspace([]string{dir}, `\d+`, treeSearchOptions{Regex: true})
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("regex matches = %d, err %v, want 1", len(matches), err)
+	}
+	if _, _, err := searchWorkspace([]string{dir}, "(", treeSearchOptions{Regex: true}); err == nil {
+		t.Error("invalid regular expression did not fail")
+	}
+
+	a, tt, _ := treeSearchApp(t, map[string]string{"main.go": "package main\n"})
+	if err := tt.Click("Search and replace"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	field, ok := tt.Find("Search")
+	if !ok {
+		t.Fatal("search field missing")
+	}
+	for _, label := range []string{"Match case", "Use regular expression"} {
+		icon, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("search field missing %q", label)
+		}
+		if icon.X < field.X || icon.X+icon.W > field.X+field.W || icon.Y < field.Y || icon.Y+icon.H > field.Y+field.H {
+			t.Errorf("%q at %v is outside the search field %v", label, icon, field)
+		}
+	}
+	if tt.Checked("Match case") || tt.Checked("Use regular expression") {
+		t.Errorf("search toggles start checked")
+	}
+	if err := tt.Click("Match case"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Checked("Match case") {
+		t.Errorf("clicking Match case did not check it")
+	}
+	key := paneKey{tab: a.tabs.Peek()[0].ID, cell: "tree"}
+	if !a.treeStateAt(key).matchCase.Peek() {
+		t.Errorf("Match case signal not set")
+	}
+}
+
+// The file heading stays pinned at the top while its matches scroll.
+func TestTreeSearchFileHeaderSticks(t *testing.T) {
+	a, tt, _ := treeSearchApp(t, map[string]string{
+		"one.txt": strings.Repeat("needle\n", 100),
+	})
+	if err := tt.Click("Search and replace"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	key := paneKey{tab: a.tabs.Peek()[0].ID, cell: "tree"}
+	st := a.treeStateAt(key)
+	st.query.Set("needle")
+	if !waitFrames(t, tt, func() bool { return tt.HasText("100 matches in 1 file") }) {
+		t.Fatalf("search results missing: %q", tt.Texts())
+	}
+	head, ok := tt.Find("one.txt")
+	if !ok {
+		t.Fatal("file heading missing")
+	}
+	tt.Scroll(head.Center(), 0, 120)
+	stuck, ok := tt.Find("one.txt")
+	if !ok {
+		t.Fatal("file heading gone after scrolling")
+	}
+	if stuck.Y < head.Y-1 || stuck.Y > head.Y+1 {
+		t.Errorf("file heading moved from %v to %v after scrolling", head.Y, stuck.Y)
+	}
+}

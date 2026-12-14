@@ -23,65 +23,81 @@ var suggestions = []string{
 // tags close with: under the pointer it turns red.
 var closeIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`))
 
+// fileTreeIcon and searchIcon are the tree pane header's tags: the file
+// system tree and search and replace.
 var (
-	page           = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
-	header         = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.Padding(6, 10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
-	tabList        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.MinWidth(0.01), s.MinHeight(32))
-	tabStyle       = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(6, 10), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
-	tabText        = s.Of(s.FontSize(13), s.MaxLines(1), s.MaxWidth(220))
-	tabClose       = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
-	paneHeaderBar  = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(26), s.Overflow(s.ClipX), s.Background(s.Palette.Surface))
-	paneHeaderLine = s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border), s.ZIndex(-1))
-	statusRow      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Grow(1), s.MinWidth(0), s.Padding(0, 10))
-	editorTagList  = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
-	editorTag      = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(editorTagWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
-	editorTagFace  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(3, 8, 3, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
-	editorTagText  = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
-	editorTagDirty = s.Of(s.FontSize(9), s.TextColor(s.Palette.Accent), s.MaxLines(1))
-	editorTagClose = s.Of(s.Padding(2, 4), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
-	addTabButton   = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
-	pane           = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(s.Palette.Background))
-	paneMenuButton = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.AlignSelf(s.Center))
-	mainEmpty      = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
-	workspaceList  = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
-	workspaceRoot  = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
-	workspaceDir   = s.Of(s.FontSize(12), s.MaxLines(1))
-	workspaceFile  = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
-	emptyHead      = s.Of(s.FontSize(13), s.MaxLines(1))
-	emptySub       = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
-	mainColumn     = s.Of(s.Grow(1), s.MinWidth(0.01), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Vertical))
-	muted          = s.TextColor(s.Palette.TextMuted)
-	small          = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	body           = s.Of(s.Grow(1), s.MinHeight(0))
-	welcome        = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(40, 24))
-	greeting       = s.Of(s.FontSize(30), s.FontWeight(s.Bold))
-	chips          = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Justify(s.Center), s.Padding(16, 0, 0, 0))
-	chip           = s.Of(s.Padding(9, 14), s.Radius(0), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(13), s.Hover(s.Background(s.Palette.SurfaceHover)))
-	listStyle      = s.Of(s.Grow(1), s.Padding(18, 20, 8, 20), s.Gap(14))
-	rowStyle       = s.Of(s.Width(s.Fill))
-	columnStyle    = s.Of(s.Width(s.Fill), s.MaxWidth(760), s.Gap(6))
-	userBubble     = s.Of(s.Padding(9, 13), s.Radius(0), s.Background(s.Palette.Surface), s.MaxWidth(560))
-	noticeText     = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-	errorText      = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
-	thinkingBox    = s.Of(s.Padding(8, 10), s.Radius(0), s.Background(s.Palette.Surface), s.Gap(6))
-	thinkingTxt    = s.Of(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
-	card           = s.Of(s.Padding(8, 10), s.Radius(0), s.Background(s.Palette.Surface), s.Gap(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	toolName       = s.Of(s.FontSize(13), s.FontWeight(s.Bold))
-	outputTxt      = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(0))
-	editorBox      = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Background), s.Radius(0))
-	linkButton     = s.Of(s.FontSize(12), s.Padding(2, 6), s.Radius(0))
-	composerWrap   = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
-	composerBox    = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Palette.Surface))
-	composerRow    = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill))
-	inputStyle     = s.Of(s.Grow(1), s.MinHeight(0), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
-	statusChip     = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(0), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
-	pickRow        = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
-	menuPanel      = s.Of(s.Padding(12), s.Gap(8), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip), ui.Animate(&ui.Transition{Animation: ui.Snappy, Flip: true}), s.Enter(s.Opacity(0), s.Y(-6)), s.Exit(s.Opacity(0), s.Y(-6)))
-	sheetInput     = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
-	widgetBar      = s.Of(s.Padding(4, 20), s.Gap(2))
-	dialogTitle    = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
-	infoText       = s.Of(s.FontSize(13), s.LineHeight(1.5))
-	diffLayer      = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.Height(diffPeekHeight), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
+	fileTreeIcon     = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`))
+	searchIcon       = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`))
+	chevronRightIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`))
+	chevronDownIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`))
+	replaceAllIcon   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></svg>`))
+)
+
+var (
+	page             = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
+	header           = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.Padding(6, 10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
+	tabList          = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.MinWidth(0.01), s.MinHeight(32))
+	tabStyle         = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(6, 10), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
+	tabText          = s.Of(s.FontSize(13), s.MaxLines(1), s.MaxWidth(220))
+	tabClose         = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
+	paneHeaderBar    = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(26), s.Overflow(s.ClipX), s.Background(s.Palette.Surface))
+	paneHeaderLine   = s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border), s.ZIndex(-1))
+	statusRow        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Grow(1), s.MinWidth(0), s.Padding(0, 10))
+	editorTagList    = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
+	editorTag        = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(editorTagWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
+	editorTagFace    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(3, 8, 3, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
+	editorTagText    = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
+	editorTagDirty   = s.Of(s.FontSize(9), s.TextColor(s.Palette.Accent), s.MaxLines(1))
+	editorTagClose   = s.Of(s.Padding(2, 4), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
+	treeTagList      = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false))
+	treeTag          = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(32), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
+	treeTagFace      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Grow(1), s.MinWidth(0), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
+	treeGroupToggle  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(18), s.Height(18), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
+	searchToggle     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(24), s.Height(24), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)), s.Checked(s.TextColor(s.Palette.Accent)))
+	replaceAllButton = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(28), s.Height(28), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
+	addTabButton     = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+	pane             = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(s.Palette.Background))
+	paneMenuButton   = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.AlignSelf(s.Center))
+	mainEmpty        = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
+	workspaceList    = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
+	workspaceRoot    = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
+	workspaceDir     = s.Of(s.FontSize(12), s.MaxLines(1))
+	workspaceFile    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+	emptyHead        = s.Of(s.FontSize(13), s.MaxLines(1))
+	emptySub         = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+	mainColumn       = s.Of(s.Grow(1), s.MinWidth(0.01), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Vertical))
+	muted            = s.TextColor(s.Palette.TextMuted)
+	small            = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	body             = s.Of(s.Grow(1), s.MinHeight(0))
+	welcome          = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(40, 24))
+	greeting         = s.Of(s.FontSize(30), s.FontWeight(s.Bold))
+	chips            = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Justify(s.Center), s.Padding(16, 0, 0, 0))
+	chip             = s.Of(s.Padding(9, 14), s.Radius(0), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(13), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	listStyle        = s.Of(s.Grow(1), s.Padding(18, 20, 8, 20), s.Gap(14))
+	rowStyle         = s.Of(s.Width(s.Fill))
+	columnStyle      = s.Of(s.Width(s.Fill), s.MaxWidth(760), s.Gap(6))
+	userBubble       = s.Of(s.Padding(9, 13), s.Radius(0), s.Background(s.Palette.Surface), s.MaxWidth(560))
+	noticeText       = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+	errorText        = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
+	thinkingBox      = s.Of(s.Padding(8, 10), s.Radius(0), s.Background(s.Palette.Surface), s.Gap(6))
+	thinkingTxt      = s.Of(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+	card             = s.Of(s.Padding(8, 10), s.Radius(0), s.Background(s.Palette.Surface), s.Gap(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	toolName         = s.Of(s.FontSize(13), s.FontWeight(s.Bold))
+	outputTxt        = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(0))
+	editorBox        = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Background), s.Radius(0))
+	linkButton       = s.Of(s.FontSize(12), s.Padding(2, 6), s.Radius(0))
+	composerWrap     = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
+	composerBox      = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Palette.Surface))
+	composerRow      = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill))
+	inputStyle       = s.Of(s.Grow(1), s.MinHeight(0), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
+	statusChip       = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(0), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	pickRow          = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	menuPanel        = s.Of(s.Padding(12), s.Gap(8), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip), ui.Animate(&ui.Transition{Animation: ui.Snappy, Flip: true}), s.Enter(s.Opacity(0), s.Y(-6)), s.Exit(s.Opacity(0), s.Y(-6)))
+	sheetInput       = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
+	widgetBar        = s.Of(s.Padding(4, 20), s.Gap(2))
+	dialogTitle      = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
+	infoText         = s.Of(s.FontSize(13), s.LineHeight(1.5))
+	diffLayer        = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.Height(diffPeekHeight), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
 )
 
 // The diff layer shows ten lines of its text at most, centered in its
@@ -299,7 +315,7 @@ func (a *app) pane(tabID int, node layoutNode) {
 		a.paneHeader(node, key, el)
 		switch node.Type {
 		case paneTree:
-			a.workspaceTree()
+			a.treePaneBody(key)
 		case paneConversation:
 			a.conversationBody(key)
 		case paneEditor:
@@ -321,13 +337,15 @@ func (a *app) pane(tabID int, node layoutNode) {
 // with none of them shows no bar.
 func (a *app) paneHeader(node layoutNode, key paneKey, paneEl ui.Element) {
 	hasMenu := key.tab != 0 && key.cell != ""
-	if node.Type != paneEditor && node.Type != paneConversation && !hasMenu {
+	if node.Type != paneEditor && node.Type != paneConversation && node.Type != paneTree && !hasMenu {
 		return
 	}
 	bar := ui.Row().Style(paneHeaderBar)
 	bar.Children(func() {
 		ui.Box().Style(paneHeaderLine).IgnoreInput(true)
 		switch node.Type {
+		case paneTree:
+			a.treeTags(key)
 		case paneEditor:
 			// The tag showing takes the pane's background and covers the
 			// line, so that it looks one with the file below, as a tab bar
@@ -350,6 +368,31 @@ func (a *app) paneHeader(node layoutNode, key paneKey, paneEl ui.Element) {
 		a.thinkingSheet(g, bar, paneEl, sh.thinking)
 		a.sessionSheet(g, bar, paneEl, sh.session)
 	}
+}
+
+// treeTags is the tree pane's header: a tag for the file system tree and
+// one for search and replace, each just an icon.
+func (a *app) treeTags(key paneKey) {
+	st := a.treeStateAt(key)
+	items := []struct {
+		label string
+		icon  *ui.SVG
+	}{
+		{"File system tree", fileTreeIcon},
+		{"Search and replace", searchIcon},
+	}
+	tabs := ui.TabsBase(st.mode)
+	tabs.List.Style(treeTagList).Children(func() {
+		for i, item := range items {
+			i, item := i, item
+			el := tabs.Tab().Style(treeTag).Label(item.label).Tooltip(item.label)
+			el.Children(func() {
+				ui.Row().Style(s.Of(treeTagFace, s.When(func() bool { return st.mode.Get() == i }, s.BorderColor(s.Palette.Accent)))).Children(func() {
+					ui.Icon(item.icon).Style(s.Width(14), s.Height(14))
+				})
+			})
+		}
+	})
 }
 
 // conversationHeader is the status bar of a conversation pane's agent, so

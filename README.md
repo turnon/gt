@@ -161,8 +161,16 @@ Anything after `--` is forwarded to pi, for example:
   saving the change. Closing a conversation pane stops its pi agent and closing
   a terminal pane hangs up its shell; closing a tab stops all of that tab's
   agents and shells.
-- **Tree pane.** The workspace's folders open and close when clicked, and
-  their files show indented below. Hidden entries are left out.
+- **Tree pane.** Its header has two icon-only tags: a file tree and a
+  magnifier for search and replace. The file tree opens and closes the
+  workspace's folders when clicked, with their files indented below; hidden
+  entries are left out. Search finds the query in the workspace's files
+  (skipping hidden entries, `node_modules`, binaries, and files over 2 MiB),
+  with `Aa` to match case and `.*` to use a regular expression. It lists
+  matches grouped by file, each group folding with the arrow beside its name
+  and keeping its file name pinned while its entries scroll, with the matched
+  words highlighted in each entry, and opens a file at the match when clicked. **Replace all** replaces every match in those files,
+  including the text of an editor open on one without unsaved changes.
 - **Editor and terminal panes.** Choosing a file in the tree shows it in an
   `editor` pane (`github.com/egoist/mygo/ui/editor`), read off the main thread,
   with syntax highlighting, line numbers, and selection. A workspace may hold
@@ -299,6 +307,7 @@ templates keep working.
 |---|---|
 | `main.go` | flags, window startup, pane split/close, the pi host, shutdown |
 | `workspaces.go` | `~/.gt97.json` tabs, workspaces, layouts, and the file tree |
+| `treeSearch.go` | tree pane views: search and replace across the workspace |
 | `tabs.go` | tabs: opening, closing with confirmation, persistence, and the editor load |
 | `layout.go` | layout tree: splits, ids, normalization, and removing a pane |
 | `view.go` | native UI: tabs, panes, transcript, composer, bars, dialogs |
