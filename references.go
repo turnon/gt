@@ -421,7 +421,7 @@ func (a *app) editorReferencesLayer(key paneKey) {
 		}
 	})
 	ui.Show(shown, func() {
-		panel := ui.Column().Style(referencesLayer).Label("Go to references")
+		panel := ui.Column().Style(referencesLayer, s.Height(a.referenceHeight)).Label("Go to references")
 		panel.OnShortcut(0, ui.KeyEscape, a.closeReferences)
 		panel.OnShortcut(0, ui.KeyEnter, a.openReferenceSelection)
 		panel.Children(func() {
@@ -479,6 +479,7 @@ func (a *app) editorReferencesLayer(key paneKey) {
 						Label("Callers by file")
 				})
 			}).Reset(62).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0))
+			a.layerResizeHandle(a.referenceHeight, "Resize references")
 		})
 		ui.Watch(func() string { return a.referenceSel.Get() }, func(key, _ string) { a.setReferencePreview(key) })
 		ui.Watch(func() uint64 {

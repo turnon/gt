@@ -168,10 +168,11 @@ type app struct {
 	// diffOpen shows the diff of an editor's file against HEAD, raised by a
 	// click on a line's change in its gutter; diffState is the diff it shows,
 	// diffTab the file it shows, and diffKey the editor pane it shows over.
-	diffOpen  *ui.Signal[bool]
-	diffState *editor.DiffState
-	diffTab   *editorTab
-	diffKey   editorKey
+	diffOpen   *ui.Signal[bool]
+	diffState  *editor.DiffState
+	diffTab    *editorTab
+	diffKey    editorKey
+	diffHeight *ui.Signal[float32]
 
 	// referenceOpen shows the references layer over the editor pane
 	// referenceKey names, for the file referenceSource: referenceRoots is
@@ -197,6 +198,7 @@ type app struct {
 	referenceFiles        map[string]string
 	referencePreviewKey   string
 	referenceSplit        *ui.Signal[float32]
+	referenceHeight       *ui.Signal[float32]
 	referenceGen          int
 
 	// pending is the extension dialog showing, and uiQueue the ones waiting
@@ -266,6 +268,7 @@ func newApp(cfg config) *app {
 		closeFileTitle:        ui.NewSignal(""),
 		closeFileMessage:      ui.NewSignal(""),
 		diffOpen:              ui.NewSignal(false),
+		diffHeight:            ui.NewSignal(float32(diffPeekHeight)),
 		referenceOpen:         ui.NewSignal(false),
 		referenceKey:          ui.NewSignal(editorKey{}),
 		referenceSource:       ui.NewSignal[*editorTab](nil),
@@ -279,6 +282,7 @@ func newApp(cfg config) *app {
 		referenceSummary:      ui.NewSignal(""),
 		referencePreviewLabel: ui.NewSignal(""),
 		referenceSplit:        ui.NewSignal(float32(62)),
+		referenceHeight:       ui.NewSignal(float32(diffPeekHeight)),
 		workspaceRoots:        ui.NewSignalFunc[[]*fileNode](nil, nil),
 		filesExpanded:         ui.NewSet[string](),
 		fileSel:               ui.NewSignal(""),

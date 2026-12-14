@@ -191,6 +191,34 @@ func TestReferencesLayerShowsCallersAndPreview(t *testing.T) {
 		t.Errorf("caller cursor = %d, want %d", got, want)
 	}
 
+	// Dragging the bottom border resizes the layer, keeping its middle in
+	// the sub-window's.
+	if key, ok = app.fileEditorKey(); !ok {
+		t.Fatal("b.go's editor pane is not known")
+	}
+	tab = app.activeEditorTab()
+	app.showReferences(key, tab, res)
+	tt.Frame()
+	tt.Frame()
+	if layer, ok = tt.Find("Go to references"); !ok {
+		t.Fatal("the references layer is not shown")
+	}
+	from := ui.Point{X: layer.Center().X, Y: layer.Y + layer.H - 2}
+	tt.Drag(from, ui.Point{X: from.X, Y: from.Y + 20})
+	tt.Frame()
+	tt.Frame()
+	if layer, ok = tt.Find("Go to references"); !ok {
+		t.Fatal("the references layer went away while resizing")
+	}
+	if got, want := layer.H, float32(diffPeekHeight+40); got < want-2 || got > want+2 {
+		t.Errorf("dragging the bottom border made the layer %g high, want %g", got, want)
+	}
+	if center, want := layer.Y+layer.H/2, pane.Y+pane.H/2; center < want-1 || center > want+1 {
+		t.Errorf("the resized layer's middle is at %g, want the sub-window's at %g", center, want)
+	}
+	app.closeReferences()
+	tt.Frame()
+
 	// Switching files in the covered pane closes the layer.
 	app.showReferences(key, tab, res)
 	tt.Frame()

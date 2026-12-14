@@ -1276,6 +1276,21 @@ func TestEditorGutterClickShowsDiff(t *testing.T) {
 	if center, want := layer.Y+layer.H/2, pane.Y+pane.H/2; math.Abs(float64(center-want)) > 1 {
 		t.Errorf("the layer's middle is at %g, want the sub-window's at %g", center, want)
 	}
+	// Dragging the bottom border resizes the layer, keeping its middle in
+	// the sub-window's.
+	from := ui.Point{X: layer.Center().X, Y: layer.Y + layer.H - 2}
+	tt.Drag(from, ui.Point{X: from.X, Y: from.Y + 25})
+	tt.Frame()
+	tt.Frame()
+	if layer, ok = tt.Find("Changes against HEAD"); !ok {
+		t.Fatal("the diff layer went away while resizing")
+	}
+	if got, want := layer.H, float32(diffPeekHeight+50); math.Abs(float64(got-want)) > 2 {
+		t.Errorf("dragging the bottom border made the layer %g high, want %g", got, want)
+	}
+	if center, want := layer.Y+layer.H/2, pane.Y+pane.H/2; math.Abs(float64(center-want)) > 1 {
+		t.Errorf("the resized layer's middle is at %g, want the sub-window's at %g", center, want)
+	}
 	// A line is a line high, not the layer's ten lines: the rows the diff
 	// shows are the editor's.
 	if top, next := a.diffState.LineTop(editor.DiffNew, 2), a.diffState.LineTop(editor.DiffNew, 3); next-top < 15 || next-top > 25 {

@@ -97,8 +97,9 @@ var (
 	widgetBar        = s.Of(s.Padding(4, 20), s.Gap(2))
 	dialogTitle      = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
 	infoText         = s.Of(s.FontSize(13), s.LineHeight(1.5))
-	diffLayer        = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.Height(diffPeekHeight), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
-	referencesLayer  = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.Height(diffPeekHeight), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10, 0, 0, 0), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
+	diffLayer        = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 1, 0), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
+	referencesLayer  = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10, 0, 0, 0), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 1, 0), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
+	layerResizeGrip  = s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(6), s.Cursor(s.CursorResizeNS), s.ZIndex(1))
 	referencePane    = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(0), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
 	referenceList    = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(1))
 )
@@ -111,6 +112,7 @@ const (
 	diffPeekLines      = 10
 	diffPeekLineHeight = 20
 	diffPeekHeight     = diffPeekLines * diffPeekLineHeight
+	layerMinHeight     = 100
 )
 
 // squareRadius takes the corners off every built-in control: their
@@ -1255,7 +1257,7 @@ func (a *app) editorDiffLayer(key paneKey) {
 		}
 	})
 	ui.Show(shown, func() {
-		panel := ui.Column().Style(diffLayer).Label("Changes against HEAD")
+		panel := ui.Column().Style(diffLayer, s.Height(a.diffHeight)).Label("Changes against HEAD")
 		panel.OnShortcut(0, ui.KeyEscape, func() { a.diffOpen.Set(false) })
 		panel.Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -1269,8 +1271,39 @@ func (a *app) editorDiffLayer(key paneKey) {
 					editor.DiffView(a.diffState).Style(s.Width(s.Fill), s.Height(s.Fill))
 				}
 			})
+			a.layerResizeHandle(a.diffHeight, "Resize diff")
 		})
 		panel.Focusable().Focus()
+	})
+}
+
+// layerResizeHandle adds the strip along a layer's bottom border that resizes
+// it as the pointer drags. The layer is centered in its sub-window, so both
+// edges move: the height changes by twice the pointer's travel along the
+// vertical axis, keeping the bottom border under the pointer.
+func (a *app) layerResizeHandle(height *ui.Signal[float32], label string) {
+	var fromY, fromH float32
+	var dragging bool
+	ui.Box().Style(layerResizeGrip).Label(label).OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 && (ev.Kind == ui.PointerPress || ev.Kind == ui.PointerMove) {
+			return
+		}
+		switch ev.Kind {
+		case ui.PointerPress:
+			dragging = true
+			fromY, fromH = ev.Window.Y, height.Peek()
+		case ui.PointerMove:
+			if !dragging {
+				return
+			}
+			h := fromH + 2*(ev.Window.Y-fromY)
+			if maxH := ui.Current().Size().Get().Height; maxH > layerMinHeight {
+				h = min(h, maxH)
+			}
+			height.Set(max(h, layerMinHeight))
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging = false
+		}
 	})
 }
 
