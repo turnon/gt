@@ -29,10 +29,11 @@ type config struct {
 // app is the window: the tabs and workspaces it shows, the dialogs over
 // them, and one pi agent per conversation pane.
 type app struct {
-	cfg config
-	win *mygo.Window
-	c   *ui.Context
-	md  markdown.Options
+	cfg        config
+	win        *mygo.Window
+	c          *ui.Context
+	md         markdown.Options
+	cornersSet bool
 
 	// defaultPath is the folder gt was started in, which the conversation
 	// falls back to when no tab is open.

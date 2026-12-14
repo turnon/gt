@@ -27,21 +27,21 @@ var (
 	page           = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
 	header         = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.Padding(6, 10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
 	tabList        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.MinWidth(0.01), s.MinHeight(32))
-	tabStyle       = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(6, 10), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
+	tabStyle       = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(6, 10), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
 	tabText        = s.Of(s.FontSize(13), s.MaxLines(1), s.MaxWidth(220))
-	tabClose       = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
+	tabClose       = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
 	paneHeaderBar  = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(26), s.Overflow(s.ClipX), s.Background(s.Palette.Surface))
 	paneHeaderLine = s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border), s.ZIndex(-1))
 	statusRow      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Grow(1), s.MinWidth(0), s.Padding(0, 10))
 	editorTagList  = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
-	editorTag      = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(editorTagWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
+	editorTag      = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(editorTagWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
 	editorTagFace  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(3, 8, 3, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
 	editorTagText  = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
 	editorTagDirty = s.Of(s.FontSize(9), s.TextColor(s.Palette.Accent), s.MaxLines(1))
-	editorTagClose = s.Of(s.Padding(2, 4), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
-	addTabButton   = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+	editorTagClose = s.Of(s.Padding(2, 4), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
+	addTabButton   = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 	pane           = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(s.Palette.Background))
-	paneMenuButton = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(4), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.AlignSelf(s.Center))
+	paneMenuButton = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.AlignSelf(s.Center))
 	mainEmpty      = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
 	workspaceList  = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
 	workspaceRoot  = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
@@ -56,32 +56,32 @@ var (
 	welcome        = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(40, 24))
 	greeting       = s.Of(s.FontSize(30), s.FontWeight(s.Bold))
 	chips          = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Justify(s.Center), s.Padding(16, 0, 0, 0))
-	chip           = s.Of(s.Padding(9, 14), s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(13), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	chip           = s.Of(s.Padding(9, 14), s.Radius(0), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(13), s.Hover(s.Background(s.Palette.SurfaceHover)))
 	listStyle      = s.Of(s.Grow(1), s.Padding(18, 20, 8, 20), s.Gap(14))
 	rowStyle       = s.Of(s.Width(s.Fill))
 	columnStyle    = s.Of(s.Width(s.Fill), s.MaxWidth(760), s.Gap(6))
-	userBubble     = s.Of(s.Padding(9, 13), s.Radius(14), s.Background(s.Palette.Surface), s.MaxWidth(560))
+	userBubble     = s.Of(s.Padding(9, 13), s.Radius(0), s.Background(s.Palette.Surface), s.MaxWidth(560))
 	noticeText     = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 	errorText      = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
-	thinkingBox    = s.Of(s.Padding(8, 10), s.Radius(10), s.Background(s.Palette.Surface), s.Gap(6))
+	thinkingBox    = s.Of(s.Padding(8, 10), s.Radius(0), s.Background(s.Palette.Surface), s.Gap(6))
 	thinkingTxt    = s.Of(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
-	card           = s.Of(s.Padding(8, 10), s.Radius(10), s.Background(s.Palette.Surface), s.Gap(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	card           = s.Of(s.Padding(8, 10), s.Radius(0), s.Background(s.Palette.Surface), s.Gap(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	toolName       = s.Of(s.FontSize(13), s.FontWeight(s.Bold))
-	outputTxt      = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(6))
-	editorBox      = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Background), s.Radius(6))
-	linkButton     = s.Of(s.FontSize(12), s.Padding(2, 6), s.Radius(6))
+	outputTxt      = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(0))
+	editorBox      = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Background), s.Radius(0))
+	linkButton     = s.Of(s.FontSize(12), s.Padding(2, 6), s.Radius(0))
 	composerWrap   = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
-	composerBox    = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(12), s.Background(s.Palette.Surface))
+	composerBox    = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Palette.Surface))
 	composerRow    = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill))
-	inputStyle     = s.Of(s.Grow(1), s.MinHeight(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
-	statusChip     = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(999), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
-	pickRow        = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(8), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
-	menuPanel      = s.Of(s.Padding(12), s.Gap(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(10), s.Overflow(s.Clip), ui.Animate(&ui.Transition{Animation: ui.Snappy, Flip: true}), s.Enter(s.Opacity(0), s.Y(-6)), s.Exit(s.Opacity(0), s.Y(-6)))
-	sheetInput     = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
+	inputStyle     = s.Of(s.Grow(1), s.MinHeight(0), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
+	statusChip     = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(0), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	pickRow        = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	menuPanel      = s.Of(s.Padding(12), s.Gap(8), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip), ui.Animate(&ui.Transition{Animation: ui.Snappy, Flip: true}), s.Enter(s.Opacity(0), s.Y(-6)), s.Exit(s.Opacity(0), s.Y(-6)))
+	sheetInput     = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
 	widgetBar      = s.Of(s.Padding(4, 20), s.Gap(2))
 	dialogTitle    = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
 	infoText       = s.Of(s.FontSize(13), s.LineHeight(1.5))
-	diffLayer      = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.Height(diffPeekHeight), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
+	diffLayer      = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.Height(diffPeekHeight), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
 )
 
 // The diff layer shows ten lines of its text at most, centered in its
@@ -94,8 +94,30 @@ const (
 	diffPeekHeight     = diffPeekLines * diffPeekLineHeight
 )
 
+// squareRadius takes the corners off every built-in control: their
+// styles round by their own radius at the default theme Radius of 6, and
+// follow the theme's, so 6 below that leaves none.
+const squareRadius = -6
+
+// squareCorners makes the window's controls, scrollbars, tooltips and
+// popovers square-cornered.
+func (a *app) squareCorners() {
+	if a.cornersSet {
+		return
+	}
+	a.cornersSet = true
+	light, dark := ui.LightTheme(), ui.DarkTheme()
+	for _, t := range []*ui.Theme{light, dark} {
+		t.Radius = squareRadius
+		t.ScrollbarStyle.Square = true
+	}
+	a.c.SetThemes(light, dark)
+	a.c.SetTooltipStyle(s.Radius(0))
+}
+
 func (a *app) view() {
 	a.c = ui.Current()
+	a.squareCorners()
 
 	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.withAgent((*pi.Agent).NewSession) })
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
@@ -134,6 +156,7 @@ func (a *app) view() {
 		a.closePaneDialog()
 		a.closeFileDialog()
 		ui.DialogFor(a.pending, func(ask *uiAsk, panel ui.Element) {
+			panel.Style(s.Radius(0))
 			a.extensionDialog(ask, panel)
 		})
 	})
@@ -316,8 +339,8 @@ func (a *app) paneHeader(node layoutNode, key paneKey, paneEl ui.Element) {
 			ui.Spacer()
 		}
 		if hasMenu {
-			ui.Button("⋯").Style(paneMenuButton).Label(node.Type + " pane menu").
-				PopoverMenuButton(func(m *ui.Menu) { a.paneMenu(m, key, node.Type) })
+			ui.Button("⋯").Style(paneMenuButton).Label(node.Type+" pane menu").
+				PopoverMenuButton(func(m *ui.Menu) { a.paneMenu(m, key, node.Type) }, ui.PopoverMenuButtonOptions{Panel: s.Radius(0)})
 		}
 	})
 	if node.Type == paneConversation {
@@ -1046,7 +1069,7 @@ func (a *app) sessionSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal
 func (a *app) addTabDialog() {
 	ui.Dialog(a.addTabOpen, func(panel ui.Element) {
 		panel.Label("New tab")
-		panel.Style(s.Width(580), s.MaxWidth(720))
+		panel.Style(s.Width(580), s.MaxWidth(720), s.Radius(0))
 
 		ui.Text("New tab").Style(dialogTitle)
 		ui.Text("Choose a workspace, or create one from a folder.").Style(small)
@@ -1093,8 +1116,48 @@ func (a *app) addTabDialog() {
 }
 
 // closeTabDialog confirms closing a tab; the workspace stays configured.
+// alertDialog is AlertDialog with square corners: its panel takes the
+// app's, over the theme's rounded dialog style.
+func (a *app) alertDialog(open *ui.Signal[bool], title, message *ui.Signal[string], buttons ...ui.AlertButton) {
+	def := -1
+	for i, b := range buttons {
+		if !b.Destructive {
+			def = i
+		}
+	}
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Label(title)
+		panel.Style(s.MinWidth(280), s.MaxWidth(420), s.Radius(0))
+		ui.Text(title).Style(s.FontWeight(s.Bold), s.FontSize(ui.Current().Theme().FontSize+2))
+		ui.Text(message).Style(s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.End), s.Padding(8, 0, 0, 0)).Children(func() {
+			for i, b := range buttons {
+				var el ui.Element
+				if i == def {
+					el = ui.PrimaryButton(b.Label)
+				} else {
+					el = ui.Button(b.Label)
+				}
+				el.Style(s.MaxWidth(s.Fill), s.Radius(0))
+				if b.Destructive {
+					el.Style(s.TextColor(s.Palette.Danger))
+				}
+				el.OnClick(func() {
+					open.Set(false)
+					if b.OnClick != nil {
+						b.OnClick()
+					}
+				})
+				if i == def {
+					el.Focus()
+				}
+			}
+		})
+	})
+}
+
 func (a *app) closeTabDialog() {
-	ui.AlertDialog(a.closeTabOpen, a.closeTabTitle, a.closeTabMessage,
+	a.alertDialog(a.closeTabOpen, a.closeTabTitle, a.closeTabMessage,
 		ui.AlertButton{Label: "Cancel"},
 		ui.AlertButton{Label: "Close", Destructive: true, OnClick: a.closePendingTab},
 	)
@@ -1103,7 +1166,7 @@ func (a *app) closeTabDialog() {
 // closePaneDialog confirms closing one sub-window; a conversation's agent
 // stops with it.
 func (a *app) closePaneDialog() {
-	ui.AlertDialog(a.closePaneOpen, a.closePaneTitle, a.closePaneMessage,
+	a.alertDialog(a.closePaneOpen, a.closePaneTitle, a.closePaneMessage,
 		ui.AlertButton{Label: "Cancel"},
 		ui.AlertButton{Label: "Close", Destructive: true, OnClick: a.closePendingPane},
 	)
@@ -1111,7 +1174,7 @@ func (a *app) closePaneDialog() {
 
 // closeFileDialog confirms closing a file tag with unsaved changes.
 func (a *app) closeFileDialog() {
-	ui.AlertDialog(a.closeFileOpen, a.closeFileTitle, a.closeFileMessage,
+	a.alertDialog(a.closeFileOpen, a.closeFileTitle, a.closeFileMessage,
 		ui.AlertButton{Label: "Cancel"},
 		ui.AlertButton{Label: "Discard", Destructive: true, OnClick: a.discardPendingEditorFile},
 		ui.AlertButton{Label: "Save", OnClick: a.savePendingEditorFile},
@@ -1163,7 +1226,7 @@ func (a *app) editorDiffLayer(key paneKey) {
 func (a *app) infoDialog() {
 	ui.Dialog(a.infoOpen, func(panel ui.Element) {
 		panel.Label(a.infoTitle.Peek())
-		panel.Style(s.Width(620), s.MaxWidth(720))
+		panel.Style(s.Width(620), s.MaxWidth(720), s.Radius(0))
 		ui.Text(a.infoTitle).Style(dialogTitle)
 		ui.ScrollView().Style(s.MaxHeight(420), s.Width(s.Fill)).Children(func() {
 			ui.Text(a.infoBody).Selectable().Style(infoText)
@@ -1179,7 +1242,7 @@ func (a *app) infoDialog() {
 func (a *app) pickerDialog() {
 	ui.Dialog(a.pickOpen, func(panel ui.Element) {
 		panel.Label(a.pickTitle.Peek())
-		panel.Style(s.Width(560), s.MaxWidth(680))
+		panel.Style(s.Width(560), s.MaxWidth(680), s.Radius(0))
 		ui.Text(a.pickTitle).Style(dialogTitle)
 		ui.ScrollView().Style(s.MaxHeight(420), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
@@ -1220,6 +1283,7 @@ func (a *app) renameSession() {
 func (a *app) nameDialog() {
 	ui.Dialog(a.nameOpen, func(panel ui.Element) {
 		panel.Label("Rename session")
+		panel.Style(s.Radius(0))
 		ui.Text("Rename session").Style(dialogTitle)
 		name := ui.TextInput(a.nameDraft).Placeholder("A short name").
 			OnSubmit(func() { a.renameSession() })
