@@ -278,12 +278,7 @@ func normalizeLayoutNode(n layoutNode, ids *layoutIDs) layoutNode {
 	return layoutNode{ID: ids.take(n.ID, "c"), Type: kind}
 }
 
-// normalizePaneType lower-cases a pane type, and repairs the typo the
-// first configuration files carried.
+// normalizePaneType lower-cases a pane type.
 func normalizePaneType(kind string) string {
-	kind = strings.ToLower(strings.TrimSpace(kind))
-	if kind == "conversaction" {
-		return paneConversation
-	}
-	return kind
+	return strings.ToLower(strings.TrimSpace(kind))
 }
