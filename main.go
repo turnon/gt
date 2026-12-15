@@ -156,6 +156,10 @@ type app struct {
 	closePaneMessage *ui.Signal[string]
 	pendingPane      *paneRef
 
+	// pendingSwap names the sub-window that chose Swap, waiting for a second
+	// sub-window of the same workspace to swap places with.
+	pendingSwap paneKey
+
 	// closeFile* is the confirmation closing an edited file raises;
 	// pendingCloseFile is the file it closes, in the editor pane pendingCloseKey
 	// names.
@@ -460,6 +464,9 @@ func (a *app) closePendingPane() {
 // closePane removes a pane from its workspace's layout, saves the change,
 // and stops the agents that pane owned in every tab showing the workspace.
 func (a *app) closePane(key paneKey, path string) {
+	if a.pendingSwap == key {
+		a.pendingSwap = paneKey{}
+	}
 	list := append([]workspace(nil), a.workspaces.Peek()...)
 	for i := range list {
 		if list[i].Path != path {
@@ -540,6 +547,58 @@ func (a *app) splitPane(key paneKey, side splitDirection) {
 		a.persistConfig()
 		return
 	}
+}
+
+// swapPane handles the pane menu's Swap: the first pane waits for a second
+// pane of the same workspace, and the two then exchange positions; choosing
+// the same pane again cancels.
+func (a *app) swapPane(key paneKey) {
+	if key.tab == 0 || key.cell == "" {
+		return
+	}
+	t := a.tabByID(key.tab)
+	if t == nil {
+		return
+	}
+	if a.pendingSwap == key {
+		a.pendingSwap = paneKey{}
+		a.toast("Swap cancelled")
+		return
+	}
+	if a.pendingSwap == (paneKey{}) {
+		a.pendingSwap = key
+		a.toast("Choose another sub-window to swap with")
+		return
+	}
+	first := a.pendingSwap
+	if a.panePath(first) != t.Path {
+		a.toast("Swap needs two sub-windows in the same workspace")
+		return
+	}
+
+	list := append([]workspace(nil), a.workspaces.Peek()...)
+	for i := range list {
+		if list[i].Path != t.Path {
+			continue
+		}
+		root := *defaultLayout()
+		if list[i].Layout != nil {
+			root = *list[i].Layout
+		}
+		next, ok := swapLayoutPanes(root, first.cell, key.cell)
+		if !ok {
+			a.pendingSwap = paneKey{}
+			a.toast("Choose two sub-windows in the same workspace")
+			return
+		}
+		list[i].Layout = &next
+		a.pendingSwap = paneKey{}
+		a.resetSplitSizes(t.Path)
+		a.workspaces.Set(list)
+		a.persistConfig()
+		return
+	}
+	a.pendingSwap = paneKey{}
 }
 
 // openPane puts the first pane in an empty layout, as a tab whose panes
@@ -630,6 +689,9 @@ func (a *app) stopAgent(key paneKey, g *pi.Agent) {
 // closeTabProcesses stops the agents and terminals of a tab that is
 // closing, and forgets its split sizes.
 func (a *app) closeTabProcesses(id int) {
+	if a.pendingSwap.tab == id {
+		a.pendingSwap = paneKey{}
+	}
 	for k, g := range a.agents {
 		if k.tab != id {
 			continue

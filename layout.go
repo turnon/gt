@@ -171,6 +171,58 @@ func splitLayoutNode(root layoutNode, id, kind string, side splitDirection) (lay
 	return replaceLayoutNode(root, id, split)
 }
 
+// swapLayoutPanes swaps the positions of two pane nodes in a layout, keeping
+// each pane's id and contents with it. It reports whether both panes were
+// found.
+func swapLayoutPanes(root layoutNode, a, b string) (layoutNode, bool) {
+	if a == "" || b == "" || a == b {
+		return root, false
+	}
+	paneA, ok := findLayoutNode(root, a)
+	if !ok || !paneA.isLeaf() {
+		return root, false
+	}
+	paneB, ok := findLayoutNode(root, b)
+	if !ok || !paneB.isLeaf() {
+		return root, false
+	}
+	next, ok := swapLayoutPanesIn(root, a, b, paneA, paneB)
+	if !ok {
+		return root, false
+	}
+	return next, true
+}
+
+// swapLayoutPanesIn swaps the two pane nodes in one pass, so the temporary
+// duplicate id of a one-by-one replacement cannot collide.
+func swapLayoutPanesIn(n layoutNode, a, b string, paneA, paneB layoutNode) (layoutNode, bool) {
+	if n.isLeaf() {
+		switch n.ID {
+		case a:
+			return paneB, true
+		case b:
+			return paneA, true
+		}
+		return n, false
+	}
+	children := make([]layoutNode, len(n.Children))
+	changed := false
+	for i, child := range n.Children {
+		out, ok := swapLayoutPanesIn(child, a, b, paneA, paneB)
+		if ok {
+			changed = true
+			children[i] = out
+		} else {
+			children[i] = child
+		}
+	}
+	if !changed {
+		return n, false
+	}
+	n.Children = children
+	return n, true
+}
+
 // removeLayoutNode removes the pane with this id, and re-arranges what is
 // left: a split whose children are gone lets its parent close up, and one
 // left with a single child becomes that child. Removing the last pane

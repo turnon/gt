@@ -454,6 +454,7 @@ func (a *app) paneMenu(m *ui.Menu, key paneKey, kind string) {
 			m.Item(side.label()).OnClick(func() { a.splitPane(key, side) })
 		}
 	})
+	m.Item("Swap").OnClick(func() { a.swapPane(key) })
 	m.Separator()
 	m.Item("Close").OnClick(func() { a.askClosePane(key, kind) })
 }

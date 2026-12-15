@@ -612,6 +612,86 @@ func TestPaneMenuSplitsPaneThenChoosesTypeInCenter(t *testing.T) {
 	}
 }
 
+func TestPaneMenuSwapsTwoPanesInWorkspace(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	a := newTestApp()
+	dir := t.TempDir()
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{ID: "root", Layout: "horizontal", Children: []layoutNode{
+				{ID: "left", Type: paneTree},
+				{ID: "right", Type: paneConversation},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if err := tt.Click("tree pane menu"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Swap") {
+		t.Fatalf("the pane menu has no Swap: %q", tt.Texts())
+	}
+	if err := tt.Click("Swap"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	console := a.agentAt(paneKey{tab: a.tabs.Peek()[0].ID, cell: "right"})
+	if err := tt.Click("conversation pane menu"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Swap"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	layout := a.workspaces.Peek()[0].Layout
+	if layout == nil || len(layout.Children) != 2 {
+		t.Fatalf("layout after swap = %+v", layout)
+	}
+	if layout.Children[0].ID != "right" || layout.Children[0].Type != paneConversation ||
+		layout.Children[1].ID != "left" || layout.Children[1].Type != paneTree {
+		t.Fatalf("the panes did not swap places: %+v", layout.Children)
+	}
+	if got := a.agentAt(paneKey{tab: a.tabs.Peek()[0].ID, cell: "right"}); got != console {
+		t.Errorf("the conversation's agent did not move with its pane")
+	}
+
+	cfg, err := loadConfig(gtConfigPath(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Workspaces[0].Layout
+	if got == nil || len(got.Children) != 2 || got.Children[0].ID != "right" || got.Children[0].Type != paneConversation {
+		t.Errorf("saved layout = %+v", got)
+	}
+
+	// Choosing the same pane twice cancels instead of swapping.
+	if err := tt.Click("conversation pane menu"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Swap"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("conversation pane menu"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Swap"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	layout = a.workspaces.Peek()[0].Layout
+	if layout.Children[0].ID != "right" || layout.Children[1].ID != "left" {
+		t.Errorf("cancelling changed the layout: %+v", layout.Children)
+	}
+}
+
 func TestConfigKeepsLayoutTree(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
