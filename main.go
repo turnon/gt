@@ -160,6 +160,11 @@ type app struct {
 	// sub-window of the same workspace to swap places with.
 	pendingSwap paneKey
 
+	// focusedPane is the sub-window raised over the rest of its workspace,
+	// or the zero key when none is. The workspace's layout stays as it is,
+	// so Restore puts the pane back where it was.
+	focusedPane *ui.Signal[paneKey]
+
 	// closeFile* is the confirmation closing an edited file raises;
 	// pendingCloseFile is the file it closes, in the editor pane pendingCloseKey
 	// names.
@@ -467,6 +472,9 @@ func (a *app) closePane(key paneKey, path string) {
 	if a.pendingSwap == key {
 		a.pendingSwap = paneKey{}
 	}
+	if a.focusedPane.Peek() == key {
+		a.focusedPane.Set(paneKey{})
+	}
 	list := append([]workspace(nil), a.workspaces.Peek()...)
 	for i := range list {
 		if list[i].Path != path {
@@ -552,6 +560,22 @@ func (a *app) splitPane(key paneKey, side splitDirection) {
 // swapPane handles the pane menu's Swap: the first pane waits for a second
 // pane of the same workspace, and the two then exchange positions; choosing
 // the same pane again cancels.
+// focusPane raises one sub-window over the others, enlarged, with the rest
+// of the workspace blurred beneath it.
+func (a *app) focusPane(key paneKey) {
+	if key.tab == 0 || key.cell == "" {
+		return
+	}
+	a.focusedPane.Set(key)
+}
+
+// restorePane puts the focused sub-window back in its place in the layout.
+func (a *app) restorePane(key paneKey) {
+	if a.focusedPane.Peek() == key {
+		a.focusedPane.Set(paneKey{})
+	}
+}
+
 func (a *app) swapPane(key paneKey) {
 	if key.tab == 0 || key.cell == "" {
 		return
@@ -691,6 +715,9 @@ func (a *app) stopAgent(key paneKey, g *pi.Agent) {
 func (a *app) closeTabProcesses(id int) {
 	if a.pendingSwap.tab == id {
 		a.pendingSwap = paneKey{}
+	}
+	if a.focusedPane.Peek().tab == id {
+		a.focusedPane.Set(paneKey{})
 	}
 	for k, g := range a.agents {
 		if k.tab != id {

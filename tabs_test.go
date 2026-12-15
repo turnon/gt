@@ -612,6 +612,82 @@ func TestPaneMenuSplitsPaneThenChoosesTypeInCenter(t *testing.T) {
 	}
 }
 
+func TestPaneMenuFocusEnlargesPaneAndRestore(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	a := newTestApp()
+	dir := t.TempDir()
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{ID: "root", Layout: "horizontal", Children: []layoutNode{
+				{ID: "left", Type: paneTree},
+				{ID: "right", Type: paneConversation},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	before, ok := tt.Find("tree")
+	if !ok {
+		t.Fatal("no tree pane")
+	}
+	if err := tt.Click("tree pane menu"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Focus") || !tt.HasText("Split") {
+		t.Fatalf("the pane menu has no Focus and Split: %q", tt.Texts())
+	}
+	if err := tt.Click("Focus"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	focused, ok := tt.Find("tree")
+	if !ok {
+		t.Fatal("no focused tree pane")
+	}
+	if focused.W <= before.W {
+		t.Errorf("focused pane is not wider: before %v, after %v", before, focused)
+	}
+	if focused.W < 900 || focused.H < 600 {
+		t.Errorf("focused pane did not expand over the layout: %v", focused)
+	}
+
+	// A focused sub-window's menu only offers Restore.
+	if err := tt.Click("tree pane menu"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Restore") {
+		t.Fatalf("the focused pane menu has no Restore: %q", tt.Texts())
+	}
+	for _, gone := range []string{"Focus", "Split", "Swap"} {
+		if tt.HasText(gone) {
+			t.Errorf("the focused pane menu still has %q: %q", gone, tt.Texts())
+		}
+	}
+	if err := tt.Click("Restore"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	restored, ok := tt.Find("tree")
+	if !ok {
+		t.Fatal("no tree pane after Restore")
+	}
+	if restored != before {
+		t.Errorf("Restore did not put the pane back: before %v, after %v", before, restored)
+	}
+	if err := tt.Click("tree pane menu"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Split") {
+		t.Fatalf("the restored pane menu has no Split: %q", tt.Texts())
+	}
+}
+
 func TestPaneMenuSwapsTwoPanesInWorkspace(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

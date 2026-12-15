@@ -325,6 +325,7 @@ func (a *app) workspaceLayout(path string) layoutNode {
 func (a *app) setConfig(cfg workspaceConfig) {
 	cfg = normalizeConfig(cfg)
 	a.configured = true
+	a.focusedPane.Set(paneKey{})
 	a.workspaces.Set(cfg.Workspaces)
 	// A workspace that left the configuration takes the files its editor
 	// panes showed with it.

@@ -57,6 +57,8 @@ var (
 	replaceAllButton = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(28), s.Height(28), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
 	addTabButton     = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 	pane             = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(s.Palette.Background))
+	layoutHost       = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
+	focusedPaneStyle = s.Of(s.Direction(s.Vertical), s.Position(s.Absolute), s.Left(focusInset), s.Right(focusInset), s.Top(focusInset), s.Bottom(focusInset), s.MinWidth(0), s.MinHeight(0), s.ZIndex(1), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.28)}))
 	paneMenuButton   = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.AlignSelf(s.Center))
 	mainEmpty        = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
 	workspaceList    = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
@@ -113,6 +115,8 @@ const (
 	diffPeekLineHeight = 20
 	diffPeekHeight     = diffPeekLines * diffPeekLineHeight
 	layerMinHeight     = 100
+	focusInset         = 16
+	focusBlur          = 4
 )
 
 // squareRadius takes the corners off every built-in control: their
@@ -250,22 +254,46 @@ func (a *app) renderLayout(root layoutNode, tabID int) {
 		})
 		return
 	}
-	ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))).Children(func() {
-		a.renderLayoutNode(root, tabID)
+	var focused layoutNode
+	focusedCell := ""
+	if key := a.focusedPane.Get(); key != (paneKey{}) && key.tab == tabID && key.cell != "" {
+		if node, ok := findLayoutNode(root, key.cell); ok && node.isLeaf() {
+			focused = node
+			focusedCell = key.cell
+		}
+	}
+	ui.Box().Style(layoutHost).Children(func() {
+		if focusedCell == "" {
+			a.renderLayoutNode(root, tabID, "")
+			return
+		}
+		base := ui.Box().Style(layoutHost).IgnoreInput(true).AccessHidden(true)
+		base.Blur(focusBlur)
+		base.Children(func() {
+			a.renderLayoutNode(root, tabID, focusedCell)
+		})
+		ui.Box().Style(focusedPaneStyle).Children(func() {
+			a.pane(tabID, focused)
+		})
 	})
 }
 
 // renderLayoutNode draws one node of a layout: a pane, or a split of its
-// children.
-func (a *app) renderLayoutNode(node layoutNode, tabID int) {
+// children. skippedCell names the focused pane, whose body is drawn in the
+// raised copy instead; its place stays as an empty box beneath the blur.
+func (a *app) renderLayoutNode(node layoutNode, tabID int, skippedCell string) {
 	if node.isLeaf() {
+		if skippedCell != "" && node.ID == skippedCell {
+			ui.Box().Style(pane)
+			return
+		}
 		a.pane(tabID, node)
 		return
 	}
 	if len(node.Children) == 0 {
 		return
 	}
-	a.renderLayoutChildren(tabID, node.ID, node.ID, node.Size, node.Children, node.Layout == "vertical")
+	a.renderLayoutChildren(tabID, node.ID, node.ID, node.Size, node.Children, node.Layout == "vertical", skippedCell)
 }
 
 // renderLayoutChildren divides the room between children with mygo's
@@ -273,22 +301,22 @@ func (a *app) renderLayoutNode(node layoutNode, tabID int) {
 // split with more than two children nests another split for the rest.
 // nodeID names the layout split whose divider this is, empty for the
 // nested splits a layout with more than two children makes.
-func (a *app) renderLayoutChildren(tabID int, key, nodeID string, saved float32, children []layoutNode, vertical bool) {
+func (a *app) renderLayoutChildren(tabID int, key, nodeID string, saved float32, children []layoutNode, vertical bool, skippedCell string) {
 	if len(children) == 1 {
-		a.renderLayoutNode(children[0], tabID)
+		a.renderLayoutNode(children[0], tabID, skippedCell)
 		return
 	}
 	first, rest := children[0], children[1:]
 	size := a.splitSize(tabID, key, saved, len(children))
 	restKey := key + "/" + first.ID
 	second := func() {
-		a.renderLayoutChildren(tabID, restKey, "", 0, rest, vertical)
+		a.renderLayoutChildren(tabID, restKey, "", 0, rest, vertical, skippedCell)
 	}
 	var split *ui.SplitElement
 	if vertical {
-		split = ui.SplitVerticalPercent(size, func() { a.renderLayoutNode(first, tabID) }, second)
+		split = ui.SplitVerticalPercent(size, func() { a.renderLayoutNode(first, tabID, skippedCell) }, second)
 	} else {
-		split = ui.SplitPercent(size, func() { a.renderLayoutNode(first, tabID) }, second)
+		split = ui.SplitPercent(size, func() { a.renderLayoutNode(first, tabID, skippedCell) }, second)
 	}
 	split.Style(s.Width(s.Fill), s.Height(s.Fill))
 	// The split draws its own 1 DIP line between the panes, and the panes
@@ -448,6 +476,11 @@ func (a *app) conversationHeader(key paneKey) {
 // paneMenu is the context menu of a sub-window: split it on a side, or
 // close it.
 func (a *app) paneMenu(m *ui.Menu, key paneKey, kind string) {
+	if a.focusedPane.Peek() == key {
+		m.Item("Restore").OnClick(func() { a.restorePane(key) })
+		return
+	}
+	m.Item("Focus").OnClick(func() { a.focusPane(key) })
 	m.Submenu("Split", func(m *ui.Menu) {
 		for _, side := range []splitDirection{splitLeft, splitRight, splitUp, splitDown} {
 			side := side

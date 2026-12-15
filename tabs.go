@@ -221,6 +221,7 @@ func (a *app) persistConfig() {
 func (a *app) newWorkspaceSignals() {
 	a.tabs = ui.NewSignalFunc[[]tab](nil, nil)
 	a.activeTab = ui.NewSignal(0)
+	a.focusedPane = ui.NewSignal(paneKey{})
 	a.workspaces = ui.NewSignalFunc[[]workspace](nil, nil)
 	a.addTabOpen = ui.NewSignal(false)
 	a.addTabPath = ui.NewSignal("")

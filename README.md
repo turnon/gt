@@ -155,11 +155,13 @@ Anything after `--` is forwarded to pi, for example:
   one from a folder. Each tab shows its workspace's layout: a tree of
   `tree`, `conversation`, `editor`, and `terminal` panes, as described above.
 - **Sub-windows.** Every pane carries a `⋯` menu on the right. The menu
-  has **Split** with **Left**, **Right**, **Up**,
-  and **Down**. A split makes a new sub-window on that side and lists the pane
-  types (`Tree`,
+  has **Focus**, which enlarges the sub-window over the others with the rest
+  blurred, **Split** with **Left**, **Right**, **Up**,
+  and **Down**, and **Swap**. A split makes a new sub-window on that side and
+  lists the pane types (`Tree`,
   `Conversation`, `Editor`, `Terminal`) in its center; choosing one fills the
-  sub-window. **Close** asks for confirmation before removing the pane and
+  sub-window. A focused sub-window's menu only has **Restore**, which puts it
+  back in its place. **Close** asks for confirmation before removing the pane and
   saving the change. Closing a conversation pane stops its pi agent and closing
   a terminal pane hangs up its shell; closing a tab stops all of that tab's
   agents and shells.
