@@ -197,6 +197,48 @@ func TestRemovedWorkspaceForgetsEditors(t *testing.T) {
 	}
 }
 
+// TestFileDoesNotOpenInAnotherWorkspace guards that a file selected in a
+// workspace with no editor pane stays out of the editors of other workspaces.
+func TestFileDoesNotOpenInAnotherWorkspace(t *testing.T) {
+	a, dir, cells := editorLayout(t)
+	key := editorKey{path: dir, cell: cells[0]}
+	other := t.TempDir()
+	path := filepath.Join(other, "main.go")
+	if err := os.WriteFile(path, []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.setConfig(workspaceConfig{
+		Tabs: []string{other, dir},
+		Workspaces: []workspace{
+			{Path: other, Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneConversation},
+			}}},
+			{Path: dir, Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+				{Type: paneEditor},
+			}}},
+		},
+	})
+	a.activeTab.Set(0)
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.openEditorFile(path)
+	for _, node := range editorPanes(a.workspaceLayout(dir)) {
+		if got := len(a.editors.tags(editorKey{path: dir, cell: node.ID})); got != 0 {
+			t.Errorf("the file opened in another workspace's editor pane: %d tags", got)
+		}
+	}
+	if a.editors.pane(key) != nil {
+		t.Error("another workspace's editor pane was created")
+	}
+	if _, ok := a.fileEditorKey(); ok {
+		t.Error("the active workspace without an editor chose an editor pane")
+	}
+}
+
 // TestClosedTabKeepsEditorFiles guards the other side of the reaper: editors
 // follow their workspace, not the tab showing it, so closing a tab loses none
 // of them.

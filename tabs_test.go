@@ -699,6 +699,66 @@ func TestEditorPaneShowsSelectedFile(t *testing.T) {
 	}
 }
 
+// A file chosen in the tree before there is an editor pane opens when it is
+// clicked again after one is split open: the click leaves the selection as
+// it was, so the selection watcher alone does not hear it.
+func TestChosenFileOpensAfterEditorSplit(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	a := newTestApp()
+	dir := t.TempDir()
+	content := "package main // split probe\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path:   dir,
+			Layout: &layoutNode{Type: paneTree},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	for i := 0; i < 200 && !tt.HasText("main.go"); i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if err := tt.Click("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := a.fileSel.Peek(); got != filepath.Join(dir, "main.go") {
+		t.Fatalf("tree selection = %q, want main.go", got)
+	}
+	if a.activeEditorTab() != nil {
+		t.Fatal("a file opened before the editor pane existed")
+	}
+
+	// Split the tree and turn the new pane into an editor.
+	tabID := a.tabs.Peek()[0].ID
+	a.splitPane(paneKey{tab: tabID, cell: a.workspaceLayout(dir).ID}, splitRight)
+	tt.Frame()
+	fresh := ""
+	for id, kind := range leafIDs(a.workspaceLayout(dir)) {
+		if kind == paneNew {
+			fresh = id
+		}
+	}
+	if fresh == "" {
+		t.Fatal("the split made no pane to choose a kind for")
+	}
+	a.choosePaneType(paneKey{tab: tabID, cell: fresh}, paneEditor)
+
+	for i := 0; i < 200 && !tt.HasText("main.go"); i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if err := tt.Click("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	waitForAccessText(t, tt, content)
+}
+
 func TestEditorPaneTagsOpenAndCloseFiles(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()

@@ -676,6 +676,15 @@ func (a *app) workspaceRow(n *fileNode, r ui.TreeRow) {
 	case n.Dir:
 		ui.Text(n.Name).Style(workspaceDir, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.Text)).Tooltip(n.Path)
 	default:
+		r.Element().OnPointer(func(ev ui.PointerEvent) {
+			// A click on the file already chosen changes no signal, so the
+			// selection watcher does not hear it. Open it here: the file may
+			// have been chosen before an editor pane existed, or its tag may
+			// have been closed since.
+			if ev.Kind == ui.PointerPress && ev.Button == 0 && a.fileSel.Peek() == n.Path {
+				a.openEditorFile(n.Path)
+			}
+		})
 		ui.Text(n.Name).Style(workspaceFile, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.TextMuted)).Tooltip(n.Path)
 	}
 }

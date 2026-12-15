@@ -254,8 +254,8 @@ func (a *app) rememberedEditor(path string) (editorKey, bool) {
 }
 
 // fileEditorKey returns the editor pane a file opened from the tree goes to:
-// the one the active tab's workspace remembers, else the first editor of an
-// open tab.
+// the one the active tab's workspace remembers, if that workspace has an
+// editor pane. Files never open in another workspace's editor.
 func (a *app) fileEditorKey() (editorKey, bool) {
 	tabs := a.tabs.Peek()
 	if len(tabs) == 0 {
@@ -265,19 +265,7 @@ func (a *app) fileEditorKey() (editorKey, bool) {
 	if i < 0 || i >= len(tabs) {
 		i = 0
 	}
-	active := tabs[i]
-	if key, ok := a.rememberedEditor(active.Path); ok {
-		return key, true
-	}
-	for _, t := range tabs {
-		if t.Path == active.Path {
-			continue
-		}
-		if key, ok := a.rememberedEditor(t.Path); ok {
-			return key, true
-		}
-	}
-	return editorKey{}, false
+	return a.rememberedEditor(tabs[i].Path)
 }
 
 // activeEditorTab returns the file showing in the editor pane the next
