@@ -470,6 +470,7 @@ func (a *app) closePane(key paneKey, path string) {
 			root = *list[i].Layout
 		}
 		root = removeLayoutNode(root, key.cell)
+		resetLayoutSizes(&root)
 		list[i].Layout = &root
 		break
 	}
@@ -535,6 +536,38 @@ func (a *app) splitPane(key paneKey, side splitDirection) {
 			return
 		}
 		list[i].Layout = &next
+		a.workspaces.Set(list)
+		a.persistConfig()
+		return
+	}
+}
+
+// openPane puts the first pane in an empty layout, as a tab whose panes
+// were all closed has, and saves the layout. The chooser offers the kinds.
+func (a *app) openPane(tabID int, kind string) {
+	if tabID == 0 {
+		return
+	}
+	kind = normalizePaneType(kind)
+	if kind == "" || kind == paneNew {
+		return
+	}
+	t := a.tabByID(tabID)
+	if t == nil {
+		return
+	}
+
+	list := append([]workspace(nil), a.workspaces.Peek()...)
+	for i := range list {
+		if list[i].Path != t.Path {
+			continue
+		}
+		if list[i].Layout != nil && hasLayoutPanes(*list[i].Layout) {
+			return
+		}
+		ids := &layoutIDs{used: make(map[string]bool)}
+		pane := layoutNode{ID: ids.take("root", "c"), Type: kind}
+		list[i].Layout = &pane
 		a.workspaces.Set(list)
 		a.persistConfig()
 		return

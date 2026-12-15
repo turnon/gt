@@ -245,9 +245,8 @@ func (a *app) layoutBody() {
 // conversations have their own agents.
 func (a *app) renderLayout(root layoutNode, tabID int) {
 	if !hasLayoutPanes(root) {
-		ui.Column().Style(mainEmpty).Children(func() {
-			ui.Text("No sub-windows").Style(emptyHead)
-			ui.Text("Use a pane's menu to split it, or add panes to ~/.gt97.json.").Style(emptySub)
+		a.paneChooser("No sub-windows", "Choose a sub-window to open.", func(kind string) {
+			a.openPane(tabID, kind)
 		})
 		return
 	}
@@ -266,22 +265,24 @@ func (a *app) renderLayoutNode(node layoutNode, tabID int) {
 	if len(node.Children) == 0 {
 		return
 	}
-	a.renderLayoutChildren(tabID, node.ID, node.Children, node.Layout == "vertical")
+	a.renderLayoutChildren(tabID, node.ID, node.ID, node.Size, node.Children, node.Layout == "vertical")
 }
 
 // renderLayoutChildren divides the room between children with mygo's
 // Split, the first child against the rest: size is a percentage, and a
 // split with more than two children nests another split for the rest.
-func (a *app) renderLayoutChildren(tabID int, key string, children []layoutNode, vertical bool) {
+// nodeID names the layout split whose divider this is, empty for the
+// nested splits a layout with more than two children makes.
+func (a *app) renderLayoutChildren(tabID int, key, nodeID string, saved float32, children []layoutNode, vertical bool) {
 	if len(children) == 1 {
 		a.renderLayoutNode(children[0], tabID)
 		return
 	}
 	first, rest := children[0], children[1:]
-	size := a.splitSize(tabID, key, len(children))
+	size := a.splitSize(tabID, key, saved, len(children))
 	restKey := key + "/" + first.ID
 	second := func() {
-		a.renderLayoutChildren(tabID, restKey, rest, vertical)
+		a.renderLayoutChildren(tabID, restKey, "", 0, rest, vertical)
 	}
 	var split *ui.SplitElement
 	if vertical {
@@ -295,12 +296,15 @@ func (a *app) renderLayoutChildren(tabID int, key string, children []layoutNode,
 	// DIPs where siblings meet. The line still shows where a drag on the
 	// divider lands, and is the divider's only width.
 	split.Reset(float32(100) / float32(len(children)))
+	if nodeID != "" {
+		split.OnChange(func() { a.saveSplitSize(tabID, nodeID, size.Peek()) })
+	}
 }
 
 // splitSize is the divider size of one split, kept across redraws so a
 // divider the user dragged stays where they left it. Its percentage starts
-// even: one share of the room for each child.
-func (a *app) splitSize(tabID int, key string, children int) *ui.Signal[float32] {
+// at the saved size, or evenly: one share of the room for each child.
+func (a *app) splitSize(tabID int, key string, saved float32, children int) *ui.Signal[float32] {
 	if a.splitSizes == nil {
 		a.splitSizes = map[paneKey]*ui.Signal[float32]{}
 	}
@@ -308,9 +312,34 @@ func (a *app) splitSize(tabID int, key string, children int) *ui.Signal[float32]
 	if size := a.splitSizes[at]; size != nil {
 		return size
 	}
-	size := ui.NewSignal(float32(100) / float32(children))
+	initial := normalizeSplitSize(saved)
+	if initial == 0 {
+		initial = float32(100) / float32(children)
+	}
+	size := ui.NewSignal(initial)
 	a.splitSizes[at] = size
 	return size
+}
+
+// saveSplitSize writes a divider the user dragged to its split in the
+// workspace layout, and saves the configuration, so the workspace opens
+// with the same sub-window sizes next time.
+func (a *app) saveSplitSize(tabID int, nodeID string, percent float32) {
+	if tabID == 0 || nodeID == "" {
+		return
+	}
+	t := a.tabByID(tabID)
+	if t == nil {
+		return
+	}
+	ws := workspaceByPath(a.workspaces.Peek(), t.Path)
+	if ws == nil || ws.Layout == nil {
+		return
+	}
+	if !setLayoutNodeSize(ws.Layout, nodeID, percent) {
+		return
+	}
+	a.persistConfig()
 }
 
 // pane makes one sub-window of the layout: a column carrying the menu
@@ -432,14 +461,22 @@ func (a *app) paneMenu(m *ui.Menu, key paneKey, kind string) {
 // choosePaneBody fills a freshly split pane with the kinds it can show,
 // centered in its room. Choosing one turns the pane into that kind.
 func (a *app) choosePaneBody(key paneKey) {
+	a.paneChooser("Open a pane", "Choose what this sub-window shows.", func(kind string) {
+		a.choosePaneType(key, kind)
+	})
+}
+
+// paneChooser offers the pane kinds, centered in its room, and calls
+// choose with the one the user picked.
+func (a *app) paneChooser(title, subtitle string, choose func(kind string)) {
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
-		ui.Text("Open a pane").Style(s.FontSize(16), s.FontWeight(s.Bold))
-		ui.Text("Choose what this sub-window shows.").Style(emptySub)
+		ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold))
+		ui.Text(subtitle).Style(emptySub)
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(260), s.Gap(4)).Children(func() {
 			for i, kind := range layoutPaneKinds {
 				kind := kind
 				choice := ui.Button(paneKindLabel(kind)).Style(pickRow, s.Width(s.Fill)).Label(paneKindLabel(kind))
-				choice.OnClick(func() { a.choosePaneType(key, kind) })
+				choice.OnClick(func() { choose(kind) })
 				if i == 0 {
 					choice.Focus()
 				}

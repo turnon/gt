@@ -364,6 +364,96 @@ func TestLayoutSplitsThreePanes(t *testing.T) {
 	}
 }
 
+func TestConfigKeepsSplitSize(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(home, ".gt97.json")
+	body := `{"tabs": ["/one"], "workspaces": [
+		{"path": "/one", "layout": {"layout": "horizontal", "size": 28, "children": [
+			{"type": "tree"},
+			{"type": "conversation"}
+		]}}
+	]}`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Workspaces[0].Layout.Size; got != 28 {
+		t.Fatalf("split size = %v, want 28", got)
+	}
+	if err := writeConfig(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, err := loadConfig(path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.Workspaces[0].Layout.Size; got != 28 {
+		t.Errorf("split size after reload = %v, want 28", got)
+	}
+}
+
+func TestDraggedSplitSizeIsSavedAndRestored(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	a := newTestApp()
+	dir := t.TempDir()
+	a.setConfig(workspaceConfig{
+		Tabs: []string{dir},
+		Workspaces: []workspace{{
+			Path: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneConversation},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	tree, ok := tt.AccessByRole(ui.RoleGroup, "tree")
+	if !ok {
+		t.Fatalf("no tree pane in %q", tt.Texts())
+	}
+	divider, ok := tt.AccessByRole(ui.RoleSplitter, "Divider")
+	if !ok {
+		t.Fatalf("no divider in %q", tt.Texts())
+	}
+	from := divider.Bounds.Center()
+	tt.Drag(from, ui.Point{X: from.X + 120, Y: from.Y})
+	tt.Frame()
+
+	cfg, err := loadConfig(gtConfigPath(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := cfg.Workspaces[0].Layout.Size
+	if size <= 50 || size >= 100 {
+		t.Fatalf("saved split size = %v, want the tree wider than half", size)
+	}
+	resized, ok := tt.AccessByRole(ui.RoleGroup, "tree")
+	if !ok || resized.Bounds.W <= tree.Bounds.W {
+		t.Fatalf("dragging did not widen the tree: before %v, after %v", tree.Bounds, resized.Bounds)
+	}
+
+	// A fresh app reading the saved configuration lays the panes out at
+	// the size the drag left them.
+	b := newTestApp()
+	b.setConfig(cfg)
+	tt2 := ui.NewTester(b.view, 980, 760)
+	tt2.Frame()
+	restored, ok := tt2.AccessByRole(ui.RoleGroup, "tree")
+	if !ok {
+		t.Fatalf("restored app has no tree pane in %q", tt2.Texts())
+	}
+	if d := restored.Bounds.W - resized.Bounds.W; d < -2 || d > 2 {
+		t.Errorf("restored tree width = %v, want %v", restored.Bounds.W, resized.Bounds.W)
+	}
+}
+
 func TestTabsSwitchWorkspaces(t *testing.T) {
 	a := newTestApp()
 	base := t.TempDir()
@@ -1690,7 +1780,9 @@ func TestSheetSpeaksForThePaneThatRaisedIt(t *testing.T) {
 	}
 }
 
-func TestEmptyLayoutShowsBlankTab(t *testing.T) {
+func TestEmptyLayoutLetsUserOpenPane(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	a := newTestApp()
 	dir := t.TempDir()
 	a.setConfig(workspaceConfig{
@@ -1702,5 +1794,32 @@ func TestEmptyLayoutShowsBlankTab(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("No sub-windows") {
 		t.Fatalf("empty layout is not explained: %q", tt.Texts())
+	}
+	for _, want := range []string{"Tree", "Conversation", "Editor", "Terminal"} {
+		if !tt.HasText(want) {
+			t.Errorf("empty layout offers no %q: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Tree"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	layout := a.workspaces.Peek()[0].Layout
+	if layout == nil || !layout.isLeaf() || layout.Type != paneTree || layout.ID == "" {
+		t.Fatalf("chosen layout = %+v, want one tree pane", layout)
+	}
+	if tt.HasText("No sub-windows") {
+		t.Errorf("the chooser stayed after opening a pane: %q", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "tree"); !ok {
+		t.Errorf("the chosen tree pane is not drawn: %q", tt.Texts())
+	}
+	cfg, err := loadConfig(gtConfigPath(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Workspaces[0].Layout; got == nil || got.Type != paneTree {
+		t.Errorf("saved layout = %+v", got)
 	}
 }

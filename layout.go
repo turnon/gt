@@ -2,17 +2,21 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
 // layoutNode is one node of a workspace's layout tree: either a pane,
 // which Type names, or a split of Children laid out horizontally or
 // vertically. Id names the node, so a conversation keeps its agent across
-// restarts and a split keeps its divider where the user put it.
+// restarts and a split keeps its divider where the user put it. Size is
+// the percentage of a split's room its first child takes; zero shares the
+// room evenly between the children.
 type layoutNode struct {
 	ID       string       `json:"id,omitempty"`
 	Type     string       `json:"type,omitempty"`
 	Layout   string       `json:"layout,omitempty"`
+	Size     float32      `json:"size,omitempty"`
 	Children []layoutNode `json:"children,omitempty"`
 }
 
@@ -270,12 +274,51 @@ func normalizeLayoutNode(n layoutNode, ids *layoutIDs) layoutNode {
 		case 1:
 			return children[0]
 		}
-		return layoutNode{ID: ids.take(n.ID, "s"), Layout: direction, Children: children}
+		return layoutNode{ID: ids.take(n.ID, "s"), Layout: direction, Size: normalizeSplitSize(n.Size), Children: children}
 	}
 	if kind == "" {
 		return layoutNode{}
 	}
 	return layoutNode{ID: ids.take(n.ID, "c"), Type: kind}
+}
+
+// normalizeSplitSize keeps a saved divider size that lies strictly inside
+// the split's room, and treats anything else as an even split.
+func normalizeSplitSize(size float32) float32 {
+	if math.IsNaN(float64(size)) || math.IsInf(float64(size), 0) || size <= 0 || size >= 100 {
+		return 0
+	}
+	return size
+}
+
+// resetLayoutSizes clears every split's saved divider size, so that after a
+// pane closes the panes left share their room evenly.
+func resetLayoutSizes(n *layoutNode) {
+	if n.isLeaf() {
+		return
+	}
+	n.Size = 0
+	for i := range n.Children {
+		resetLayoutSizes(&n.Children[i])
+	}
+}
+
+// setLayoutNodeSize stores a split's divider size by node id, and reports
+// whether it found the split.
+func setLayoutNodeSize(n *layoutNode, id string, size float32) bool {
+	if id == "" {
+		return false
+	}
+	if n.ID == id && !n.isLeaf() {
+		n.Size = normalizeSplitSize(size)
+		return true
+	}
+	for i := range n.Children {
+		if setLayoutNodeSize(&n.Children[i], id, size) {
+			return true
+		}
+	}
+	return false
 }
 
 // normalizePaneType lower-cases a pane type.

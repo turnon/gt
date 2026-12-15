@@ -91,24 +91,26 @@ started in when it is missing:
   one of `tree`, `conversation`, `editor`, or `terminal`. A node with
   `"layout": "horizontal"` places its `children` side by side, and
   `"layout": "vertical"` places them one above the other; children share their
-  room equally. Nodes nest freely, so the layout above is a tree beside a
-  column of an editor over a conversation. `id` names a node; gt fills in
-  unique ids for nodes that lack one, and keeps them in the file. A split
-  first makes a pane of type `new`, which lists the other types in its center;
-  choosing one gives the pane that type. A newly created workspace starts as a
-  single pane of type `new` for the same reason. Each `conversation` pane is a
-  separate conversation with its own pi agent, so a workspace can hold two
-  panes talking to two agents.
+  room equally unless the split sets `size`, the percentage of the room its
+  first child takes (for example `"size": 28` puts the tree at 28% beside the
+  conversation). Dragging a divider saves its `size` back to the file, and a
+  double click resets it to an even split. Nodes nest freely, so the layout
+  above is a tree beside a column of an editor over a conversation. `id` names
+  a node; gt fills in unique ids for nodes that lack one, and keeps them in
+  the file. A split first makes a pane of type `new`, which lists the other
+  types in its center; choosing one gives the pane that type. A newly created
+  workspace starts as a single pane of type `new` for the same reason. Each
+  `conversation` pane is a separate conversation with its own pi agent, so a
+  workspace can hold two panes talking to two agents.
 
 The default layout is a tree beside the conversation. Folders in the tree open
 when clicked and their contents are read off the main thread; hidden entries
 (dotfiles and folders) are not listed. The tree, tab list, and workspaces are
 saved back to the file when tabs or workspaces are added or closed, and when a
 pane is split or closed. Closing a pane re-arranges the panes left: a split
-that loses one of its two children closes up, and the remaining pane takes its
-room. Closing every pane leaves an empty layout, shown as a blank tab; add
-panes to the workspace's `layout` in the file, or split one from its pane menu,
-to bring them back.
+that loses one of its two children closes up, and the remaining panes share
+their room evenly again. Closing every pane leaves an empty layout, where the
+tab offers the pane kinds to open a new sub-window with.
 
 ## Build and run
 
