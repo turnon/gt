@@ -40,7 +40,7 @@ var (
 	statusRow        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Grow(1), s.MinWidth(0), s.Padding(0, 10))
 	editorTagList    = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
 	editorTag        = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(editorTagWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
-	editorTagFace    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(3, 8, 3, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
+	editorTagFace    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(3, 6, 3, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
 	editorTagText    = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
 	editorTagDirty   = s.Of(s.FontSize(9), s.TextColor(s.Palette.Accent), s.MaxLines(1))
 	editorTagClose   = s.Of(s.Padding(2, 4), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
