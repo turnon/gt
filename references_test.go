@@ -65,9 +65,9 @@ func TestReferencesLayerShowsCallersAndPreview(t *testing.T) {
 
 	app := newTestApp()
 	app.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -261,9 +261,9 @@ func TestSingleReferenceJumpsDirectly(t *testing.T) {
 	}
 	app := newTestApp()
 	app.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -312,9 +312,9 @@ func TestReferencesPreviewIsEditableAndDoubleClickOpens(t *testing.T) {
 	}
 	app := newTestApp()
 	app.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -405,9 +405,9 @@ func TestReferencesLayerWheelScrollsUnderlyingEditor(t *testing.T) {
 	}
 	app := newTestApp()
 	app.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -464,9 +464,9 @@ func TestReferencesPreviewOfOpenFileDoesNotShareState(t *testing.T) {
 	}
 	app := newTestApp()
 	app.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},

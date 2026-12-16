@@ -29,7 +29,7 @@ const (
 // switch of tabs changes: the agent and the user's saves refresh them as the
 // files they write change.
 func (a *app) watchGitStatus() {
-	ui.Watch(func() int { return a.activeTab.Get() }, func(cur, prev int) {
+	ui.Watch(func() int { return a.ActiveTab.Get() }, func(cur, prev int) {
 		if cur != prev {
 			a.refreshGitStatus()
 		}

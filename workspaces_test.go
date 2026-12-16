@@ -10,6 +10,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	gtlayout "github.com/turnon/gt/layout"
+
 	"github.com/turnon/gt/pi"
 )
 
@@ -29,7 +31,7 @@ func TestWorkspacesConfigCreated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0].Path != "/work/project" {
+	if len(list) != 1 || list[0].ID != "/work/project" {
 		t.Fatalf("workspaces = %+v", list)
 	}
 
@@ -41,12 +43,12 @@ func TestWorkspacesConfigCreated(t *testing.T) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		t.Fatalf("created config is not JSON: %v\n%s", err, data)
 	}
-	if len(cfg.Workspaces) != 1 || cfg.Workspaces[0].Path != "/work/project" {
+	if len(cfg.Workspaces) != 1 || cfg.Workspaces[0].ID != "/work/project" {
 		t.Fatalf("created config = %+v", cfg)
 	}
 
 	// The file is read back, not overwritten, once it exists.
-	cfg.Workspaces = append(cfg.Workspaces, workspace{Path: "/work/other"})
+	cfg.Workspaces = append(cfg.Workspaces, workspace{ID: "/work/other"})
 	data, _ = json.Marshal(cfg)
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
@@ -55,7 +57,7 @@ func TestWorkspacesConfigCreated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 2 || list[1].Path != "/work/other" {
+	if len(list) != 2 || list[1].ID != "/work/other" {
 		t.Fatalf("workspaces = %+v", list)
 	}
 }
@@ -83,7 +85,7 @@ func TestWorkspacesConfigNormalizes(t *testing.T) {
 	want := []string{filepath.Join(home, "one"), rel}
 	got := make([]string, len(list))
 	for i, w := range list {
-		got[i] = w.Path
+		got[i] = w.ID
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("workspaces = %v, want %v", got, want)
@@ -133,7 +135,7 @@ func TestTreePaneListsWorkspaceFiles(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "docs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	a.setWorkspaces([]workspace{{Path: dir}})
+	a.setWorkspaces([]workspace{{ID: dir}})
 
 	// List the root now, so the test does not wait for the tree to load it.
 	root := a.workspaceRoots.Peek()[0]
@@ -202,7 +204,7 @@ func TestWorkspaceTreeLoadsFoldersWhenOpened(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a.setWorkspaces([]workspace{{Path: dir}})
+	a.setWorkspaces([]workspace{{ID: dir}})
 
 	tt := ui.NewTester(a.view, 980, 760)
 	// The root opens at once, so its listing is read off the main thread
@@ -288,38 +290,38 @@ func TestSplitLayoutNodeDirections(t *testing.T) {
 		{splitDown, "vertical", false},
 	} {
 		root := layoutNode{ID: "pane", Type: paneConversation}
-		got, ok := splitLayoutNode(root, "pane", paneEditor, tc.side)
+		got, ok := gtlayout.Split(root, "pane", paneEditor, tc.side)
 		if !ok {
-			t.Fatalf("%s: no split", tc.side.label())
+			t.Fatalf("%s: no split", tc.side.Label())
 		}
 		if got.Layout != tc.direction || len(got.Children) != 2 {
-			t.Fatalf("%s: layout = %+v", tc.side.label(), got)
+			t.Fatalf("%s: layout = %+v", tc.side.Label(), got)
 		}
 		newPane, oldPane := got.Children[0], got.Children[1]
 		if !tc.before {
 			newPane, oldPane = oldPane, newPane
 		}
 		if newPane.Type != paneEditor || oldPane.Type != paneConversation || oldPane.ID != "pane" {
-			t.Errorf("%s: children = %+v", tc.side.label(), got.Children)
+			t.Errorf("%s: children = %+v", tc.side.Label(), got.Children)
 		}
 	}
 }
 
 func TestEmptyLayoutStaysEmpty(t *testing.T) {
-	if got := normalizeLayout(&layoutNode{}); got == nil || !got.empty() {
+	if got := gtlayout.Normalize(&layoutNode{}, defaultLayout); got == nil || !got.Empty() {
 		t.Fatalf("an explicit empty layout became %+v", got)
 	}
-	if got := normalizeLayout(nil); got == nil || !hasLayoutPanes(*got) {
+	if got := gtlayout.Normalize(nil, defaultLayout); got == nil || !gtlayout.HasPanes(*got) {
 		t.Fatalf("a missing layout did not get the default: %+v", got)
 	}
 	layout := layoutNode{Layout: "horizontal", Children: []layoutNode{
 		{ID: "a", Type: paneTree},
 		{ID: "b", Type: paneConversation},
 	}}
-	if got := removeLayoutNode(layout, "b"); got.ID != "a" || got.Type != paneTree {
+	if got := gtlayout.Remove(layout, "b"); got.ID != "a" || got.Type != paneTree {
 		t.Fatalf("removing a pane left %+v, want the tree alone", got)
 	}
-	if got := removeLayoutNode(layoutNode{ID: "a", Type: paneTree}, "a"); !got.empty() {
+	if got := gtlayout.Remove(layoutNode{ID: "a", Type: paneTree}, "a"); !got.Empty() {
 		t.Fatalf("removing the last pane left %+v", got)
 	}
 }

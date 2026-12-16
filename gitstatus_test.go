@@ -106,9 +106,9 @@ func TestTreeMarksChangesAgainstHead(t *testing.T) {
 
 	a := newTestApp()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},

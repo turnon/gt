@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	gtlayout "github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
 )
 
@@ -40,8 +41,8 @@ func TestConfigLoadsTabsAndLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantTabs := []string{"/one", "/two", "/one"}
-	if !slices.Equal(cfg.Tabs, wantTabs) {
-		t.Fatalf("tabs = %v, want %v", cfg.Tabs, wantTabs)
+	if !slices.Equal(cfg.Active, wantTabs) {
+		t.Fatalf("tabs = %v, want %v", cfg.Active, wantTabs)
 	}
 	if len(cfg.Workspaces) != 2 {
 		t.Fatalf("workspaces = %+v", cfg.Workspaces)
@@ -60,7 +61,7 @@ func TestConfigLoadsTabsAndLayout(t *testing.T) {
 	if got := column.Children[1].Type; got != paneConversation {
 		t.Errorf("last pane = %q, want conversation", got)
 	}
-	if got := cfg.Workspaces[1].Layout; got == nil || !hasLayoutPanes(*got) {
+	if got := cfg.Workspaces[1].Layout; got == nil || !gtlayout.HasPanes(*got) {
 		t.Errorf("workspace from a tab has no layout")
 	}
 }
@@ -72,10 +73,10 @@ func TestDefaultConfigHasTabsAndLayouts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(cfg.Tabs, []string{"/work/project"}) {
-		t.Fatalf("tabs = %v", cfg.Tabs)
+	if !slices.Equal(cfg.Active, []string{"/work/project"}) {
+		t.Fatalf("tabs = %v", cfg.Active)
 	}
-	if len(cfg.Workspaces) != 1 || cfg.Workspaces[0].Layout == nil || !hasLayoutPanes(*cfg.Workspaces[0].Layout) {
+	if len(cfg.Workspaces) != 1 || cfg.Workspaces[0].Layout == nil || !gtlayout.HasPanes(*cfg.Workspaces[0].Layout) {
 		t.Fatalf("workspaces = %+v", cfg.Workspaces)
 	}
 
@@ -87,7 +88,7 @@ func TestDefaultConfigHasTabsAndLayouts(t *testing.T) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatal(err)
 	}
-	if raw["tabs"] == nil || raw["workspaces"] == nil {
+	if raw["active"] == nil || raw["workspaces"] == nil {
 		t.Fatalf("config = %s", data)
 	}
 }
@@ -97,7 +98,7 @@ func TestPlusOpensNewTabPanel(t *testing.T) {
 	t.Setenv("HOME", home)
 	a := newTestApp()
 	dir := t.TempDir()
-	a.setWorkspaces([]workspace{{Path: dir}})
+	a.setWorkspaces([]workspace{{ID: dir}})
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
@@ -113,10 +114,10 @@ func TestPlusOpensNewTabPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := len(a.tabs.Peek()); got != 2 {
+	if got := len(a.Tabs.Peek()); got != 2 {
 		t.Fatalf("tabs = %d, want 2", got)
 	}
-	if a.addTabOpen.Peek() {
+	if a.AddTabOpen.Peek() {
 		t.Errorf("the new tab panel stayed open")
 	}
 }
@@ -126,7 +127,7 @@ func TestPlusCreatesWorkspaceFromFolder(t *testing.T) {
 	t.Setenv("HOME", home)
 	a := newTestApp()
 	first := t.TempDir()
-	a.setWorkspaces([]workspace{{Path: first}})
+	a.setWorkspaces([]workspace{{ID: first}})
 	second := t.TempDir()
 
 	tt := ui.NewTester(a.view, 980, 760)
@@ -143,19 +144,19 @@ func TestPlusCreatesWorkspaceFromFolder(t *testing.T) {
 	}
 	tt.Frame()
 
-	if got := len(a.tabs.Peek()); got != 2 {
+	if got := len(a.Tabs.Peek()); got != 2 {
 		t.Fatalf("tabs = %d, want 2", got)
 	}
-	if ws := workspaceByPath(a.workspaces.Peek(), second); ws == nil {
-		t.Errorf("workspace %s not added: %+v", second, a.workspaces.Peek())
+	if ws := workspaceByPath(a.Workspaces.Peek(), second); ws == nil {
+		t.Errorf("workspace %s not added: %+v", second, a.Workspaces.Peek())
 	}
 	// The new configuration is on disk, with both workspaces.
 	cfg, err := loadConfig(gtConfigPath(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(cfg.Tabs, second) {
-		t.Errorf("saved tabs = %v", cfg.Tabs)
+	if !slices.Contains(cfg.Active, second) {
+		t.Errorf("saved tabs = %v", cfg.Active)
 	}
 }
 
@@ -164,17 +165,17 @@ func TestNewWorkspaceOpensWithOneChooserPane(t *testing.T) {
 	t.Setenv("HOME", home)
 	a := newTestApp()
 	first := t.TempDir()
-	a.setWorkspaces([]workspace{{Path: first}})
+	a.setWorkspaces([]workspace{{ID: first}})
 	second := t.TempDir()
 
-	a.addTabPath.Set(second)
-	a.createWorkspaceTab()
+	a.AddTabInput.Set(second)
+	a.CreateWorkspaceTab()
 
-	ws := workspaceByPath(a.workspaces.Peek(), second)
+	ws := workspaceByPath(a.Workspaces.Peek(), second)
 	if ws == nil || ws.Layout == nil {
-		t.Fatalf("workspace %s not added: %+v", second, a.workspaces.Peek())
+		t.Fatalf("workspace %s not added: %+v", second, a.Workspaces.Peek())
 	}
-	if layout := ws.Layout; !layout.isLeaf() || layout.Type != paneNew {
+	if layout := ws.Layout; !layout.IsLeaf() || layout.Type != paneNew {
 		t.Fatalf("new workspace layout = %+v, want one %q pane", layout, paneNew)
 	}
 
@@ -191,7 +192,7 @@ func TestNewWorkspaceOpensWithOneChooserPane(t *testing.T) {
 	}
 	tt.Frame()
 
-	if ws := workspaceByPath(a.workspaces.Peek(), second); ws == nil || ws.Layout == nil || !ws.Layout.isLeaf() || ws.Layout.Type != paneTerminal {
+	if ws := workspaceByPath(a.Workspaces.Peek(), second); ws == nil || ws.Layout == nil || !ws.Layout.IsLeaf() || ws.Layout.Type != paneTerminal {
 		t.Fatalf("chosen layout = %+v", ws)
 	}
 	cfg, err := loadConfig(gtConfigPath(), "")
@@ -208,8 +209,8 @@ func TestCloseTabAsksThenCloses(t *testing.T) {
 	t.Setenv("HOME", home)
 	a := newTestApp()
 	one, two := t.TempDir(), t.TempDir()
-	a.setWorkspaces([]workspace{{Path: one}, {Path: two}})
-	a.activeTab.Set(1)
+	a.setWorkspaces([]workspace{{ID: one}, {ID: two}})
+	a.ActiveTab.Set(1)
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
@@ -220,7 +221,7 @@ func TestCloseTabAsksThenCloses(t *testing.T) {
 	if !tt.HasText("Close tab") || !tt.HasText("Cancel") {
 		t.Fatalf("no confirmation: %q", tt.Texts())
 	}
-	if got := len(a.tabs.Peek()); got != 2 {
+	if got := len(a.Tabs.Peek()); got != 2 {
 		t.Fatalf("tab closed before confirmation: %d", got)
 	}
 
@@ -228,10 +229,10 @@ func TestCloseTabAsksThenCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := len(a.tabs.Peek()); got != 1 {
+	if got := len(a.Tabs.Peek()); got != 1 {
 		t.Fatalf("tabs = %d, want 1", got)
 	}
-	if got := a.tabs.Peek()[0].Path; got != two {
+	if got := a.Tabs.Peek()[0].Workspace; got != two {
 		t.Errorf("wrong tab left: %s", got)
 	}
 }
@@ -243,9 +244,9 @@ func TestLayoutPlacesSubWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Layout: "vertical", Children: []layoutNode{
@@ -297,9 +298,9 @@ func TestLayoutPanesShareOneDivider(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneConversation},
@@ -333,9 +334,9 @@ func TestLayoutSplitsThreePanes(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "vertical", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -402,9 +403,9 @@ func TestDraggedSplitSizeIsSavedAndRestored(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneConversation},
@@ -470,7 +471,7 @@ func TestTabsSwitchWorkspaces(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(two, "two.go"), []byte("package main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a.setWorkspaces([]workspace{{Path: one}, {Path: two}})
+	a.setWorkspaces([]workspace{{ID: one}, {ID: two}})
 
 	tt := ui.NewTester(a.view, 980, 760)
 	for i := 0; i < 200 && !tt.HasText("one.go"); i++ {
@@ -491,7 +492,7 @@ func TestTabsSwitchWorkspaces(t *testing.T) {
 	if !tt.HasText("two.go") || tt.HasText("one.go") {
 		t.Fatalf("second tab's tree = %q", tt.Texts())
 	}
-	if got := a.activeTab.Peek(); got != 1 {
+	if got := a.ActiveTab.Peek(); got != 1 {
 		t.Errorf("active tab = %d, want 1", got)
 	}
 }
@@ -501,8 +502,8 @@ func TestClosingActiveTabChoosesNeighbor(t *testing.T) {
 	t.Setenv("HOME", home)
 	a := newTestApp()
 	one, two, three := t.TempDir(), t.TempDir(), t.TempDir()
-	a.setWorkspaces([]workspace{{Path: one}, {Path: two}, {Path: three}})
-	a.activeTab.Set(2)
+	a.setWorkspaces([]workspace{{ID: one}, {ID: two}, {ID: three}})
+	a.ActiveTab.Set(2)
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
@@ -515,19 +516,19 @@ func TestClosingActiveTabChoosesNeighbor(t *testing.T) {
 	}
 	tt.Frame()
 
-	if got := len(a.tabs.Peek()); got != 2 {
+	if got := len(a.Tabs.Peek()); got != 2 {
 		t.Fatalf("tabs = %d", got)
 	}
-	if got := a.activeTab.Peek(); got != 1 {
+	if got := a.ActiveTab.Peek(); got != 1 {
 		t.Errorf("active tab = %d, want 1", got)
 	}
 
 	// The confirmation's Escape leaves the tab alone.
-	a.askCloseTab(a.tabs.Peek()[0].ID)
+	a.AskCloseTab(a.Tabs.Peek()[0].ID)
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if got := len(a.tabs.Peek()); got != 2 {
+	if got := len(a.Tabs.Peek()); got != 2 {
 		t.Errorf("Escape closed a tab: %d", got)
 	}
 }
@@ -538,13 +539,13 @@ func TestPaneMenuSplitsPaneThenChoosesTypeInCenter(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path:   dir,
+			ID:     dir,
 			Layout: &layoutNode{Type: paneConversation},
 		}},
 	})
-	oldID := a.workspaces.Peek()[0].Layout.ID
+	oldID := a.Workspaces.Peek()[0].Layout.ID
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
@@ -567,7 +568,7 @@ func TestPaneMenuSplitsPaneThenChoosesTypeInCenter(t *testing.T) {
 	}
 	tt.Frame()
 
-	layout := a.workspaces.Peek()[0].Layout
+	layout := a.Workspaces.Peek()[0].Layout
 	if layout == nil || layout.Layout != "horizontal" || len(layout.Children) != 2 {
 		t.Fatalf("layout after splitting = %+v", layout)
 	}
@@ -592,7 +593,7 @@ func TestPaneMenuSplitsPaneThenChoosesTypeInCenter(t *testing.T) {
 	}
 	tt.Frame()
 
-	layout = a.workspaces.Peek()[0].Layout
+	layout = a.Workspaces.Peek()[0].Layout
 	if layout == nil || layout.Layout != "horizontal" || len(layout.Children) != 2 {
 		t.Fatalf("layout after choosing = %+v", layout)
 	}
@@ -618,9 +619,9 @@ func TestPaneMenuFocusEnlargesPaneAndRestore(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{ID: "root", Layout: "horizontal", Children: []layoutNode{
 				{ID: "left", Type: paneTree},
 				{ID: "right", Type: paneConversation},
@@ -694,9 +695,9 @@ func TestPaneMenuSwapsTwoPanesInWorkspace(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{ID: "root", Layout: "horizontal", Children: []layoutNode{
 				{ID: "left", Type: paneTree},
 				{ID: "right", Type: paneConversation},
@@ -717,7 +718,7 @@ func TestPaneMenuSwapsTwoPanesInWorkspace(t *testing.T) {
 	}
 	tt.Frame()
 
-	console := a.agentAt(paneKey{tab: a.tabs.Peek()[0].ID, cell: "right"})
+	console := a.agentAt(paneKey{Tab: a.Tabs.Peek()[0].ID, Cell: "right"})
 	if err := tt.Click("conversation pane menu"); err != nil {
 		t.Fatal(err)
 	}
@@ -726,7 +727,7 @@ func TestPaneMenuSwapsTwoPanesInWorkspace(t *testing.T) {
 	}
 	tt.Frame()
 
-	layout := a.workspaces.Peek()[0].Layout
+	layout := a.Workspaces.Peek()[0].Layout
 	if layout == nil || len(layout.Children) != 2 {
 		t.Fatalf("layout after swap = %+v", layout)
 	}
@@ -734,7 +735,7 @@ func TestPaneMenuSwapsTwoPanesInWorkspace(t *testing.T) {
 		layout.Children[1].ID != "left" || layout.Children[1].Type != paneTree {
 		t.Fatalf("the panes did not swap places: %+v", layout.Children)
 	}
-	if got := a.agentAt(paneKey{tab: a.tabs.Peek()[0].ID, cell: "right"}); got != console {
+	if got := a.agentAt(paneKey{Tab: a.Tabs.Peek()[0].ID, Cell: "right"}); got != console {
 		t.Errorf("the conversation's agent did not move with its pane")
 	}
 
@@ -762,7 +763,7 @@ func TestPaneMenuSwapsTwoPanesInWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	layout = a.workspaces.Peek()[0].Layout
+	layout = a.Workspaces.Peek()[0].Layout
 	if layout.Children[0].ID != "right" || layout.Children[1].ID != "left" {
 		t.Errorf("cancelling changed the layout: %+v", layout.Children)
 	}
@@ -825,9 +826,9 @@ func TestEditorPaneShowsSelectedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -867,9 +868,9 @@ func TestChosenFileOpensAfterEditorSplit(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path:   dir,
+			ID:     dir,
 			Layout: &layoutNode{Type: paneTree},
 		}},
 	})
@@ -891,8 +892,8 @@ func TestChosenFileOpensAfterEditorSplit(t *testing.T) {
 	}
 
 	// Split the tree and turn the new pane into an editor.
-	tabID := a.tabs.Peek()[0].ID
-	a.splitPane(paneKey{tab: tabID, cell: a.workspaceLayout(dir).ID}, splitRight)
+	tabID := a.Tabs.Peek()[0].ID
+	a.SplitPane(paneKey{Tab: tabID, Cell: a.workspaceLayout(dir).ID}, splitRight)
 	tt.Frame()
 	fresh := ""
 	for id, kind := range leafIDs(a.workspaceLayout(dir)) {
@@ -903,7 +904,7 @@ func TestChosenFileOpensAfterEditorSplit(t *testing.T) {
 	if fresh == "" {
 		t.Fatal("the split made no pane to choose a kind for")
 	}
-	a.choosePaneType(paneKey{tab: tabID, cell: fresh}, paneEditor)
+	a.ChoosePaneType(paneKey{Tab: tabID, Cell: fresh}, paneEditor)
 
 	for i := 0; i < 200 && !tt.HasText("main.go"); i++ {
 		tt.Frame()
@@ -926,9 +927,9 @@ func TestEditorPaneTagsOpenAndCloseFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -992,9 +993,9 @@ func TestFileOpensInLastViewedEditor(t *testing.T) {
 	two := write("two.go", "package two\n")
 	three := write("three.go", "package three\n")
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -1065,9 +1066,9 @@ func TestEditingEditorRemembersIt(t *testing.T) {
 	two := write("two.go", "package two\n")
 	three := write("three.go", "package three\n")
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -1118,9 +1119,9 @@ func TestEmptyEditorClickRemembersIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -1184,9 +1185,9 @@ func TestEditorTagsScrollSideways(t *testing.T) {
 		paths = append(paths, path)
 	}
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -1234,9 +1235,9 @@ func TestEditorEditsAndSavesWithShortcut(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -1286,9 +1287,9 @@ func TestEditorLargeFileIsReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -1342,9 +1343,9 @@ func TestEditorMarksChangesAgainstHead(t *testing.T) {
 
 	a := newTestApp()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -1420,9 +1421,9 @@ func TestCommitClearsMarks(t *testing.T) {
 
 	a := newTestApp()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -1503,9 +1504,9 @@ func TestEditorGutterClickShowsDiff(t *testing.T) {
 
 	a := newTestApp()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -1648,9 +1649,9 @@ func TestEditorCloseConfirmsUnsavedChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -1783,9 +1784,9 @@ func TestEachConversationPaneHasItsOwnAgent(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneConversation},
 				{Type: paneConversation},
@@ -1793,7 +1794,7 @@ func TestEachConversationPaneHasItsOwnAgent(t *testing.T) {
 		}},
 	})
 
-	tab := a.tabs.Peek()[0]
+	tab := a.Tabs.Peek()[0]
 	ids := conversationIDs(a, dir)
 	if len(ids) != 2 || ids[0] == "" || ids[1] == "" || ids[0] == ids[1] {
 		t.Fatalf("conversation node ids = %v", ids)
@@ -1802,8 +1803,8 @@ func TestEachConversationPaneHasItsOwnAgent(t *testing.T) {
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
 
-	one := a.agents[paneKey{tab: tab.ID, cell: ids[0]}]
-	two := a.agents[paneKey{tab: tab.ID, cell: ids[1]}]
+	one := a.agents[paneKey{Tab: tab.ID, Cell: ids[0]}]
+	two := a.agents[paneKey{Tab: tab.ID, Cell: ids[1]}]
 	if one == nil || two == nil {
 		t.Fatalf("agents = %v", a.agents)
 	}
@@ -1820,26 +1821,26 @@ func TestEachConversationPaneHasItsOwnAgent(t *testing.T) {
 func TestTabConversationAgentUsesItsWorkspace(t *testing.T) {
 	a := newTestApp()
 	one, two := t.TempDir(), t.TempDir()
-	a.setWorkspaces([]workspace{{Path: one}, {Path: two}})
-	a.activeTab.Set(1)
+	a.setWorkspaces([]workspace{{ID: one}, {ID: two}})
+	a.ActiveTab.Set(1)
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
 
-	tabs := a.tabs.Peek()
+	tabs := a.Tabs.Peek()
 	if len(tabs) != 2 {
 		t.Fatalf("tabs = %v", tabs)
 	}
 	tabAgents := 0
 	for k := range a.agents {
-		if k.tab != 0 {
+		if k.Tab != 0 {
 			tabAgents++
 		}
 	}
 	if tabAgents != 1 {
 		t.Fatalf("tab agents = %d, want only the active tab's: %v", tabAgents, a.agents)
 	}
-	active := a.agents[paneKey{tab: tabs[1].ID, cell: conversationIDs(a, two)[0]}]
+	active := a.agents[paneKey{Tab: tabs[1].ID, Cell: conversationIDs(a, two)[0]}]
 	if active == nil {
 		t.Fatalf("no agent for the active tab: %v", a.agents)
 	}
@@ -1853,7 +1854,7 @@ func TestTabConversationAgentUsesItsWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	other := a.agents[paneKey{tab: tabs[0].ID, cell: conversationIDs(a, one)[0]}]
+	other := a.agents[paneKey{Tab: tabs[0].ID, Cell: conversationIDs(a, one)[0]}]
 	if other == nil {
 		t.Fatalf("no agent for the first tab: %v", a.agents)
 	}
@@ -1868,23 +1869,23 @@ func TestClosePaneAsksThenCloses(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneConversation},
 				{Type: paneTree},
 			}},
 		}},
 	})
-	tab := a.tabs.Peek()[0]
-	ws := a.workspaces.Peek()[0]
+	tab := a.Tabs.Peek()[0]
+	ws := a.Workspaces.Peek()[0]
 	convID := ws.Layout.Children[0].ID
 	treeID := ws.Layout.Children[1].ID
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
-	convAgent := a.agents[paneKey{tab: tab.ID, cell: convID}]
+	convAgent := a.agents[paneKey{Tab: tab.ID, Cell: convID}]
 	if convAgent == nil {
 		t.Fatalf("no conversation agent: %v", a.agents)
 	}
@@ -1904,8 +1905,8 @@ func TestClosePaneAsksThenCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if got := len(a.workspaces.Peek()[0].Layout.Children); got != 2 {
-		t.Fatalf("a canceled close removed a pane: layout %+v", a.workspaces.Peek()[0].Layout)
+	if got := len(a.Workspaces.Peek()[0].Layout.Children); got != 2 {
+		t.Fatalf("a canceled close removed a pane: layout %+v", a.Workspaces.Peek()[0].Layout)
 	}
 
 	// Confirming removes the conversation pane and stops its agent.
@@ -1921,11 +1922,11 @@ func TestClosePaneAsksThenCloses(t *testing.T) {
 	}
 	tt.Frame()
 
-	layout := a.workspaces.Peek()[0].Layout
+	layout := a.Workspaces.Peek()[0].Layout
 	if layout == nil || layout.ID != treeID || layout.Type != paneTree {
 		t.Fatalf("layout after closing = %+v", layout)
 	}
-	if _, ok := a.agents[paneKey{tab: tab.ID, cell: convID}]; ok {
+	if _, ok := a.agents[paneKey{Tab: tab.ID, Cell: convID}]; ok {
 		t.Errorf("the closed pane's agent still runs: %v", a.agents)
 	}
 	cfg, err := loadConfig(gtConfigPath(), "")
@@ -1945,12 +1946,12 @@ func TestCloseTabStopsItsAgents(t *testing.T) {
 	t.Setenv("HOME", home)
 	a := newTestApp()
 	dir := t.TempDir()
-	a.setWorkspaces([]workspace{{Path: dir}})
-	tab := a.tabs.Peek()[0]
+	a.setWorkspaces([]workspace{{ID: dir}})
+	tab := a.Tabs.Peek()[0]
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
-	key := paneKey{tab: tab.ID, cell: conversationIDs(a, dir)[0]}
+	key := paneKey{Tab: tab.ID, Cell: conversationIDs(a, dir)[0]}
 	if a.agents[key] == nil {
 		t.Fatalf("no agent for the tab: %v", a.agents)
 	}
@@ -1973,19 +1974,19 @@ func TestSheetSpeaksForThePaneThatRaisedIt(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneConversation},
 				{Type: paneConversation},
 			}},
 		}},
 	})
-	tab := a.tabs.Peek()[0]
+	tab := a.Tabs.Peek()[0]
 	ids := conversationIDs(a, dir)
 	first := a.primaryAgent()
-	second := a.agentAt(paneKey{tab: tab.ID, cell: ids[1]})
+	second := a.agentAt(paneKey{Tab: tab.ID, Cell: ids[1]})
 	if first == second {
 		t.Fatal("the panes share an agent")
 	}
@@ -2002,8 +2003,8 @@ func TestEmptyLayoutLetsUserOpenPane(t *testing.T) {
 	a := newTestApp()
 	dir := t.TempDir()
 	a.setConfig(workspaceConfig{
-		Tabs:       []string{dir},
-		Workspaces: []workspace{{Path: dir, Layout: &layoutNode{}}},
+		Active:     []string{dir},
+		Workspaces: []workspace{{ID: dir, Layout: &layoutNode{}}},
 	})
 
 	tt := ui.NewTester(a.view, 980, 760)
@@ -2021,8 +2022,8 @@ func TestEmptyLayoutLetsUserOpenPane(t *testing.T) {
 	}
 	tt.Frame()
 
-	layout := a.workspaces.Peek()[0].Layout
-	if layout == nil || !layout.isLeaf() || layout.Type != paneTree || layout.ID == "" {
+	layout := a.Workspaces.Peek()[0].Layout
+	if layout == nil || !layout.IsLeaf() || layout.Type != paneTree || layout.ID == "" {
 		t.Fatalf("chosen layout = %+v, want one tree pane", layout)
 	}
 	if tt.HasText("No sub-windows") {

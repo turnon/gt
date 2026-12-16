@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
 )
 
@@ -35,13 +36,7 @@ var (
 
 var (
 	page             = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
-	header           = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.Padding(6, 10), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
-	tabList          = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.MinWidth(0.01), s.MinHeight(32))
-	tabStyle         = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(6, 10), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
-	tabText          = s.Of(s.FontSize(13), s.MaxLines(1), s.MaxWidth(220))
 	tabClose         = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
-	paneHeaderBar    = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(26), s.Overflow(s.ClipX), s.Background(s.Palette.Surface))
-	paneHeaderLine   = s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(1), s.Background(s.Palette.Border), s.ZIndex(-1))
 	statusRow        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Grow(1), s.MinWidth(0), s.Padding(0, 10))
 	editorTagList    = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
 	editorTag        = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(editorTagWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
@@ -55,11 +50,6 @@ var (
 	treeGroupToggle  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(18), s.Height(18), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
 	searchToggle     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(24), s.Height(24), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)), s.Checked(s.TextColor(s.Palette.Accent)))
 	replaceAllButton = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(28), s.Height(28), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
-	addTabButton     = s.Of(s.FontSize(18), s.Padding(2, 8), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
-	pane             = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(s.Palette.Background))
-	layoutHost       = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
-	focusedPaneStyle = s.Of(s.Direction(s.Vertical), s.Position(s.Absolute), s.Left(focusInset), s.Right(focusInset), s.Top(focusInset), s.Bottom(focusInset), s.MinWidth(0), s.MinHeight(0), s.ZIndex(1), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.28)}))
-	paneMenuButton   = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.AlignSelf(s.Center))
 	mainEmpty        = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
 	workspaceList    = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
 	workspaceRoot    = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
@@ -115,8 +105,6 @@ const (
 	diffPeekLineHeight = 20
 	diffPeekHeight     = diffPeekLines * diffPeekLineHeight
 	layerMinHeight     = 100
-	focusInset         = 16
-	focusBlur          = 4
 )
 
 // squareRadius takes the corners off every built-in control: their
@@ -171,18 +159,18 @@ func (a *app) view() {
 	a.refreshGitStatus()
 
 	ui.Column().Style(page).Children(func() {
-		a.header()
+		a.Header()
 		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(mainColumn).Children(func() {
-				ui.Dynamic(a.layoutBody)
+				ui.Dynamic(a.Body)
 			})
 		})
 		a.infoDialog()
 		a.nameDialog()
 		a.pickerDialog()
-		a.addTabDialog()
-		a.closeTabDialog()
-		a.closePaneDialog()
+		a.AddTabDialog()
+		a.CloseTabDialog()
+		a.ClosePaneDialog()
 		a.closeFileDialog()
 		ui.DialogFor(a.pending, func(ask *uiAsk, panel ui.Element) {
 			panel.Style(s.Radius(0))
@@ -190,251 +178,6 @@ func (a *app) view() {
 		})
 	})
 
-}
-
-// header is the row of tabs, with the button that opens another.
-func (a *app) header() {
-	ui.Row().Style(header).Children(func() {
-		ui.Dynamic(func() {
-			open := a.tabs.Get()
-			tabs := ui.TabsBase(a.activeTab)
-			tabs.List.Style(tabList).Children(func() {
-				for _, t := range open {
-					t := t
-					el := tabs.Tab().Style(tabStyle).Label(tabTitle(t))
-					el.Children(func() {
-						ui.Text(tabTitle(t)).Style(tabText).Tooltip(t.Path)
-						ui.Button("×").Style(tabClose).Label("Close tab").Tooltip("Close tab").
-							OnClick(func() { a.askCloseTab(t.ID) })
-					})
-				}
-			})
-		})
-		ui.Spacer()
-		ui.Button("+").Style(addTabButton).Label("New tab").Tooltip("New tab").OnClick(a.showAddTab)
-	})
-}
-
-// layoutBody draws the active tab's sub-windows, or the welcome view when
-// there is no tab yet.
-func (a *app) layoutBody() {
-	tabs := a.tabs.Get()
-	if len(tabs) == 0 {
-		if a.configured {
-			ui.Column().Style(mainEmpty).Children(func() {
-				ui.Text("No tabs open").Style(emptyHead)
-				ui.Text("Press + to open a workspace in a tab.").Style(emptySub)
-			})
-			return
-		}
-		a.pane(0, layoutNode{ID: defaultPaneKey.cell, Type: paneConversation})
-		return
-	}
-
-	i := a.activeTab.Get()
-	if i < 0 || i >= len(tabs) {
-		i = 0
-	}
-	ws := workspaceByPath(a.workspaces.Get(), tabs[i].Path)
-	layout := *defaultLayout()
-	if ws != nil && ws.Layout != nil {
-		layout = *ws.Layout
-	}
-	a.renderLayout(layout, tabs[i].ID)
-}
-
-// renderLayout lays the sub-windows out as the layout tree says: a split
-// divides its room between its children, and each pane takes the room its
-// split gives it. tabID names the tab the panes belong to, so their
-// conversations have their own agents.
-func (a *app) renderLayout(root layoutNode, tabID int) {
-	if !hasLayoutPanes(root) {
-		a.paneChooser("No sub-windows", "Choose a sub-window to open.", func(kind string) {
-			a.openPane(tabID, kind)
-		})
-		return
-	}
-	var focused layoutNode
-	focusedCell := ""
-	if key := a.focusedPane.Get(); key != (paneKey{}) && key.tab == tabID && key.cell != "" {
-		if node, ok := findLayoutNode(root, key.cell); ok && node.isLeaf() {
-			focused = node
-			focusedCell = key.cell
-		}
-	}
-	ui.Box().Style(layoutHost).Children(func() {
-		if focusedCell == "" {
-			a.renderLayoutNode(root, tabID, "")
-			return
-		}
-		base := ui.Box().Style(layoutHost).IgnoreInput(true).AccessHidden(true)
-		base.Blur(focusBlur)
-		base.Children(func() {
-			a.renderLayoutNode(root, tabID, focusedCell)
-		})
-		ui.Box().Style(focusedPaneStyle).Children(func() {
-			a.pane(tabID, focused)
-		})
-	})
-}
-
-// renderLayoutNode draws one node of a layout: a pane, or a split of its
-// children. skippedCell names the focused pane, whose body is drawn in the
-// raised copy instead; its place stays as an empty box beneath the blur.
-func (a *app) renderLayoutNode(node layoutNode, tabID int, skippedCell string) {
-	if node.isLeaf() {
-		if skippedCell != "" && node.ID == skippedCell {
-			ui.Box().Style(pane)
-			return
-		}
-		a.pane(tabID, node)
-		return
-	}
-	if len(node.Children) == 0 {
-		return
-	}
-	a.renderLayoutChildren(tabID, node.ID, node.ID, node.Size, node.Children, node.Layout == "vertical", skippedCell)
-}
-
-// renderLayoutChildren divides the room between children with mygo's
-// Split, the first child against the rest: size is a percentage, and a
-// split with more than two children nests another split for the rest.
-// nodeID names the layout split whose divider this is, empty for the
-// nested splits a layout with more than two children makes.
-func (a *app) renderLayoutChildren(tabID int, key, nodeID string, saved float32, children []layoutNode, vertical bool, skippedCell string) {
-	if len(children) == 1 {
-		a.renderLayoutNode(children[0], tabID, skippedCell)
-		return
-	}
-	first, rest := children[0], children[1:]
-	size := a.splitSize(tabID, key, saved, len(children))
-	restKey := key + "/" + first.ID
-	second := func() {
-		a.renderLayoutChildren(tabID, restKey, "", 0, rest, vertical, skippedCell)
-	}
-	var split *ui.SplitElement
-	if vertical {
-		split = ui.SplitVerticalPercent(size, func() { a.renderLayoutNode(first, tabID, skippedCell) }, second)
-	} else {
-		split = ui.SplitPercent(size, func() { a.renderLayoutNode(first, tabID, skippedCell) }, second)
-	}
-	split.Style(s.Width(s.Fill), s.Height(s.Fill))
-	// The split draws its own 1 DIP line between the panes, and the panes
-	// draw no border of their own: a border on each would double to two
-	// DIPs where siblings meet. The line still shows where a drag on the
-	// divider lands, and is the divider's only width.
-	split.Reset(float32(100) / float32(len(children)))
-	if nodeID != "" {
-		split.OnChange(func() { a.saveSplitSize(tabID, nodeID, size.Peek()) })
-	}
-}
-
-// splitSize is the divider size of one split, kept across redraws so a
-// divider the user dragged stays where they left it. Its percentage starts
-// at the saved size, or evenly: one share of the room for each child.
-func (a *app) splitSize(tabID int, key string, saved float32, children int) *ui.Signal[float32] {
-	if a.splitSizes == nil {
-		a.splitSizes = map[paneKey]*ui.Signal[float32]{}
-	}
-	at := paneKey{tab: tabID, cell: key}
-	if size := a.splitSizes[at]; size != nil {
-		return size
-	}
-	initial := normalizeSplitSize(saved)
-	if initial == 0 {
-		initial = float32(100) / float32(children)
-	}
-	size := ui.NewSignal(initial)
-	a.splitSizes[at] = size
-	return size
-}
-
-// saveSplitSize writes a divider the user dragged to its split in the
-// workspace layout, and saves the configuration, so the workspace opens
-// with the same sub-window sizes next time.
-func (a *app) saveSplitSize(tabID int, nodeID string, percent float32) {
-	if tabID == 0 || nodeID == "" {
-		return
-	}
-	t := a.tabByID(tabID)
-	if t == nil {
-		return
-	}
-	ws := workspaceByPath(a.workspaces.Peek(), t.Path)
-	if ws == nil || ws.Layout == nil {
-		return
-	}
-	if !setLayoutNodeSize(ws.Layout, nodeID, percent) {
-		return
-	}
-	a.persistConfig()
-}
-
-// pane makes one sub-window of the layout: a column carrying the menu
-// button that splits or closes it. It has no padding of its own, so that
-// what it shows reaches its edges, as the single image view's tags and
-// photo do: each body pads its content as it needs.
-func (a *app) pane(tabID int, node layoutNode) {
-	key := paneKey{tab: tabID, cell: node.ID}
-	el := ui.Column().Style(pane).Label(node.Type)
-	el.Children(func() {
-		a.paneHeader(node, key, el)
-		switch node.Type {
-		case paneTree:
-			a.treePaneBody(key)
-		case paneConversation:
-			a.conversationBody(key)
-		case paneEditor:
-			a.editorBody(key)
-			a.editorDiffLayer(key)
-			a.editorReferencesLayer(key)
-		case paneTerminal:
-			a.terminalBody(key)
-		case paneNew:
-			a.choosePaneBody(key)
-		default:
-			ui.Text("Unknown sub-window type.").Style(emptySub)
-		}
-	})
-}
-
-// paneHeader is a sub-window's bar: the tags of an editor pane, the status
-// bar of a conversation, and the menu button that splits or closes the
-// pane, on the face the header has with the line along its bottom. A pane
-// with none of them shows no bar.
-func (a *app) paneHeader(node layoutNode, key paneKey, paneEl ui.Element) {
-	hasMenu := key.tab != 0 && key.cell != ""
-	if node.Type != paneEditor && node.Type != paneConversation && node.Type != paneTree && !hasMenu {
-		return
-	}
-	bar := ui.Row().Style(paneHeaderBar)
-	bar.Children(func() {
-		ui.Box().Style(paneHeaderLine).IgnoreInput(true)
-		switch node.Type {
-		case paneTree:
-			a.treeTags(key)
-		case paneEditor:
-			// The tag showing takes the pane's background and covers the
-			// line, so that it looks one with the file below, as a tab bar
-			// does.
-			a.editorTags(key)
-		case paneConversation:
-			a.conversationHeader(key)
-		default:
-			ui.Spacer()
-		}
-		if hasMenu {
-			ui.Button("⋯").Style(paneMenuButton).Label(node.Type+" pane menu").
-				PopoverMenuButton(func(m *ui.Menu) { a.paneMenu(m, key, node.Type) }, ui.PopoverMenuButtonOptions{Panel: s.Radius(0)})
-		}
-	})
-	if node.Type == paneConversation {
-		g := a.agentAt(key)
-		sh := a.sheetsAt(key)
-		a.modelSheet(g, bar, paneEl, sh.model, sh.query)
-		a.thinkingSheet(g, bar, paneEl, sh.thinking)
-		a.sessionSheet(g, bar, paneEl, sh.session)
-	}
 }
 
 // treeTags is the tree pane's header: a tag for the file system tree and
@@ -470,52 +213,6 @@ func (a *app) conversationHeader(key paneKey) {
 	g := a.agentAt(key)
 	ui.Row().Style(statusRow).Children(func() {
 		a.statusArea(g)
-	})
-}
-
-// paneMenu is the context menu of a sub-window: split it on a side, or
-// close it.
-func (a *app) paneMenu(m *ui.Menu, key paneKey, kind string) {
-	if a.focusedPane.Peek() == key {
-		m.Item("Restore").OnClick(func() { a.restorePane(key) })
-		return
-	}
-	m.Item("Focus").OnClick(func() { a.focusPane(key) })
-	m.Submenu("Split", func(m *ui.Menu) {
-		for _, side := range []splitDirection{splitLeft, splitRight, splitUp, splitDown} {
-			side := side
-			m.Item(side.label()).OnClick(func() { a.splitPane(key, side) })
-		}
-	})
-	m.Item("Swap").OnClick(func() { a.swapPane(key) })
-	m.Separator()
-	m.Item("Close").OnClick(func() { a.askClosePane(key, kind) })
-}
-
-// choosePaneBody fills a freshly split pane with the kinds it can show,
-// centered in its room. Choosing one turns the pane into that kind.
-func (a *app) choosePaneBody(key paneKey) {
-	a.paneChooser("Open a pane", "Choose what this sub-window shows.", func(kind string) {
-		a.choosePaneType(key, kind)
-	})
-}
-
-// paneChooser offers the pane kinds, centered in its room, and calls
-// choose with the one the user picked.
-func (a *app) paneChooser(title, subtitle string, choose func(kind string)) {
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
-		ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold))
-		ui.Text(subtitle).Style(emptySub)
-		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(260), s.Gap(4)).Children(func() {
-			for i, kind := range layoutPaneKinds {
-				kind := kind
-				choice := ui.Button(paneKindLabel(kind)).Style(pickRow, s.Width(s.Fill)).Label(paneKindLabel(kind))
-				choice.OnClick(func() { choose(kind) })
-				if i == 0 {
-					choice.Focus()
-				}
-			}
-		})
 	})
 }
 
@@ -635,16 +332,16 @@ func (a *app) editorBody(key paneKey) {
 // activeTreeRoots is the tab's workspace root, or every root when no tab
 // is open.
 func (a *app) activeTreeRoots() []*fileNode {
-	tabs := a.tabs.Get()
+	tabs := a.Tabs.Get()
 	roots := a.workspaceRoots.Get()
 	if len(tabs) == 0 {
 		return roots
 	}
-	i := a.activeTab.Get()
+	i := a.ActiveTab.Get()
 	if i < 0 || i >= len(tabs) {
 		return nil
 	}
-	path := tabs[i].Path
+	path := tabs[i].Workspace
 	for _, root := range roots {
 		if root.Path == path {
 			return []*fileNode{root}
@@ -1197,112 +894,10 @@ func (a *app) sessionSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal
 	})
 }
 
-// addTabDialog is the panel the plus opens: existing workspaces, and a
-// field to make a new one from a folder.
-func (a *app) addTabDialog() {
-	ui.Dialog(a.addTabOpen, func(panel ui.Element) {
-		panel.Label("New tab")
-		panel.Style(s.Width(580), s.MaxWidth(720), s.Radius(0))
-
-		ui.Text("New tab").Style(dialogTitle)
-		ui.Text("Choose a workspace, or create one from a folder.").Style(small)
-
-		ui.ScrollView().Style(s.MaxHeight(240), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-				ui.Show(func() bool { return len(a.workspaces.Get()) == 0 }, func() {
-					ui.Text("No workspaces yet.").Style(small)
-				})
-				ui.For(a.workspaces, func(w workspace) string { return w.Path }, func(w workspace) {
-					path := w.Path
-					ui.Button("").Style(pickRow).Label(workspaceLabel(path)).Children(func() {
-						ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-							ui.Column().Style(s.Grow(1), s.MinWidth(0.01), s.Gap(1)).Children(func() {
-								ui.Text(workspaceLabel(path)).Style(s.FontSize(13), s.MaxLines(1))
-								ui.Text(path).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
-							})
-							ui.Text("Open").Style(small)
-						})
-					}).OnClick(func() { a.addTabForPath(path) })
-				})
-			})
-		})
-
-		ui.Divider()
-		ui.Text("Create a workspace").Style(s.FontSize(13), s.FontWeight(s.Bold))
-		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill)).Children(func() {
-			field := ui.TextInput(a.addTabPath)
-			field.Placeholder("/path/to/folder").
-				OnSubmit(func() { a.createWorkspaceTab() })
-			field.Label("Workspace folder")
-			field.Style(sheetInput, s.Grow(1), s.MinWidth(0.01))
-			field.Focus()
-			ui.Button("Browse…").OnClick(a.browseWorkspace)
-		})
-		ui.Show(func() bool { return strings.TrimSpace(a.addTabErr.Get()) != "" }, func() {
-			ui.Text(a.addTabErr).Style(errorText)
-		})
-		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Padding(4, 0, 0, 0)).Children(func() {
-			ui.Button("Cancel").OnClick(func() { a.addTabOpen.Set(false) })
-			ui.PrimaryButton("Create workspace").OnClick(a.createWorkspaceTab)
-		})
-	})
-}
-
-// closeTabDialog confirms closing a tab; the workspace stays configured.
 // alertDialog is AlertDialog with square corners: its panel takes the
 // app's, over the theme's rounded dialog style.
 func (a *app) alertDialog(open *ui.Signal[bool], title, message *ui.Signal[string], buttons ...ui.AlertButton) {
-	def := -1
-	for i, b := range buttons {
-		if !b.Destructive {
-			def = i
-		}
-	}
-	ui.Dialog(open, func(panel ui.Element) {
-		panel.Label(title)
-		panel.Style(s.MinWidth(280), s.MaxWidth(420), s.Radius(0))
-		ui.Text(title).Style(s.FontWeight(s.Bold), s.FontSize(ui.Current().Theme().FontSize+2))
-		ui.Text(message).Style(s.TextColor(s.Palette.TextMuted))
-		ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.End), s.Padding(8, 0, 0, 0)).Children(func() {
-			for i, b := range buttons {
-				var el ui.Element
-				if i == def {
-					el = ui.PrimaryButton(b.Label)
-				} else {
-					el = ui.Button(b.Label)
-				}
-				el.Style(s.MaxWidth(s.Fill), s.Radius(0))
-				if b.Destructive {
-					el.Style(s.TextColor(s.Palette.Danger))
-				}
-				el.OnClick(func() {
-					open.Set(false)
-					if b.OnClick != nil {
-						b.OnClick()
-					}
-				})
-				if i == def {
-					el.Focus()
-				}
-			}
-		})
-	})
-}
-
-func (a *app) closeTabDialog() {
-	a.alertDialog(a.closeTabOpen, a.closeTabTitle, a.closeTabMessage,
-		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: "Close", Destructive: true, OnClick: a.closePendingTab},
-	)
-}
-
-// closePaneDialog confirms closing one sub-window; a conversation's agent
-// stops with it.
-func (a *app) closePaneDialog() {
-	a.alertDialog(a.closePaneOpen, a.closePaneTitle, a.closePaneMessage,
-		ui.AlertButton{Label: "Cancel"},
-		ui.AlertButton{Label: "Close", Destructive: true, OnClick: a.closePendingPane},
-	)
+	layout.AlertDialog(open, title, message, buttons...)
 }
 
 // closeFileDialog confirms closing a file tag with unsaved changes.

@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
 )
 
@@ -29,6 +30,8 @@ type config struct {
 // app is the window: the tabs and workspaces it shows, the dialogs over
 // them, and one pi agent per conversation pane.
 type app struct {
+	*layout.Layout
+
 	cfg        config
 	win        *mygo.Window
 	c          *ui.Context
@@ -40,10 +43,8 @@ type app struct {
 	defaultPath string
 
 	// agents are the conversation panes' pi processes, made when a pane is
-	// first drawn and stopped when the pane or its tab closes. splitSizes
-	// are the dividers of the layout splits, by tab and node.
-	agents     map[paneKey]*pi.Agent
-	splitSizes map[paneKey]*ui.Signal[float32]
+	// first drawn and stopped when the pane or its tab closes.
+	agents map[paneKey]*pi.Agent
 
 	// lists and composers are the conversation views of each agent: the
 	// transcript list commands scroll, and the field shortcuts focus.
@@ -72,25 +73,14 @@ type app struct {
 	// or search and replace, and the search fields and results.
 	treePanes map[paneKey]*treePane
 
-	// configPath is ~/.gt97.json. configured says the file has been read,
-	// so an empty tab list shows the empty state rather than the test and
-	// first-run conversation view.
-	configPath string
-	configured bool
-
-	// tabs are the open tabs, and activeTab the one showing. workspaces are
-	// the configured workspaces, each with its layout. workspaceRoots is the
-	// file tree of those workspaces; filesExpanded holds the folders the tree
-	// has open, and fileSel the row the user chose. workspaceErr says why the
-	// workspace file could not be read.
-	tabs           *ui.Signal[[]tab]
-	activeTab      *ui.Signal[int]
-	workspaces     *ui.Signal[[]workspace]
+	// workspaceRoots is the file tree of the configured workspaces;
+	// filesExpanded holds the folders the tree has open, and fileSel the row
+	// the user chose. workspaceErr says why the workspace file could not be
+	// read.
 	workspaceRoots *ui.Signal[[]*fileNode]
 	filesExpanded  *ui.Set[string]
 	fileSel        *ui.Signal[string]
 	workspaceErr   string
-	nextTabID      int
 
 	// gitStatus is the changes the tree marks: how the workspaces' files
 	// differ from HEAD, by absolute path, as git status reports them, read
@@ -105,17 +95,6 @@ type app struct {
 	// watches follow the workspaces' files and refresh the tree and the
 	// editors open on them, by root: canceling one stops its watch.
 	watches map[string]*workspaceWatch
-
-	// addTabOpen, addTabPath and addTabErr are the new-tab panel. closeTab*
-	// is the confirmation that closing a tab raises; pendingCloseID names
-	// the tab it closes.
-	addTabOpen      *ui.Signal[bool]
-	addTabPath      *ui.Signal[string]
-	addTabErr       *ui.Signal[string]
-	closeTabOpen    *ui.Signal[bool]
-	closeTabTitle   *ui.Signal[string]
-	closeTabMessage *ui.Signal[string]
-	pendingCloseID  int
 
 	// The editor panes show the files opened from the tree: editors keeps,
 	// per editor pane of a workspace, the files open there, the one showing,
@@ -148,22 +127,6 @@ type app struct {
 	pickOpen  *ui.Signal[bool]
 	pickTitle *ui.Signal[string]
 	pickItems *ui.Signal[[]pi.PickItem]
-
-	// closePane* is the confirmation closing a sub-window raises; pendingPane
-	// names the pane and workspace it closes.
-	closePaneOpen    *ui.Signal[bool]
-	closePaneTitle   *ui.Signal[string]
-	closePaneMessage *ui.Signal[string]
-	pendingPane      *paneRef
-
-	// pendingSwap names the sub-window that chose Swap, waiting for a second
-	// sub-window of the same workspace to swap places with.
-	pendingSwap paneKey
-
-	// focusedPane is the sub-window raised over the rest of its workspace,
-	// or the zero key when none is. The workspace's layout stays as it is,
-	// so Restore puts the pane back where it was.
-	focusedPane *ui.Signal[paneKey]
 
 	// closeFile* is the confirmation closing an edited file raises;
 	// pendingCloseFile is the file it closes, in the editor pane pendingCloseKey
@@ -225,24 +188,9 @@ type paneSheets struct {
 	session  *ui.Signal[bool]
 }
 
-// paneKey names one sub-window with a process of its own: a tab and a
-// layout node of that tab's workspace. Each conversation pane has its own
-// agent, and each terminal pane its own shell, so two panes in one
-// workspace talk to two pi processes, or run two shells.
-type paneKey struct {
-	tab  int
-	cell string
-}
-
 // defaultPaneKey is the conversation of a window with no tabs: the folder
 // gt was started in.
-var defaultPaneKey = paneKey{tab: 0, cell: "conversation"}
-
-// paneRef is one pane's place, kept while its closure is confirmed.
-type paneRef struct {
-	key  paneKey
-	path string
-}
+var defaultPaneKey = paneKey{Tab: 0, Cell: "conversation"}
 
 // uiAsk is one extension dialog, with the agent whose extension asked, so
 // the answer goes back to the right pi process.
@@ -259,7 +207,6 @@ func newApp(cfg config) *app {
 		agents:                map[paneKey]*pi.Agent{},
 		lists:                 map[*pi.Agent]*ui.ListElement[*pi.Entry, int]{},
 		composers:             map[*pi.Agent]*ui.TextAreaElement{},
-		splitSizes:            map[paneKey]*ui.Signal[float32]{},
 		infoOpen:              ui.NewSignal(false),
 		infoTitle:             ui.NewSignal(""),
 		infoBody:              ui.NewSignal(""),
@@ -270,9 +217,6 @@ func newApp(cfg config) *app {
 		pickItems:             ui.NewSignalFunc[[]pi.PickItem](nil, nil),
 		sheets:                map[paneKey]*paneSheets{},
 		treePanes:             map[paneKey]*treePane{},
-		closePaneOpen:         ui.NewSignal(false),
-		closePaneTitle:        ui.NewSignal(""),
-		closePaneMessage:      ui.NewSignal(""),
 		closeFileOpen:         ui.NewSignal(false),
 		closeFileTitle:        ui.NewSignal(""),
 		closeFileMessage:      ui.NewSignal(""),
@@ -299,16 +243,66 @@ func newApp(cfg config) *app {
 		watches:               map[string]*workspaceWatch{},
 		pending:               ui.NewSignal[*uiAsk](nil),
 	}
-	a.newWorkspaceSignals()
-	a.initTerminals()
-	a.languageServers = newLanguageServers(a)
-	a.pendingReveal = map[string]revealTarget{}
-	a.configPath = gtConfigPath()
-	a.modelsConfigPath = pi.ModelsConfigPath()
-	a.configuredModels = pi.ConfiguredModelsFrom(a.modelsConfigPath)
 	if cwd, err := os.Getwd(); err == nil {
 		a.defaultPath = cwd
 	}
+	a.Layout = layout.New(layout.Options{
+		ConfigPath:                gtConfigPath(),
+		ConfigLabel:               "~/.gt97.json",
+		DefaultWorkspace:          a.defaultPath,
+		DefaultLayout:             defaultLayout,
+		NewLayout:                 newWorkspaceLayout,
+		WorkspaceLabel:            workspaceLabel,
+		ResolveWorkspace:          resolveWorkspace,
+		NewWorkspaceHint:          "Choose a workspace, or create one from a folder.",
+		WorkspaceInputLabel:       "Workspace folder",
+		WorkspaceInputPlaceholder: "/path/to/folder",
+		Kinds:                     a.paneKinds(),
+		EmptyTabs: func(s *layout.Layout) {
+			if !s.Configured {
+				s.Pane(0, layout.Node{ID: defaultPaneKey.Cell, Type: paneConversation})
+				return
+			}
+			ui.Column().Style(mainEmpty).Children(func() {
+				ui.Text("No tabs open").Style(emptyHead)
+				ui.Text("Press + to open a workspace in a tab.").Style(emptySub)
+			})
+		},
+		PaneCloseMessage: func(s *layout.Layout, key layout.Key, kind, workspace string) string {
+			return a.paneCloseMessage(key, kind, workspace)
+		},
+		OnPaneClosed: func(s *layout.Layout, key layout.Key, workspace string) {
+			a.onPaneClosed(key, workspace)
+		},
+		OnTabClosed: func(s *layout.Layout, id int) {
+			a.closeTabProcesses(id)
+		},
+		OnWorkspacesChanged: func(s *layout.Layout, list []layout.Workspace) {
+			a.rebuildRoots(list)
+		},
+		PickWorkspace: func() (string, error) {
+			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+				Parent:      a.win,
+				Title:       "Choose workspace folder",
+				ButtonLabel: "Choose",
+				Directory:   true,
+			})
+			if err != nil {
+				return "", err
+			}
+			if len(paths) == 0 {
+				return "", nil
+			}
+			return paths[0], nil
+		},
+		Post:  a.post,
+		Toast: a.toast,
+	})
+	a.initTerminals()
+	a.languageServers = newLanguageServers(a)
+	a.pendingReveal = map[string]revealTarget{}
+	a.modelsConfigPath = pi.ModelsConfigPath()
+	a.configuredModels = pi.ConfiguredModelsFrom(a.modelsConfigPath)
 	return a
 }
 
@@ -320,9 +314,9 @@ func (a *app) agentAt(key paneKey) *pi.Agent {
 		return g
 	}
 	path := a.defaultPath
-	if key.tab != 0 {
-		if t := a.tabByID(key.tab); t != nil {
-			path = t.Path
+	if key.Tab != 0 {
+		if t := a.TabByID(key.Tab); t != nil {
+			path = t.Workspace
 		}
 	}
 	g := pi.NewAgent(a, path)
@@ -334,23 +328,23 @@ func (a *app) agentAt(key paneKey) *pi.Agent {
 // active tab's first conversation pane, or the folder gt was started in
 // when no tab is open. There is none while a configured window has no tabs.
 func (a *app) primaryAgent() *pi.Agent {
-	tabs := a.tabs.Peek()
+	tabs := a.Tabs.Peek()
 	if len(tabs) == 0 {
-		if a.configured {
+		if a.Configured {
 			return nil
 		}
 		return a.agentAt(defaultPaneKey)
 	}
-	i := a.activeTab.Peek()
+	i := a.ActiveTab.Peek()
 	if i < 0 || i >= len(tabs) {
 		i = 0
 	}
 	t := tabs[i]
-	for _, node := range conversationPanes(a.workspaceLayout(t.Path)) {
+	for _, node := range conversationPanes(a.workspaceLayout(t.Workspace)) {
 		if node.ID == "" {
 			continue
 		}
-		return a.agentAt(paneKey{tab: t.ID, cell: node.ID})
+		return a.agentAt(paneKey{Tab: t.ID, Cell: node.ID})
 	}
 	return nil
 }
@@ -422,279 +416,116 @@ func (a *app) withAgent(fn func(*pi.Agent)) {
 	}
 }
 
-// panePath is the workspace folder a pane belongs to.
-func (a *app) panePath(key paneKey) string {
-	if key.tab == 0 {
-		return a.defaultPath
+// paneKinds lists the pane kinds gt places in a layout.
+func (a *app) paneKinds() []layout.Kind {
+	return []layout.Kind{
+		{
+			Name:  paneTree,
+			Label: "Tree",
+			Header: func(s *layout.Layout, key layout.Key) {
+				a.treeTags(key)
+			},
+			Body: func(s *layout.Layout, key layout.Key) {
+				a.treePaneBody(key)
+			},
+		},
+		{
+			Name:  paneConversation,
+			Label: "Conversation",
+			Header: func(s *layout.Layout, key layout.Key) {
+				a.conversationHeader(key)
+			},
+			Decorate: func(s *layout.Layout, key layout.Key, bar, paneEl ui.Element) {
+				g := a.agentAt(key)
+				sh := a.sheetsAt(key)
+				a.modelSheet(g, bar, paneEl, sh.model, sh.query)
+				a.thinkingSheet(g, bar, paneEl, sh.thinking)
+				a.sessionSheet(g, bar, paneEl, sh.session)
+			},
+			Body: func(s *layout.Layout, key layout.Key) {
+				a.conversationBody(key)
+			},
+		},
+		{
+			Name:  paneEditor,
+			Label: "Editor",
+			Header: func(s *layout.Layout, key layout.Key) {
+				a.editorTags(key)
+			},
+			Body: func(s *layout.Layout, key layout.Key) {
+				a.editorBody(key)
+				a.editorDiffLayer(key)
+				a.editorReferencesLayer(key)
+			},
+		},
+		{
+			Name:  paneTerminal,
+			Label: "Terminal",
+			Body: func(s *layout.Layout, key layout.Key) {
+				a.terminalBody(key)
+			},
+		},
 	}
-	if t := a.tabByID(key.tab); t != nil {
-		return t.Path
-	}
-	return ""
 }
 
-// askClosePane asks before closing one sub-window.
-func (a *app) askClosePane(key paneKey, kind string) {
-	path := a.panePath(key)
-	a.pendingPane = &paneRef{key: key, path: path}
-	a.closePaneTitle.Set(fmt.Sprintf("Close %s pane?", kind))
-	message := path + "\nThe sub-window is removed from the workspace layout."
+// paneCloseMessage is the text confirming the closing of one sub-window:
+// a conversation's agent stops with it, a terminal's shell hangs up, and an
+// editor's unsaved files are lost.
+func (a *app) paneCloseMessage(key paneKey, kind, workspace string) string {
+	message := workspace + "\nThe sub-window is removed from the workspace layout."
 	switch kind {
 	case paneConversation:
-		message = path + "\nThe sub-window is removed, and its pi agent stops."
+		message = workspace + "\nThe sub-window is removed, and its pi agent stops."
 	case paneTerminal:
-		message = path + "\nThe sub-window is removed, and its shell hangs up."
+		message = workspace + "\nThe sub-window is removed, and its shell hangs up."
 	}
 	// The pane takes its files with it, unsaved changes too: the confirmation
 	// says so.
-	if n := a.editors.dirty(editorKey{path: path, cell: key.cell}); n == 1 {
+	if n := a.editors.dirty(editorKey{path: workspace, cell: key.Cell}); n == 1 {
 		message += "\nThe file open in it has unsaved changes, which are lost."
 	} else if n > 1 {
 		message += fmt.Sprintf("\nThe %d files open in it have unsaved changes, which are lost.", n)
 	}
-	a.closePaneMessage.Set(message)
-	a.closePaneOpen.Set(true)
+	return message
 }
 
-// closePendingPane closes the sub-window the confirmation dialog named.
-func (a *app) closePendingPane() {
-	ref := a.pendingPane
-	a.pendingPane = nil
-	if ref == nil {
-		return
-	}
-	a.closePane(ref.key, ref.path)
-}
-
-// closePane removes a pane from its workspace's layout, saves the change,
-// and stops the agents that pane owned in every tab showing the workspace.
-func (a *app) closePane(key paneKey, path string) {
-	if a.pendingSwap == key {
-		a.pendingSwap = paneKey{}
-	}
-	if a.focusedPane.Peek() == key {
-		a.focusedPane.Set(paneKey{})
-	}
-	list := append([]workspace(nil), a.workspaces.Peek()...)
-	for i := range list {
-		if list[i].Path != path {
-			continue
-		}
-		root := *defaultLayout()
-		if list[i].Layout != nil {
-			root = *list[i].Layout
-		}
-		root = removeLayoutNode(root, key.cell)
-		resetLayoutSizes(&root)
-		list[i].Layout = &root
-		break
-	}
-	a.resetSplitSizes(path)
-	a.workspaces.Set(list)
+// onPaneClosed drops the editor panes the closed pane held, and stops the
+// agents and terminals that pane owned in every tab showing the workspace.
+func (a *app) onPaneClosed(key paneKey, workspace string) {
 	// The pane is gone from the layout: it is no editor pane of the
 	// workspace any more, so the files it showed go with it.
 	a.syncEditors()
-	a.persistConfig()
-
 	for k, g := range a.agents {
-		if k.cell != key.cell || a.panePath(k) != path {
+		if k.Cell != key.Cell || a.PaneWorkspace(k) != workspace {
 			continue
 		}
 		a.stopAgent(k, g)
 	}
 	a.stopTerminals(func(k paneKey) bool {
-		return k.cell == key.cell && a.panePath(k) == path
+		return k.Cell == key.Cell && a.PaneWorkspace(k) == workspace
 	})
 	for k := range a.treePanes {
-		if k.cell == key.cell && a.panePath(k) == path {
+		if k.Cell == key.Cell && a.PaneWorkspace(k) == workspace {
 			delete(a.treePanes, k)
 		}
 	}
 }
 
-// resetSplitSizes forgets the divider positions of the tabs showing a
-// workspace, so that after a pane closes the panes left share their room
-// anew instead of keeping the shares the closing pane left behind.
-func (a *app) resetSplitSizes(path string) {
-	for key := range a.splitSizes {
-		if key.tab == 0 {
-			continue
-		}
-		if t := a.tabByID(key.tab); t != nil && t.Path == path {
-			delete(a.splitSizes, key)
-		}
+// resolveWorkspace turns the folder typed in gt's new-tab panel into a
+// workspace ID: its normalized, existing folder path.
+func resolveWorkspace(input string) (string, error) {
+	path := normalizeWorkspacePath(input)
+	if path == "" {
+		return "", fmt.Errorf("Choose a folder for the workspace.")
 	}
-}
-
-// splitPane wraps one pane in a new split, placing a new pane on side of
-// it, and saves the layout. The new pane lists what it can become.
-func (a *app) splitPane(key paneKey, side splitDirection) {
-	if key.tab == 0 || key.cell == "" {
-		return
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("cannot use %s: %v", path, err)
 	}
-	t := a.tabByID(key.tab)
-	if t == nil {
-		return
+	if !info.IsDir() {
+		return "", fmt.Errorf("%s is not a folder", path)
 	}
-
-	list := append([]workspace(nil), a.workspaces.Peek()...)
-	for i := range list {
-		if list[i].Path != t.Path {
-			continue
-		}
-		root := *defaultLayout()
-		if list[i].Layout != nil {
-			root = *list[i].Layout
-		}
-		next, ok := splitLayoutNode(root, key.cell, paneNew, side)
-		if !ok {
-			return
-		}
-		list[i].Layout = &next
-		a.workspaces.Set(list)
-		a.persistConfig()
-		return
-	}
-}
-
-// swapPane handles the pane menu's Swap: the first pane waits for a second
-// pane of the same workspace, and the two then exchange positions; choosing
-// the same pane again cancels.
-// focusPane raises one sub-window over the others, enlarged, with the rest
-// of the workspace blurred beneath it.
-func (a *app) focusPane(key paneKey) {
-	if key.tab == 0 || key.cell == "" {
-		return
-	}
-	a.focusedPane.Set(key)
-}
-
-// restorePane puts the focused sub-window back in its place in the layout.
-func (a *app) restorePane(key paneKey) {
-	if a.focusedPane.Peek() == key {
-		a.focusedPane.Set(paneKey{})
-	}
-}
-
-func (a *app) swapPane(key paneKey) {
-	if key.tab == 0 || key.cell == "" {
-		return
-	}
-	t := a.tabByID(key.tab)
-	if t == nil {
-		return
-	}
-	if a.pendingSwap == key {
-		a.pendingSwap = paneKey{}
-		a.toast("Swap cancelled")
-		return
-	}
-	if a.pendingSwap == (paneKey{}) {
-		a.pendingSwap = key
-		a.toast("Choose another sub-window to swap with")
-		return
-	}
-	first := a.pendingSwap
-	if a.panePath(first) != t.Path {
-		a.toast("Swap needs two sub-windows in the same workspace")
-		return
-	}
-
-	list := append([]workspace(nil), a.workspaces.Peek()...)
-	for i := range list {
-		if list[i].Path != t.Path {
-			continue
-		}
-		root := *defaultLayout()
-		if list[i].Layout != nil {
-			root = *list[i].Layout
-		}
-		next, ok := swapLayoutPanes(root, first.cell, key.cell)
-		if !ok {
-			a.pendingSwap = paneKey{}
-			a.toast("Choose two sub-windows in the same workspace")
-			return
-		}
-		list[i].Layout = &next
-		a.pendingSwap = paneKey{}
-		a.resetSplitSizes(t.Path)
-		a.workspaces.Set(list)
-		a.persistConfig()
-		return
-	}
-	a.pendingSwap = paneKey{}
-}
-
-// openPane puts the first pane in an empty layout, as a tab whose panes
-// were all closed has, and saves the layout. The chooser offers the kinds.
-func (a *app) openPane(tabID int, kind string) {
-	if tabID == 0 {
-		return
-	}
-	kind = normalizePaneType(kind)
-	if kind == "" || kind == paneNew {
-		return
-	}
-	t := a.tabByID(tabID)
-	if t == nil {
-		return
-	}
-
-	list := append([]workspace(nil), a.workspaces.Peek()...)
-	for i := range list {
-		if list[i].Path != t.Path {
-			continue
-		}
-		if list[i].Layout != nil && hasLayoutPanes(*list[i].Layout) {
-			return
-		}
-		ids := &layoutIDs{used: make(map[string]bool)}
-		pane := layoutNode{ID: ids.take("root", "c"), Type: kind}
-		list[i].Layout = &pane
-		a.workspaces.Set(list)
-		a.persistConfig()
-		return
-	}
-}
-
-// choosePaneType turns a freshly split pane into the kind the user picked
-// from its centered list, and saves the layout.
-func (a *app) choosePaneType(key paneKey, kind string) {
-	if key.tab == 0 || key.cell == "" {
-		return
-	}
-	kind = normalizePaneType(kind)
-	if kind == "" || kind == paneNew {
-		return
-	}
-	t := a.tabByID(key.tab)
-	if t == nil {
-		return
-	}
-
-	list := append([]workspace(nil), a.workspaces.Peek()...)
-	for i := range list {
-		if list[i].Path != t.Path {
-			continue
-		}
-		root := *defaultLayout()
-		if list[i].Layout != nil {
-			root = *list[i].Layout
-		}
-		pane, ok := findLayoutNode(root, key.cell)
-		if !ok || pane.Type != paneNew {
-			return
-		}
-		pane.Type = kind
-		next, ok := replaceLayoutNode(root, key.cell, pane)
-		if !ok {
-			return
-		}
-		list[i].Layout = &next
-		a.workspaces.Set(list)
-		a.persistConfig()
-		return
-	}
+	return path, nil
 }
 
 // stopAgent forgets an agent and closes its pi process off the main thread.
@@ -710,29 +541,18 @@ func (a *app) stopAgent(key paneKey, g *pi.Agent) {
 	go g.Shutdown()
 }
 
-// closeTabProcesses stops the agents and terminals of a tab that is
-// closing, and forgets its split sizes.
+// closeTabProcesses stops the agents, terminals, and tree panes of a tab
+// that is closing.
 func (a *app) closeTabProcesses(id int) {
-	if a.pendingSwap.tab == id {
-		a.pendingSwap = paneKey{}
-	}
-	if a.focusedPane.Peek().tab == id {
-		a.focusedPane.Set(paneKey{})
-	}
 	for k, g := range a.agents {
-		if k.tab != id {
+		if k.Tab != id {
 			continue
 		}
 		a.stopAgent(k, g)
 	}
-	a.stopTerminals(func(k paneKey) bool { return k.tab == id })
-	for k := range a.splitSizes {
-		if k.tab == id {
-			delete(a.splitSizes, k)
-		}
-	}
+	a.stopTerminals(func(k paneKey) bool { return k.Tab == id })
 	for k := range a.treePanes {
-		if k.tab == id {
+		if k.Tab == id {
 			delete(a.treePanes, k)
 		}
 	}
@@ -913,7 +733,8 @@ func run(cfg config) error {
 
 	a := newApp(cfg)
 	a.defaultPath = cwd
-	a.configPath = configPath
+	a.Layout.DefaultWorkspace = cwd
+	a.ConfigPath = configPath
 	if workspaceErr != nil {
 		a.workspaceErr = workspaceErr.Error()
 	}

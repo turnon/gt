@@ -207,7 +207,7 @@ func (m *editorModel) reap(live map[editorKey]bool) []*editorTab {
 // workspace rather than the tab.
 func (a *app) liveEditors() map[editorKey]bool {
 	live := map[editorKey]bool{}
-	for _, ws := range a.workspaces.Peek() {
+	for _, ws := range a.Workspaces.Peek() {
 		layout := *defaultLayout()
 		if ws.Layout != nil {
 			layout = *ws.Layout
@@ -216,7 +216,7 @@ func (a *app) liveEditors() map[editorKey]bool {
 			if node.ID == "" {
 				continue
 			}
-			live[editorKey{path: ws.Path, cell: node.ID}] = true
+			live[editorKey{path: ws.ID, cell: node.ID}] = true
 		}
 	}
 	return live

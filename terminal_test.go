@@ -15,11 +15,11 @@ func terminalLayout(t *testing.T, a *app) (string, paneKey) {
 	t.Setenv("HOME", t.TempDir())
 	dir := t.TempDir()
 	a.setConfig(workspaceConfig{
-		Tabs:       []string{dir},
-		Workspaces: []workspace{{Path: dir, Layout: &layoutNode{Type: paneTerminal}}},
+		Active:     []string{dir},
+		Workspaces: []workspace{{ID: dir, Layout: &layoutNode{Type: paneTerminal}}},
 	})
-	tab := a.tabs.Peek()[0]
-	return dir, paneKey{tab: tab.ID, cell: a.workspaces.Peek()[0].Layout.ID}
+	tab := a.Tabs.Peek()[0]
+	return dir, paneKey{Tab: tab.ID, Cell: a.Workspaces.Peek()[0].Layout.ID}
 }
 
 // A pane starts one shell, in its workspace folder, and keeps it across
@@ -44,7 +44,7 @@ func TestTerminalPaneStartsOneShell(t *testing.T) {
 	}
 
 	// Closing the pane forgets the failure, so one opened again starts anew.
-	a.closePane(key, dir)
+	a.ClosePane(key, dir)
 	if _, ok := a.termErrs[key]; ok {
 		t.Errorf("the closed pane keeps its failure: %v", a.termErrs)
 	}
@@ -71,7 +71,7 @@ func TestClosingTabClosesItsTerminals(t *testing.T) {
 		t.Fatalf("the pane started no shell: %v", a.termErrs)
 	}
 
-	a.closeTabProcesses(key.tab)
+	a.closeTabProcesses(key.Tab)
 	if len(a.terms) != 0 {
 		t.Errorf("the closed tab keeps its terminals: %v", a.terms)
 	}

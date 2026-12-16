@@ -23,9 +23,9 @@ func editorLayout(t *testing.T) (*app, string, []string) {
 	}
 	a := newTestApp()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
@@ -45,7 +45,7 @@ func leafIDs(n layoutNode) map[string]string {
 	out := map[string]string{}
 	var walk func(layoutNode)
 	walk = func(n layoutNode) {
-		if n.isLeaf() {
+		if n.IsLeaf() {
 			out[n.ID] = n.Type
 			return
 		}
@@ -73,7 +73,7 @@ func TestClosedEditorPaneLeavesNothing(t *testing.T) {
 		t.Fatalf("the pane has %d tags, want 1", got)
 	}
 
-	a.closePane(paneKey{tab: a.tabs.Peek()[0].ID, cell: key.cell}, dir)
+	a.ClosePane(paneKey{Tab: a.Tabs.Peek()[0].ID, Cell: key.cell}, dir)
 	tt.Frame()
 
 	if p := a.editors.pane(key); p != nil {
@@ -96,7 +96,7 @@ func TestClosedEditorPaneLeavesNothing(t *testing.T) {
 func TestReopenedEditorPaneStartsEmpty(t *testing.T) {
 	a, dir, cells := editorLayout(t)
 	closed := editorKey{path: dir, cell: cells[0]}
-	tabID := a.tabs.Peek()[0].ID
+	tabID := a.Tabs.Peek()[0].ID
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
@@ -105,9 +105,9 @@ func TestReopenedEditorPaneStartsEmpty(t *testing.T) {
 	waitForAccessText(t, tt, "package one")
 
 	// Closing the middle pane leaves its cell free for the next one to take.
-	a.closePane(paneKey{tab: tabID, cell: closed.cell}, dir)
+	a.ClosePane(paneKey{Tab: tabID, Cell: closed.cell}, dir)
 	tt.Frame()
-	a.splitPane(paneKey{tab: tabID, cell: "c1"}, splitRight)
+	a.SplitPane(paneKey{Tab: tabID, Cell: "c1"}, splitRight)
 	tt.Frame()
 
 	panes := leafIDs(a.workspaceLayout(dir))
@@ -124,7 +124,7 @@ func TestReopenedEditorPaneStartsEmpty(t *testing.T) {
 		t.Skipf("the layout gave the new pane %q, not the closed pane's %q", fresh, closed.cell)
 	}
 
-	a.choosePaneType(paneKey{tab: tabID, cell: fresh}, paneEditor)
+	a.ChoosePaneType(paneKey{Tab: tabID, Cell: fresh}, paneEditor)
 	tt.Frame()
 
 	key := editorKey{path: dir, cell: fresh}
@@ -143,7 +143,7 @@ func TestReopenedEditorPaneStartsEmpty(t *testing.T) {
 func TestClosePaneWarnsOfUnsavedFiles(t *testing.T) {
 	a, dir, cells := editorLayout(t)
 	key := editorKey{path: dir, cell: cells[0]}
-	tabID := a.tabs.Peek()[0].ID
+	tabID := a.Tabs.Peek()[0].ID
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
@@ -154,19 +154,19 @@ func TestClosePaneWarnsOfUnsavedFiles(t *testing.T) {
 		t.Fatal("the file did not open in its pane")
 	}
 
-	a.askClosePane(paneKey{tab: tabID, cell: key.cell}, paneEditor)
-	if got := a.closePaneMessage.Peek(); strings.Contains(got, "unsaved") {
+	a.AskClosePane(paneKey{Tab: tabID, Cell: key.cell}, paneEditor)
+	if got := a.ClosePaneMessage.Peek(); strings.Contains(got, "unsaved") {
 		t.Errorf("a saved file is reported as unsaved: %q", got)
 	}
 
 	tab.State.Buffer.Set("package changed\n")
-	a.askClosePane(paneKey{tab: tabID, cell: key.cell}, paneEditor)
-	if got := a.closePaneMessage.Peek(); !strings.Contains(got, "unsaved changes, which are lost") {
+	a.AskClosePane(paneKey{Tab: tabID, Cell: key.cell}, paneEditor)
+	if got := a.ClosePaneMessage.Peek(); !strings.Contains(got, "unsaved changes, which are lost") {
 		t.Errorf("the confirmation does not say the unsaved file is lost: %q", got)
 	}
 
 	// Confirming it closes the pane and the file with it.
-	a.closePendingPane()
+	a.ClosePendingPane()
 	tt.Frame()
 	if p := a.editors.pane(key); p != nil {
 		t.Errorf("the pane the confirmation closed still holds %d tags", len(p.Tabs.Peek()))
@@ -188,7 +188,7 @@ func TestRemovedWorkspaceForgetsEditors(t *testing.T) {
 	}
 
 	other := t.TempDir()
-	a.setConfig(workspaceConfig{Tabs: []string{other}, Workspaces: []workspace{{Path: other}}})
+	a.setConfig(workspaceConfig{Active: []string{other}, Workspaces: []workspace{{ID: other}}})
 	if p := a.editors.pane(key); p != nil {
 		t.Errorf("a removed workspace left its editor pane with %d tags", len(p.Tabs.Peek()))
 	}
@@ -208,20 +208,20 @@ func TestFileDoesNotOpenInAnotherWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.setConfig(workspaceConfig{
-		Tabs: []string{other, dir},
+		Active: []string{other, dir},
 		Workspaces: []workspace{
-			{Path: other, Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			{ID: other, Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneConversation},
 			}}},
-			{Path: dir, Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			{ID: dir, Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 				{Type: paneEditor},
 			}}},
 		},
 	})
-	a.activeTab.Set(0)
+	a.ActiveTab.Set(0)
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
@@ -245,7 +245,7 @@ func TestFileDoesNotOpenInAnotherWorkspace(t *testing.T) {
 func TestClosedTabKeepsEditorFiles(t *testing.T) {
 	a, dir, cells := editorLayout(t)
 	key := editorKey{path: dir, cell: cells[0]}
-	tabID := a.tabs.Peek()[0].ID
+	tabID := a.Tabs.Peek()[0].ID
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
@@ -255,8 +255,8 @@ func TestClosedTabKeepsEditorFiles(t *testing.T) {
 		t.Fatalf("the pane has %d tags, want 1", got)
 	}
 
-	a.askCloseTab(tabID)
-	a.closePendingTab()
+	a.AskCloseTab(tabID)
+	a.ClosePendingTab()
 	tt.Frame()
 
 	if got := len(a.editors.tags(key)); got != 1 {

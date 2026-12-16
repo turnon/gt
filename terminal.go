@@ -39,7 +39,7 @@ func (a *app) terminalAt(key paneKey) (*terminal.Terminal, string) {
 	if msg := a.termErrs[key]; msg != "" {
 		return nil, msg
 	}
-	t, err := a.newTerminal(a.panePath(key))
+	t, err := a.newTerminal(a.PaneWorkspace(key))
 	if err != nil {
 		msg := err.Error()
 		a.termErrs[key] = msg

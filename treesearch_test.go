@@ -25,9 +25,9 @@ func treeSearchApp(t *testing.T, files map[string]string) (*app, *ui.Tester, str
 	}
 	a := newTestApp()
 	a.setConfig(workspaceConfig{
-		Tabs: []string{dir},
+		Active: []string{dir},
 		Workspaces: []workspace{{
-			Path: dir,
+			ID: dir,
 			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
 				{ID: "tree", Type: paneTree},
 				{ID: "editor", Type: paneEditor},
@@ -67,7 +67,7 @@ func TestTreeHeaderSwitchesBetweenTreeAndSearch(t *testing.T) {
 	if !tt.HasText("main.go") {
 		t.Fatalf("the file tree did not come back: %q", tt.Texts())
 	}
-	key := paneKey{tab: a.tabs.Peek()[0].ID, cell: "tree"}
+	key := paneKey{Tab: a.Tabs.Peek()[0].ID, Cell: "tree"}
 	if got := a.treeStateAt(key).mode.Peek(); got != treeModeFiles {
 		t.Errorf("pane mode = %d, want file tree", got)
 	}
@@ -90,7 +90,7 @@ func TestTreeSearchAndReplace(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	key := paneKey{tab: a.tabs.Peek()[0].ID, cell: "tree"}
+	key := paneKey{Tab: a.Tabs.Peek()[0].ID, Cell: "tree"}
 	st := a.treeStateAt(key)
 	st.query.Set("needle")
 	if !waitFrames(t, tt, func() bool { return tt.HasText("4 matches in 3 files") }) {
@@ -224,7 +224,7 @@ func TestTreeSearchOptions(t *testing.T) {
 	if !tt.Checked("Match case") {
 		t.Errorf("clicking Match case did not check it")
 	}
-	key := paneKey{tab: a.tabs.Peek()[0].ID, cell: "tree"}
+	key := paneKey{Tab: a.Tabs.Peek()[0].ID, Cell: "tree"}
 	if !a.treeStateAt(key).matchCase.Peek() {
 		t.Errorf("Match case signal not set")
 	}
@@ -239,7 +239,7 @@ func TestTreeSearchFileHeaderSticks(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	key := paneKey{tab: a.tabs.Peek()[0].ID, cell: "tree"}
+	key := paneKey{Tab: a.Tabs.Peek()[0].ID, Cell: "tree"}
 	st := a.treeStateAt(key)
 	st.query.Set("needle")
 	if !waitFrames(t, tt, func() bool { return tt.HasText("100 matches in 1 file") }) {
