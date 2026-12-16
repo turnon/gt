@@ -39,11 +39,11 @@ var (
 	tabClose         = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
 	statusRow        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Grow(1), s.MinWidth(0), s.Padding(0, 10))
 	editorTagList    = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
-	editorTag        = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(editorTagWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
-	editorTagFace    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(3, 6, 3, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
+	editorTag        = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
+	editorTagFace    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(1, 6, 4, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
 	editorTagText    = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
 	editorTagDirty   = s.Of(s.FontSize(9), s.TextColor(s.Palette.Accent), s.MaxLines(1))
-	editorTagClose   = s.Of(s.Padding(2, 4), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
+	editorTagClose   = s.Of(s.Padding(3, 4, 1), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
 	treeTagList      = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false))
 	treeTag          = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(32), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
 	treeTagFace      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Grow(1), s.MinWidth(0), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
@@ -228,15 +228,12 @@ func (a *app) conversationBody(key paneKey) {
 	}
 }
 
-// editorTagWidth is how wide a tag of an editor pane is, whatever the
-// length of the file's name: the name cuts with an ellipsis.
-const editorTagWidth = 150
-
 // editorTags is the strip of open files in an editor pane's header: one
-// tag per file, the chosen one sharing the pane's background and marked
-// with the accent along its top, each with the cross that closes it. A
-// line on a tag's right sets it apart from the tag beside it. The strip
-// scrolls sideways when the tags need more room than the pane has.
+// tag per file, as wide as its name and cross together, the chosen one
+// sharing the pane's background and marked with the accent along its top,
+// each with the cross that closes it. A line on a tag's right sets it apart
+// from the tag beside it. The strip scrolls sideways when the tags need more
+// room than the pane has.
 // Choosing or pressing a tag makes the pane the last one viewed.
 func (a *app) editorTags(key paneKey) {
 	ek := a.editorKeyAt(key)
