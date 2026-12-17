@@ -154,6 +154,18 @@ func (m *Message) Text() string {
 	return out
 }
 
+// RPCConn is the connection an agent speaks pi's JSONL RPC over: a child
+// process's pipes, or a remote server's WebSocket.
+type RPCConn interface {
+	Command(cmdType string, fields map[string]any) (*Response, error)
+	Reply(record map[string]any) error
+	Close()
+	Closed() bool
+	EventsChan() <-chan Event
+	UIChan() <-chan ExtensionUIRequest
+	ReadDoneChan() <-chan struct{}
+}
+
 // Client is a long-lived pi RPC child process.
 type Client struct {
 	cmd   *exec.Cmd
@@ -394,6 +406,15 @@ func (c *Client) Closed() bool {
 	defer c.mu.Unlock()
 	return c.stdinClosed
 }
+
+// EventsChan is the channel of pi's events, as RPCConn asks.
+func (c *Client) EventsChan() <-chan Event { return c.Events }
+
+// UIChan is the channel of pi's extension UI requests, as RPCConn asks.
+func (c *Client) UIChan() <-chan ExtensionUIRequest { return c.UI }
+
+// ReadDoneChan closes once stdout has been drained, as RPCConn asks.
+func (c *Client) ReadDoneChan() <-chan struct{} { return c.ReadDone }
 
 // DataMap returns resp.Data decoded into a generic map.
 func (r *Response) DataMap() map[string]any {

@@ -1,5 +1,5 @@
 # gt
-a
+
 A native desktop window for [pi](../../pi)'s RPC mode. `gt` starts a
 long-lived pi child process for each conversation pane, in the workspace
 folder the pane shows, and speaks the JSONL RPC protocol over its
@@ -141,12 +141,50 @@ go tool mygo vet .
 | `-no-session` | pass `--no-session` to pi |
 | `-streaming-behavior <mode>` | how input sent mid-run is queued: `steer` (default) or `followUp` |
 | `-verbose` | show raw event types and full tool output |
+| `-serve <addr>` | run headless as a remote server, as `:7777` |
+| `-connect <url>` | open a window connected to a remote server, as `ws://host:7777` |
+| `-token <token>` | token a remote server requires, or a client sends (default `$GT_TOKEN`) |
+| `-config <path>` | configuration file (default `~/.gt97.json`, or `~/.gt97-client.json` with `-connect`) |
 
 Anything after `--` is forwarded to pi, for example:
 
 ```bash
 ./gt -- -t read,bash,edit -n "refactor"
 ```
+
+## Remote mode
+
+`gt` can separate the window from the work. Run a headless server in the
+workspace folder:
+
+```bash
+gt -serve :7777 -token secret
+```
+
+and connect a client window on another machine:
+
+```bash
+gt -connect ws://server:7777 -token secret
+```
+
+The server owns the workspace files, git status, search and replace,
+language servers (`gopls`, `ty`), pi agents and terminal shells. The client
+runs only the native UI and its editor model; the two speak one WebSocket
+connection, so the client renders at its own window size and DPI, and its
+tabs, workspaces and layouts live in its own `~/.gt97-client.json` (the
+first connection seeds it with the server's folder). The server's
+`~/.gt97.json` is not touched in remote mode, so a client's layout changes
+never change another window's. Each connection starts its own agents,
+language servers and terminals on the server, and its disconnect stops
+them. A client never reads or writes the workspace's files directly.
+
+For remote access outside a trusted network, put TLS in front of the
+server and connect with `wss://`; `-token` authenticates every connection.
+The server's `-dir`, `-pi`, `-model` and `--` flags configure its workspace
+and pi agents; the client's layout is local, while its files, git state,
+language servers, agents and terminals are the server's.
+Terminal panes need a Unix pseudo-terminal on the server (macOS and Linux);
+a Windows server reports them as unsupported.
 
 ## Using the window
 
@@ -321,6 +359,12 @@ templates keep working.
 |---|---|
 | `main.go` | flags, window startup, pane split/close, the pi host, shutdown |
 | `workspaces.go` | `~/.gt97.json` tabs, workspaces, layouts, and the file tree |
+| `backend.go` | the local/remote boundary for files, git, search and references |
+| `remote_proto.go` | remote protocol messages and the WebSocket RPC connection |
+| `remote_client.go` | the client backend, agents, watches and event routing |
+| `remote_server.go` | the headless server session, agents, language servers, terminals and watches |
+| `remote_run.go` | the client mode window |
+| `pty_server_*.go` | pseudo-terminals for server-side terminal panes |
 | `treeSearch.go` | tree pane views: search and replace across the workspace |
 | `tabs.go` | tabs: opening, closing with confirmation, persistence, and the editor load |
 | `references.go` | go-to-references: the callers tree and preview layer |

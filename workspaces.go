@@ -23,6 +23,38 @@ func gtConfigPath() string {
 	return filepath.Join(home, ".gt97.json")
 }
 
+// gtClientConfigPath is the configuration of a window connected to a remote
+// server: its own tabs, workspaces and layouts, separate from the server's
+// workspace configuration.
+func gtClientConfigPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".gt97-client.json")
+}
+
+// configFile is the configuration path the command line chose.
+func (c config) configFile() string {
+	if c.configPath != "" {
+		return c.configPath
+	}
+	if c.connect != "" {
+		return gtClientConfigPath()
+	}
+	return gtConfigPath()
+}
+
+func (c config) configLabel() string {
+	if c.configPath != "" {
+		return c.configPath
+	}
+	if c.connect != "" {
+		return "~/.gt97-client.json"
+	}
+	return "~/.gt97.json"
+}
+
 // fileNode is one row of the tree pane: a workspace's root, a
 // folder, or a file. A folder's children are read off the main thread the
 // first time it opens, into kids.
@@ -67,34 +99,21 @@ func (n *fileNode) children() []*fileNode {
 // readDirNodes lists dir, folders first then files, both by name and
 // case-insensitively. Hidden entries, as .git, stay out of the tree.
 func readDirNodes(dir string) ([]*fileNode, error) {
-	entries, err := os.ReadDir(dir)
+	entries, err := readDirEntries(dir)
 	if err != nil {
 		return noKids, err
 	}
-	dirs := make([]*fileNode, 0, len(entries))
-	files := make([]*fileNode, 0, len(entries))
-	for _, entry := range entries {
-		name := entry.Name()
-		if strings.HasPrefix(name, ".") {
-			continue
-		}
-		path := filepath.Join(dir, name)
-		isDir := entry.IsDir()
-		if !isDir && entry.Type()&os.ModeSymlink != 0 {
-			if info, err := os.Stat(path); err == nil && info.IsDir() {
-				isDir = true
-			}
-		}
-		node := newFileNode(path, name, isDir, false)
-		if isDir {
-			dirs = append(dirs, node)
-		} else {
-			files = append(files, node)
-		}
+	return fileNodesFromEntries(dir, entries), nil
+}
+
+// readDirNodes lists a folder through the app's backend, reading it on the
+// server when the window is remote.
+func (a *app) readDirNodes(dir string) ([]*fileNode, error) {
+	entries, err := a.backend.ReadDir(dir)
+	if err != nil {
+		return noKids, err
 	}
-	sortNodes(dirs)
-	sortNodes(files)
-	return append(dirs, files...), nil
+	return fileNodesFromEntries(dir, entries), nil
 }
 
 // sortNodes puts nodes by name, case-insensitively.
@@ -173,7 +192,7 @@ func (a *app) refreshDir(n *fileNode) {
 	n.loading = true
 	dir := n.Path
 	go func() {
-		kids, err := readDirNodes(dir)
+		kids, err := a.readDirNodes(dir)
 		a.post(func() {
 			n.loading = false
 			n.loaded = true

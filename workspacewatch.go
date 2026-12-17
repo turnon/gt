@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -48,6 +47,37 @@ func (a *app) syncWatches() {
 // themselves start off the main thread, as reading a large tree may take a
 // while, and stop as their context ends.
 func (a *app) watchWorkspace(root string) *workspaceWatch {
+	if a.remote != nil {
+		watch := &workspaceWatch{}
+		watch.cancel = func() { a.remote.StopWatch(root) }
+		go func() {
+			err := a.remote.Watch(root,
+				func(events []mygo.FileEvent) {
+					a.post(func() { a.handleFileEvents(root, events) })
+				},
+				func() {
+					a.post(func() { a.onGitEvent(root) })
+				},
+				func(err error) {
+					a.post(func() {
+						if a.watches[root] == watch {
+							delete(a.watches, root)
+						}
+						a.toast(fmt.Sprintf("Watching %s stopped: %v", root, err))
+					})
+				},
+			)
+			if err != nil {
+				a.post(func() {
+					if a.watches[root] == watch {
+						delete(a.watches, root)
+					}
+					a.toast(fmt.Sprintf("Cannot watch %s: %v", root, err))
+				})
+			}
+		}()
+		return watch
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	watch := &workspaceWatch{cancel: cancel}
 	go func() {
@@ -290,7 +320,7 @@ func (a *app) loadedDirs() map[string][]*fileNode {
 func (a *app) reloadEditorTab(f *editorTab) {
 	path := f.Path
 	go func() {
-		data, err := os.ReadFile(path)
+		data, err := a.backend.ReadFile(path)
 		if err != nil {
 			// It went as the watch waited: the batch that says so follows.
 			return

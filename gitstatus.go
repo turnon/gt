@@ -55,7 +55,7 @@ func (a *app) refreshGitStatus() {
 	for _, root := range roots {
 		root := root
 		go func() {
-			changes := gitStatus(root.Path)
+			changes := a.backend.GitStatus(root.Path)
 			a.post(func() {
 				// A newer refresh has its own changes to show, read later
 				// than these: these would put old marks back.
@@ -105,7 +105,7 @@ func (a *app) reloadEditorBases(root string) {
 	at.read++
 	read := at.read
 	go func() {
-		commit := gitHeadCommit(root)
+		commit := a.backend.GitHeadCommit(root)
 		a.post(func() {
 			// A read asked for later reads HEAD no earlier than this one,
 			// and is the base that applies: this one would put the marks the

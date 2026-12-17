@@ -2,7 +2,6 @@ package pi
 
 import (
 	"errors"
-	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +28,7 @@ type Host interface {
 	CloseNameDialog()
 	RefreshGitStatus()
 	ConfiguredModels() []string
+	ListSessions(cwd string) []SessionInfo
 
 	OpenPicker(title string, items []PickItem)
 	SetSheetAgent(*Agent)
@@ -45,15 +45,15 @@ type Agent struct {
 	host Host
 	Path string
 
-	// sessionsDir is where pi stores this workspace's sessions, for the
-	// status bar's session panel.
-	sessionsDir string
-
 	// started guards the RPC child and its goroutines; Closing says the app
 	// is shutting down, so the child's exit is expected.
 	started bool
 	Closing bool
-	client  *Client
+	client  RPCConn
+
+	// StartClient opens the connection to pi in a workspace folder. The app
+	// sets it to a local child process or to a server's agent.
+	StartClient func(dir string) (RPCConn, error)
 
 	// Exec sends one command. The real one queues it on the agent's worker
 	// so the main thread, which answers extension dialogs, never waits for
@@ -115,7 +115,6 @@ func NewAgent(host Host, path string) *Agent {
 	g := &Agent{
 		host:           host,
 		Path:           path,
-		sessionsDir:    SessionsDirForCwd(path),
 		Connected:      ui.NewSignal(false),
 		Fatal:          ui.NewSignal(""),
 		Entries:        ui.NewSignalFunc[[]*Entry](nil, nil),
@@ -141,6 +140,10 @@ func NewAgent(host Host, path string) *Agent {
 		toolEntries:    map[string]*Entry{},
 	}
 	g.Exec = g.remoteCommand
+	g.StartClient = func(dir string) (RPCConn, error) {
+		bin, args := host.PiCommand()
+		return StartRPC(bin, args, dir)
+	}
 	// The worker runs before pi does, so the queue drains cleanly even for a
 	// pane that never started its agent.
 	go g.worker()
@@ -162,8 +165,7 @@ func (g *Agent) Start() {
 		return
 	}
 
-	bin, args := g.host.PiCommand()
-	client, err := StartRPC(bin, args, g.Path)
+	client, err := g.StartClient(g.Path)
 	if err != nil {
 		g.Fatal.Set(err.Error())
 		g.pushError("could not start pi: %v", err)
@@ -171,7 +173,7 @@ func (g *Agent) Start() {
 	}
 	g.client = client
 	g.Connected.Set(true)
-	g.pushNotice("Connected to %s %s in %s", bin, strings.Join(args, " "), g.Path)
+	g.pushNotice("Connected in %s", g.Path)
 
 	go g.readEvents()
 	g.refreshState()
@@ -185,19 +187,19 @@ func (g *Agent) Start() {
 func (g *Agent) readEvents() {
 	c := g.client
 	go func() {
-		for ev := range c.Events {
+		for ev := range c.EventsChan() {
 			ev := ev
 			g.host.Post(func() { g.HandleEvent(ev) })
 		}
 	}()
 	go func() {
-		for req := range c.UI {
+		for req := range c.UIChan() {
 			req := req
 			g.host.Post(func() { g.HandleUI(req) })
 		}
 	}()
 	go func() {
-		<-c.ReadDone
+		<-c.ReadDoneChan()
 		g.host.Post(g.disconnected)
 	}()
 }

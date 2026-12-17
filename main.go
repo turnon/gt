@@ -25,6 +25,10 @@ type config struct {
 	cwd               string
 	verbose           bool
 	streamingBehavior string
+	serve             string
+	connect           string
+	token             string
+	configPath        string
 }
 
 // app is the window: the tabs and workspaces it shows, the dialogs over
@@ -37,6 +41,12 @@ type app struct {
 	c          *ui.Context
 	md         markdown.Options
 	cornersSet bool
+
+	// backend reads files, git state and search results, locally or on the
+	// server this window is connected to. remote is the connection in remote
+	// mode, nil for a local window.
+	backend backend
+	remote  *remoteClient
 
 	// defaultPath is the folder gt was started in, which the conversation
 	// falls back to when no tab is open.
@@ -200,8 +210,10 @@ type uiAsk struct {
 }
 
 func newApp(cfg config) *app {
+	configPath := cfg.configFile()
 	a := &app{
 		cfg:                   cfg,
+		backend:               localBackend{},
 		autoStart:             true,
 		md:                    markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
 		agents:                map[paneKey]*pi.Agent{},
@@ -247,13 +259,13 @@ func newApp(cfg config) *app {
 		a.defaultPath = cwd
 	}
 	a.Layout = layout.New(layout.Options{
-		ConfigPath:                gtConfigPath(),
-		ConfigLabel:               "~/.gt97.json",
+		ConfigPath:                configPath,
+		ConfigLabel:               cfg.configLabel(),
 		DefaultWorkspace:          a.defaultPath,
 		DefaultLayout:             defaultLayout,
 		NewLayout:                 newWorkspaceLayout,
 		WorkspaceLabel:            workspaceLabel,
-		ResolveWorkspace:          resolveWorkspace,
+		ResolveWorkspace:          a.resolveWorkspace,
 		NewWorkspaceHint:          "Choose a workspace, or create one from a folder.",
 		WorkspaceInputLabel:       "Workspace folder",
 		WorkspaceInputPlaceholder: "/path/to/folder",
@@ -306,6 +318,15 @@ func newApp(cfg config) *app {
 	return a
 }
 
+// startPi opens the conversation of a workspace folder: a local pi child
+// process, or an agent on the remote server.
+func (a *app) startPi(dir string) (pi.RPCConn, error) {
+	if a.remote != nil {
+		return a.remote.StartPi(dir)
+	}
+	return pi.StartRPC(a.cfg.piBin, a.cfg.piArgs, dir)
+}
+
 // agentAt returns the agent of one conversation pane, making it on first
 // use. A tab of 0 is the window without tabs, which talks in the folder gt
 // was started in.
@@ -320,6 +341,7 @@ func (a *app) agentAt(key paneKey) *pi.Agent {
 		}
 	}
 	g := pi.NewAgent(a, path)
+	g.StartClient = a.startPi
 	a.agents[key] = g
 	return g
 }
@@ -512,6 +534,13 @@ func (a *app) onPaneClosed(key paneKey, workspace string) {
 }
 
 // resolveWorkspace turns the folder typed in gt's new-tab panel into a
+// workspace ID: its normalized, existing folder path. A remote window asks
+// the server, whose folders those are.
+func (a *app) resolveWorkspace(input string) (string, error) {
+	return a.backend.ResolveWorkspace(input)
+}
+
+// resolveWorkspace turns the folder typed in gt's new-tab panel into a
 // workspace ID: its normalized, existing folder path.
 func resolveWorkspace(input string) (string, error) {
 	path := normalizeWorkspacePath(input)
@@ -583,6 +612,15 @@ func (a *app) StreamingBehavior() string     { return a.cfg.streamingBehavior }
 func (a *app) WorkspaceError() string        { return a.workspaceErr }
 func (a *app) ConfiguredModels() []string    { return a.configuredModels }
 func (a *app) PiCommand() (string, []string) { return a.cfg.piBin, a.cfg.piArgs }
+
+// ListSessions lists the saved sessions of a workspace, on the server for a
+// remote window.
+func (a *app) ListSessions(cwd string) []pi.SessionInfo {
+	if a.remote != nil {
+		return a.remote.ListSessions(cwd)
+	}
+	return pi.ListSessions(pi.SessionsDirForCwd(cwd))
+}
 
 func (a *app) Toast(message string) { a.toast(message) }
 
@@ -673,6 +711,10 @@ func parseFlags(args []string) (config, error) {
 	noSession := fs.Bool("no-session", false, "pass --no-session to pi for an ephemeral session")
 	verbose := fs.Bool("verbose", false, "show raw events and full tool output")
 	behavior := fs.String("streaming-behavior", "steer", `how to queue input sent while pi is running: "steer" or "followUp"`)
+	serve := fs.String("serve", "", "run headless as a remote server on this address, as :7777")
+	connect := fs.String("connect", "", "connect the window to a remote server, as ws://host:7777")
+	token := fs.String("token", envOr("GT_TOKEN", ""), "token the remote server requires, or the client sends")
+	configPath := fs.String("config", "", "configuration file (default ~/.gt97.json, or ~/.gt97-client.json with -connect)")
 
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
@@ -707,6 +749,10 @@ func parseFlags(args []string) (config, error) {
 		cwd:               *cwd,
 		verbose:           *verbose,
 		streamingBehavior: behaviorValue,
+		serve:             *serve,
+		connect:           *connect,
+		token:             *token,
+		configPath:        *configPath,
 	}, nil
 }
 
@@ -718,6 +764,12 @@ func envOr(key, fallback string) string {
 }
 
 func run(cfg config) error {
+	if cfg.serve != "" {
+		return runServer(cfg)
+	}
+	if cfg.connect != "" {
+		return runRemoteClient(cfg)
+	}
 	if cfg.cwd != "" {
 		if err := os.Chdir(cfg.cwd); err != nil {
 			return fmt.Errorf("chdir %s: %w", cfg.cwd, err)
@@ -728,7 +780,7 @@ func run(cfg config) error {
 	if err != nil {
 		return fmt.Errorf("working directory: %w", err)
 	}
-	configPath := gtConfigPath()
+	configPath := cfg.configFile()
 	wsCfg, workspaceErr := loadConfig(configPath, cwd)
 
 	a := newApp(cfg)

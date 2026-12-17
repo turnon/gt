@@ -1,0 +1,1033 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"golang.org/x/net/websocket"
+
+	"github.com/egoist/mygo"
+	"github.com/turnon/gt/lsp"
+	"github.com/turnon/gt/pi"
+)
+
+// runServer starts gt as a headless remote server: it opens no window and
+// serves the remote protocol on a WebSocket endpoint at cfg.serve.
+func runServer(cfg config) error {
+	if cfg.cwd != "" {
+		if err := os.Chdir(cfg.cwd); err != nil {
+			return fmt.Errorf("chdir %s: %w", cfg.cwd, err)
+		}
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("working directory: %w", err)
+	}
+	srv := newRemoteServer(cfg, cwd)
+	addr := cfg.serve
+	if !strings.Contains(addr, ":") {
+		addr = ":" + addr
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "gt: serving on ws://%s/ws\n", ln.Addr())
+	hs := &http.Server{Handler: srv.handler()}
+	return hs.Serve(ln)
+}
+
+// newRemoteServer prepares the state shared by a server's connections.
+func newRemoteServer(cfg config, cwd string) *remoteServer {
+	return &remoteServer{
+		cfg:              cfg,
+		cwd:              cwd,
+		token:            cfg.token,
+		configuredModels: pi.ConfiguredModelsFrom(pi.ModelsConfigPath()),
+	}
+}
+
+type remoteServer struct {
+	cfg              config
+	cwd              string
+	token            string
+	configuredModels []string
+}
+
+func (srv *remoteServer) handler() http.Handler {
+	ws := websocket.Server{
+		Handshake: func(config *websocket.Config, r *http.Request) error {
+			if srv.token == "" {
+				return nil
+			}
+			token := r.URL.Query().Get("token")
+			if token == "" {
+				if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+					token = strings.TrimPrefix(h, "Bearer ")
+				}
+			}
+			if token != srv.token {
+				return errors.New("unauthorized")
+			}
+			return nil
+		},
+		Handler: websocket.Handler(func(ws *websocket.Conn) {
+			ws.MaxPayloadBytes = 64 << 20
+			srv.serveConn(ws)
+		}),
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/ws", ws)
+	return mux
+}
+
+type serverConn struct {
+	ws *websocket.Conn
+}
+
+func (c *serverConn) send(msg remoteMsg) error {
+	raw, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	return websocket.Message.Send(c.ws, string(raw))
+}
+
+func (c *serverConn) reply(id int64, result any, err error) {
+	msg := remoteMsg{ID: id}
+	if err != nil {
+		msg.Error = err.Error()
+	} else if result != nil {
+		raw, merr := json.Marshal(result)
+		if merr != nil {
+			msg.Error = merr.Error()
+		} else {
+			msg.Result = raw
+		}
+	}
+	_ = c.send(msg)
+}
+
+// serverSession is the state one client connection owns: the pi agents,
+// language servers, terminals and file watches it started.
+type serverSession struct {
+	srv  *remoteServer
+	conn *serverConn
+	ctx  context.Context
+	stop context.CancelFunc
+
+	nextID atomic.Int64
+
+	mu      sync.Mutex
+	agents  map[string]*serverPi
+	lsps    map[string]*serverLSP
+	lspKeys map[string]string
+	terms   map[string]*serverTerm
+	watches map[string]*serverWatch
+}
+
+func (srv *remoteServer) serveConn(ws *websocket.Conn) {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &serverSession{
+		srv:     srv,
+		conn:    &serverConn{ws: ws},
+		ctx:     ctx,
+		stop:    cancel,
+		agents:  map[string]*serverPi{},
+		lsps:    map[string]*serverLSP{},
+		lspKeys: map[string]string{},
+		terms:   map[string]*serverTerm{},
+		watches: map[string]*serverWatch{},
+	}
+	defer s.cleanup()
+	for {
+		var raw string
+		if err := websocket.Message.Receive(ws, &raw); err != nil {
+			return
+		}
+		var msg remoteMsg
+		if err := json.Unmarshal([]byte(raw), &msg); err != nil {
+			continue
+		}
+		if msg.ID == 0 {
+			s.handleNotification(msg.Method, msg.Params)
+			continue
+		}
+		go func(msg remoteMsg) {
+			res, err := s.call(msg.Method, msg.Params)
+			s.conn.reply(msg.ID, res, err)
+		}(msg)
+	}
+}
+
+func (s *serverSession) handleNotification(method string, params json.RawMessage) {
+	switch method {
+	case "term_write", "term_resize", "pi_reply":
+		if _, err := s.call(method, params); err != nil {
+			// Notifications have no answer; a failed write means the target
+			// went away, and its own event covers that.
+		}
+	default:
+		go func() {
+			_, _ = s.call(method, params)
+		}()
+	}
+}
+
+func (s *serverSession) push(event string, data any) {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return
+	}
+	_ = s.conn.send(remoteMsg{Event: event, Data: raw})
+}
+
+func decodeParams(raw json.RawMessage, p any) error {
+	if len(raw) == 0 || strings.TrimSpace(string(raw)) == "null" {
+		return nil
+	}
+	return json.Unmarshal(raw, p)
+}
+
+// call performs one request or notification.
+func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
+	switch method {
+	case "hello":
+		home, _ := os.UserHomeDir()
+		return helloResult{
+			Cwd:              s.srv.cwd,
+			Home:             home,
+			ConfiguredModels: s.srv.configuredModels,
+		}, nil
+
+	case "resolve_workspace":
+		var p resolveParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		path, err := resolveWorkspace(p.Input)
+		if err != nil {
+			return nil, err
+		}
+		return resolveResult{Path: path}, nil
+
+	case "read_dir":
+		var p dirParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		entries, err := readDirEntries(p.Dir)
+		if err != nil {
+			return nil, err
+		}
+		return dirResult{Entries: entries}, nil
+
+	case "stat":
+		var p pathParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		info, err := os.Stat(p.Path)
+		if err != nil {
+			return nil, err
+		}
+		return statResult{Dir: info.IsDir(), Size: info.Size()}, nil
+
+	case "read_file":
+		var p pathParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		data, err := os.ReadFile(p.Path)
+		if err != nil {
+			return nil, err
+		}
+		return readFileResult{Data: data}, nil
+
+	case "write_file_atomic":
+		var p writeFileParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		if err := writeFileAtomic(p.Path, p.Data); err != nil {
+			return nil, err
+		}
+		return nil, nil
+
+	case "git_status":
+		var p gitRootParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return gitStatusResult{Changes: gitStatus(p.Root)}, nil
+
+	case "git_head_commit":
+		var p gitRootParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return gitHeadCommitResult{Commit: gitHeadCommit(p.Root)}, nil
+
+	case "git_head_text":
+		var p pathParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		text, has := gitHeadText(p.Path)
+		return gitHeadTextResult{Text: text, Has: has}, nil
+
+	case "search_workspace":
+		var p searchParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		matches, files, err := searchWorkspace(p.Roots, p.Query, treeSearchOptions{MatchCase: p.MatchCase, Regex: p.Regex})
+		if err != nil {
+			return nil, err
+		}
+		return searchResult{Matches: matches, Files: files}, nil
+
+	case "replace_workspace":
+		var p replaceParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		changed, matches, files, err := replaceWorkspace(p.Roots, p.Query, p.Replacement, treeSearchOptions{MatchCase: p.MatchCase, Regex: p.Regex})
+		if err != nil {
+			return nil, err
+		}
+		return replaceResult{Changed: changed, Matches: matches, Files: files}, nil
+
+	case "read_reference_file":
+		var p pathParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		text, ok := readReferenceFile(p.Path)
+		return referenceFileResult{Text: text, OK: ok}, nil
+
+	case "watch_start":
+		var p watchParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return nil, s.startWatch(p.Root)
+
+	case "watch_stop":
+		var p watchParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		s.stopWatch(p.Root)
+		return nil, nil
+
+	case "lsp_prepare":
+		var p lspPrepareParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return s.prepareLSP(p)
+	case "lsp_open":
+		var p lspOpenParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return nil, s.lspOpen(p)
+	case "lsp_close_document":
+		var p lspPathParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return nil, s.lspCloseDocument(p)
+	case "lsp_save":
+		var p lspSaveParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return nil, s.lspSave(p)
+	case "lsp_completion":
+		var p lspPositionParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return s.lspCompletion(p)
+	case "lsp_hover":
+		var p lspPositionParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return s.lspHover(p)
+	case "lsp_definition":
+		var p lspPositionParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return s.lspDefinition(p)
+	case "lsp_references":
+		var p lspPositionParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return s.lspReferences(p)
+	case "lsp_close":
+		var p lspSessionParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		s.closeLSP(p.Session)
+		return nil, nil
+
+	case "pi_start":
+		var p piStartParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return s.startPi(p)
+	case "pi_command":
+		var p piCommandParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return s.piCommand(p)
+	case "pi_reply":
+		var p piReplyParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return nil, s.piReply(p)
+	case "pi_close":
+		var p piKeyParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		s.closePi(p.Key)
+		return nil, nil
+	case "pi_sessions":
+		var p piSessionsParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return piSessionsResult{Sessions: pi.ListSessions(pi.SessionsDirForCwd(p.Cwd))}, nil
+
+	case "term_start":
+		var p termStartParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return s.startTerm(p)
+	case "term_write":
+		var p termWriteParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return nil, s.termWrite(p)
+	case "term_resize":
+		var p termResizeParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return nil, s.termResize(p)
+	case "term_close":
+		var p termKeyParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		s.closeTerm(p.ID)
+		return nil, nil
+	}
+	return nil, fmt.Errorf("unknown method %q", method)
+}
+
+func (s *serverSession) cleanup() {
+	s.stop()
+	s.mu.Lock()
+	agents := make([]*serverPi, 0, len(s.agents))
+	for _, a := range s.agents {
+		agents = append(agents, a)
+	}
+	s.agents = map[string]*serverPi{}
+	lsps := make([]*serverLSP, 0, len(s.lsps))
+	for _, l := range s.lsps {
+		lsps = append(lsps, l)
+	}
+	s.lsps = map[string]*serverLSP{}
+	terms := make([]*serverTerm, 0, len(s.terms))
+	for _, t := range s.terms {
+		terms = append(terms, t)
+	}
+	s.terms = map[string]*serverTerm{}
+	for root, w := range s.watches {
+		w.cancel()
+		delete(s.watches, root)
+	}
+	s.mu.Unlock()
+
+	for _, t := range terms {
+		t.close()
+	}
+	for _, l := range lsps {
+		l.close()
+	}
+	var wg sync.WaitGroup
+	for _, a := range agents {
+		wg.Add(1)
+		go func(a *serverPi) {
+			defer wg.Done()
+			a.client.Close()
+		}(a)
+	}
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+	}
+}
+
+// --- pi agents --------------------------------------------------------------
+
+type serverPi struct {
+	key    string
+	client *pi.Client
+}
+
+func (s *serverSession) startPi(p piStartParams) (any, error) {
+	key := fmt.Sprintf("pi-%d", s.nextID.Add(1))
+	cfg := s.srv.cfg
+	client, err := pi.StartRPC(cfg.piBin, cfg.piArgs, p.Dir)
+	if err != nil {
+		return nil, err
+	}
+	a := &serverPi{key: key, client: client}
+	s.mu.Lock()
+	s.agents[key] = a
+	s.mu.Unlock()
+	go func() {
+		for ev := range client.Events {
+			s.push("pi_event", piEventData{Key: key, Event: ev})
+		}
+	}()
+	go func() {
+		for req := range client.UI {
+			s.push("pi_ui", piUIData{Key: key, Request: req})
+		}
+	}()
+	go func() {
+		<-client.ReadDone
+		s.mu.Lock()
+		if s.agents[key] == a {
+			delete(s.agents, key)
+		}
+		s.mu.Unlock()
+		s.push("pi_closed", piClosedData{Key: key})
+	}()
+	return piStartResult{Key: key}, nil
+}
+
+func (s *serverSession) piAt(key string) *serverPi {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.agents[key]
+}
+
+func (s *serverSession) piCommand(p piCommandParams) (any, error) {
+	a := s.piAt(p.Key)
+	if a == nil {
+		return nil, errors.New("pi is not running")
+	}
+	resp, err := a.client.Command(p.Type, p.Fields)
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+func (s *serverSession) piReply(p piReplyParams) error {
+	a := s.piAt(p.Key)
+	if a == nil {
+		return errors.New("pi is not running")
+	}
+	return a.client.Reply(p.Record)
+}
+
+func (s *serverSession) closePi(key string) {
+	s.mu.Lock()
+	a := s.agents[key]
+	delete(s.agents, key)
+	s.mu.Unlock()
+	if a != nil {
+		a.client.Close()
+	}
+}
+
+// --- language servers -------------------------------------------------------
+
+type serverLSP struct {
+	ready  chan struct{}
+	client *lsp.Client
+	err    error
+}
+
+func (l *serverLSP) wait(ctx context.Context) (*lsp.Client, error) {
+	select {
+	case <-l.ready:
+		if l.err != nil {
+			return nil, l.err
+		}
+		if l.client == nil {
+			return nil, errors.New("language server is not running")
+		}
+		return l.client, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (l *serverLSP) close() {
+	<-l.ready
+	if l.client != nil {
+		l.client.Close()
+	}
+}
+
+func (s *serverSession) prepareLSP(p lspPrepareParams) (any, error) {
+	language, ok := lsp.LanguageIDForPath(p.Path)
+	if !ok {
+		return lspPrepareResult{}, nil
+	}
+	command, args, ok := languageServerCommand(language)
+	if !ok {
+		return lspPrepareResult{Hint: languageServerHint(language)}, nil
+	}
+	root := languageRoot(&editorTab{Path: p.Path, Root: p.Workspace}, language)
+	key := command + "\x00" + root
+	s.mu.Lock()
+	if session := s.lspKeys[key]; session != "" {
+		s.mu.Unlock()
+		return lspPrepareResult{OK: true, Session: session, Root: root, Language: language}, nil
+	}
+	session := fmt.Sprintf("lsp-%d", s.nextID.Add(1))
+	l := &serverLSP{ready: make(chan struct{})}
+	s.lsps[session] = l
+	s.lspKeys[key] = session
+	s.mu.Unlock()
+	go func() {
+		client, err := lsp.Start(s.ctx, lsp.Config{
+			Command:       command,
+			Args:          args,
+			Dir:           root,
+			Stderr:        os.Stderr,
+			ClientName:    "gt",
+			ClientVersion: "0.1.0",
+			Timeout:       30 * time.Second,
+			OnDiagnostics: func(path string, revision uint64, ds []lsp.Diagnostic) {
+				out := make([]remoteDiagnostic, len(ds))
+				for i, d := range ds {
+					out[i] = remoteDiagnostic{
+						Start: d.Start, End: d.End, Severity: d.Severity,
+						Message: d.Message, Source: d.Source,
+					}
+				}
+				s.push("lsp_diagnostics", lspDiagnosticsEvent{
+					Path: path, Revision: revision, Diagnostics: out,
+				})
+			},
+		})
+		l.client = client
+		l.err = err
+		close(l.ready)
+		if err != nil && s.ctx.Err() == nil {
+			fmt.Fprintf(os.Stderr, "gt: language server for %s: %v\n", root, err)
+		}
+	}()
+	return lspPrepareResult{OK: true, Session: session, Root: root, Language: language}, nil
+}
+
+func (s *serverSession) lspAt(session string) (*serverLSP, error) {
+	s.mu.Lock()
+	l := s.lsps[session]
+	s.mu.Unlock()
+	if l == nil {
+		return nil, errors.New("no language server session " + session)
+	}
+	return l, nil
+}
+
+func (s *serverSession) lspClient(session string) (*lsp.Client, error) {
+	l, err := s.lspAt(session)
+	if err != nil {
+		return nil, err
+	}
+	return l.wait(s.ctx)
+}
+
+func (s *serverSession) closeLSP(session string) {
+	s.mu.Lock()
+	l := s.lsps[session]
+	delete(s.lsps, session)
+	for key, id := range s.lspKeys {
+		if id == session {
+			delete(s.lspKeys, key)
+		}
+	}
+	s.mu.Unlock()
+	if l != nil {
+		go l.close()
+	}
+}
+
+func (s *serverSession) lspOpen(p lspOpenParams) error {
+	c, err := s.lspClient(p.Session)
+	if err != nil {
+		return err
+	}
+	return c.Open(p.Path, p.LanguageID, p.Text, p.Revision)
+}
+
+func (s *serverSession) lspCloseDocument(p lspPathParams) error {
+	c, err := s.lspClient(p.Session)
+	if err != nil {
+		return err
+	}
+	return c.CloseDocument(p.Path)
+}
+
+func (s *serverSession) lspSave(p lspSaveParams) error {
+	c, err := s.lspClient(p.Session)
+	if err != nil {
+		return err
+	}
+	return c.Save(p.Path, p.Text)
+}
+
+func (s *serverSession) lspCompletion(p lspPositionParams) (any, error) {
+	c, err := s.lspClient(p.Session)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+	defer cancel()
+	items, err := c.Completion(ctx, p.Path, p.Offset)
+	if err != nil {
+		return nil, err
+	}
+	start := -1
+	if len(items) > 0 && items[0].TextEdit != nil {
+		if off, ok := c.Offset(p.Path, items[0].TextEdit.Range.Start); ok {
+			start = off
+		}
+	}
+	return lspCompletionResult{Items: items, Start: start}, nil
+}
+
+func (s *serverSession) lspHover(p lspPositionParams) (any, error) {
+	c, err := s.lspClient(p.Session)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+	defer cancel()
+	h, err := c.Hover(ctx, p.Path, p.Offset)
+	if err != nil || h == nil {
+		return lspHoverResult{}, nil
+	}
+	text := h.Text()
+	if text == "" {
+		return lspHoverResult{}, nil
+	}
+	start, end := p.Offset, p.Offset
+	if h.Range != nil {
+		if off, ok := c.Offset(p.Path, h.Range.Start); ok {
+			start = off
+		}
+		if off, ok := c.Offset(p.Path, h.Range.End); ok {
+			end = off
+		}
+	}
+	return lspHoverResult{Text: text, Start: start, End: end}, nil
+}
+
+func (s *serverSession) lspDefinition(p lspPositionParams) (any, error) {
+	c, err := s.lspClient(p.Session)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+	defer cancel()
+	locs, err := c.Definition(ctx, p.Path, p.Offset)
+	if err != nil {
+		return nil, err
+	}
+	res := lspDefinitionResult{Locations: locs, Encoding: c.Encoding()}
+	if len(locs) > 0 {
+		res.Self = definitionIsSelf(c, p.Path, locs[0], p.Offset)
+	}
+	return res, nil
+}
+
+func (s *serverSession) lspReferences(p lspPositionParams) (any, error) {
+	c, err := s.lspClient(p.Session)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+	defer cancel()
+	locs, err := c.References(ctx, p.Path, p.Offset, false)
+	if err != nil {
+		return nil, err
+	}
+	return lspReferencesResult{Locations: locs, Encoding: c.Encoding()}, nil
+}
+
+// --- terminals --------------------------------------------------------------
+
+type serverTerm struct {
+	id  string
+	pty serverPTY
+
+	mu       sync.Mutex
+	closed   bool
+	closeOne sync.Once
+}
+
+func (t *serverTerm) close() {
+	t.closeOne.Do(func() {
+		t.mu.Lock()
+		t.closed = true
+		t.mu.Unlock()
+		_ = t.pty.Close()
+	})
+}
+
+func (s *serverSession) startTerm(p termStartParams) (any, error) {
+	id := fmt.Sprintf("term-%d", s.nextID.Add(1))
+	pty, err := startServerShell(p.Dir, p.Cols, p.Rows)
+	if err != nil {
+		return nil, err
+	}
+	t := &serverTerm{id: id, pty: pty}
+	s.mu.Lock()
+	s.terms[id] = t
+	s.mu.Unlock()
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		buf := make([]byte, 32*1024)
+		for {
+			n, err := pty.Read(buf)
+			if n > 0 {
+				data := append([]byte(nil), buf[:n]...)
+				s.push("term_data", termDataData{ID: id, Data: data})
+			}
+			if err != nil {
+				break
+			}
+		}
+	}()
+	go func() {
+		code, _ := pty.Wait()
+		// Let what the shell wrote before exiting drain to the client before
+		// the exit event, as a terminal shows its last output.
+		select {
+		case <-readDone:
+		case <-time.After(200 * time.Millisecond):
+		}
+		t.close()
+		s.mu.Lock()
+		if s.terms[id] == t {
+			delete(s.terms, id)
+		}
+		s.mu.Unlock()
+		s.push("term_exit", termExitData{ID: id, Code: code})
+	}()
+	return termStartResult{ID: id}, nil
+}
+
+func (s *serverSession) termAt(id string) *serverTerm {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.terms[id]
+}
+
+func (s *serverSession) termWrite(p termWriteParams) error {
+	t := s.termAt(p.ID)
+	if t == nil {
+		return errors.New("no terminal " + p.ID)
+	}
+	_, err := t.pty.Write(p.Data)
+	return err
+}
+
+func (s *serverSession) termResize(p termResizeParams) error {
+	t := s.termAt(p.ID)
+	if t == nil {
+		return errors.New("no terminal " + p.ID)
+	}
+	return t.pty.Resize(p.Cols, p.Rows, p.CellW, p.CellH)
+}
+
+func (s *serverSession) closeTerm(id string) {
+	s.mu.Lock()
+	t := s.terms[id]
+	delete(s.terms, id)
+	s.mu.Unlock()
+	if t != nil {
+		t.close()
+	}
+}
+
+// --- file watches -----------------------------------------------------------
+
+type serverWatch struct {
+	cancel context.CancelFunc
+}
+
+func (s *serverSession) startWatch(root string) error {
+	prev, err := snapshotTree(root)
+	if err != nil {
+		return fmt.Errorf("Cannot watch %s: %v", root, err)
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
+	w := &serverWatch{cancel: cancel}
+	s.mu.Lock()
+	if old := s.watches[root]; old != nil {
+		old.cancel()
+	}
+	s.watches[root] = w
+	s.mu.Unlock()
+	go s.watchLoop(ctx, root, w, prev)
+	return nil
+}
+
+func (s *serverSession) stopWatch(root string) {
+	s.mu.Lock()
+	w := s.watches[root]
+	delete(s.watches, root)
+	s.mu.Unlock()
+	if w != nil {
+		w.cancel()
+	}
+}
+
+type watchEntry struct {
+	rel  string
+	dir  bool
+	size int64
+	mod  int64
+}
+
+func snapshotTree(root string) (map[string]watchEntry, error) {
+	out := map[string]watchEntry{}
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			if d != nil && d.IsDir() && path != root {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if path == root {
+			return nil
+		}
+		rel, rerr := filepath.Rel(root, path)
+		if rerr != nil {
+			rel = path
+		}
+		relSlash := filepath.ToSlash(rel)
+		if watchIgnored(relSlash, d.IsDir()) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		out[path] = watchEntry{
+			rel:  relSlash,
+			dir:  d.IsDir(),
+			size: info.Size(),
+			mod:  info.ModTime().UnixNano(),
+		}
+		return nil
+	})
+	return out, err
+}
+
+func diffTree(prev, next map[string]watchEntry) []mygo.FileEvent {
+	var events []mygo.FileEvent
+	for path, old := range prev {
+		if _, ok := next[path]; !ok {
+			events = append(events, mygo.FileEvent{Op: mygo.FileRemove, Path: old.rel, IsDir: old.dir})
+		}
+	}
+	for path, cur := range next {
+		old, ok := prev[path]
+		if !ok {
+			events = append(events, mygo.FileEvent{Op: mygo.FileCreate, Path: cur.rel, IsDir: cur.dir})
+			continue
+		}
+		if !cur.dir && (old.size != cur.size || old.mod != cur.mod) {
+			events = append(events, mygo.FileEvent{Op: mygo.FileWrite, Path: cur.rel})
+		}
+	}
+	sort.Slice(events, func(i, j int) bool { return events[i].Path < events[j].Path })
+	return events
+}
+
+func (s *serverSession) watchLoop(ctx context.Context, root string, w *serverWatch, prev map[string]watchEntry) {
+	defer func() {
+		s.mu.Lock()
+		if s.watches[root] == w {
+			delete(s.watches, root)
+		}
+		s.mu.Unlock()
+	}()
+	lastCommit := gitHeadCommit(root)
+	ticker := time.NewTicker(300 * time.Millisecond)
+	defer ticker.Stop()
+	ticks := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			ticks++
+			next, err := snapshotTree(root)
+			if err != nil {
+				s.push("watch_error", watchErrorEvent{Root: root, Message: fmt.Sprintf("Watching %s stopped: %v", root, err)})
+				return
+			}
+			if events := diffTree(prev, next); len(events) > 0 {
+				prev = next
+				s.push("file_events", fileEventsEvent{Root: root, Events: events})
+				if commit := gitHeadCommit(root); commit != lastCommit {
+					lastCommit = commit
+					s.push("git_event", gitEvent{Root: root})
+				}
+				continue
+			}
+			prev = next
+			if ticks%4 == 0 {
+				if commit := gitHeadCommit(root); commit != lastCommit {
+					lastCommit = commit
+					s.push("git_event", gitEvent{Root: root})
+				}
+			}
+		}
+	}
+}

@@ -102,6 +102,12 @@ func referenceLineSnippet(lines []string, line int) string {
 // buildReferences turns a server's reference locations into the tree the
 // references layer shows, reading the referenced files off the main thread.
 func buildReferences(root string, locs []lsp.Location, enc lsp.PositionEncoding) *referenceResult {
+	return buildReferencesWith(root, locs, enc, readReferenceFile)
+}
+
+// buildReferencesWith is buildReferences with the reader the files come from,
+// so a remote window reads them on its server.
+func buildReferencesWith(root string, locs []lsp.Location, enc lsp.PositionEncoding, readFile func(string) (string, bool)) *referenceResult {
 	res := &referenceResult{
 		Hits:  map[string]*referenceHit{},
 		Texts: map[string]string{},
@@ -147,7 +153,7 @@ func buildReferences(root string, locs []lsp.Location, enc lsp.PositionEncoding)
 	// Read each referenced file once: the preview asks for its text, and
 	// the tree for each reference's line.
 	for _, path := range paths {
-		text, ok := readReferenceFile(path)
+		text, ok := readFile(path)
 		if !ok {
 			continue
 		}

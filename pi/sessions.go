@@ -267,12 +267,12 @@ func (g *Agent) CurrentSessionTitle() string {
 
 // refreshSessions reloads the session panel from disk off the main thread.
 func (g *Agent) refreshSessions() {
-	if !g.host.AutoStart() || g.sessionsDir == "" {
+	if !g.host.AutoStart() {
 		return
 	}
-	dir := g.sessionsDir
+	cwd := g.Path
 	go func() {
-		list := ListSessions(dir)
+		list := g.host.ListSessions(cwd)
 		g.host.Post(func() {
 			g.Sessions.Set(g.withCurrentSession(list))
 		})

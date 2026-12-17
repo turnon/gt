@@ -33,16 +33,20 @@ type languageServers struct {
 	app      *app
 	disabled bool
 
-	mu      sync.Mutex
-	servers map[string]*languageServer
-	warned  map[string]bool
+	mu       sync.Mutex
+	servers  map[string]*languageServer
+	byPath   map[string]*languageServer
+	remoteNo map[string]bool
+	warned   map[string]bool
 }
 
 func newLanguageServers(a *app) *languageServers {
 	return &languageServers{
-		app:     a,
-		servers: map[string]*languageServer{},
-		warned:  map[string]bool{},
+		app:      a,
+		servers:  map[string]*languageServer{},
+		byPath:   map[string]*languageServer{},
+		remoteNo: map[string]bool{},
+		warned:   map[string]bool{},
 	}
 }
 
@@ -63,6 +67,10 @@ type languageServer struct {
 	queue  []func(*lsp.Client)
 	client *lsp.Client
 	err    error
+
+	// remote is the server-side language server's stand-in when the window
+	// is remote; nil for a local language server process.
+	remote *remoteLSPServer
 }
 
 // languageServerCommand is the server of a language, when it is on PATH.
@@ -162,6 +170,9 @@ func (m *languageServers) serverFor(f *editorTab) *languageServer {
 	if m == nil || m.disabled || f == nil || f.Truncated.Peek() {
 		return nil
 	}
+	if m.app != nil && m.app.remote != nil {
+		return m.remoteServerFor(f)
+	}
 	language, ok := lsp.LanguageIDForPath(f.Path)
 	if !ok {
 		return nil
@@ -196,6 +207,54 @@ func (m *languageServers) serverFor(f *editorTab) *languageServer {
 	}
 	m.servers[key] = s
 	go s.run(m.app)
+	return s
+}
+
+// remoteServerFor finds or makes the client's handle of the remote server
+// for a file, asking the server which language server serves it.
+func (m *languageServers) remoteServerFor(f *editorTab) *languageServer {
+	m.mu.Lock()
+	if s := m.byPath[f.Path]; s != nil {
+		m.mu.Unlock()
+		return s
+	}
+	if m.remoteNo[f.Path] {
+		m.mu.Unlock()
+		return nil
+	}
+	m.mu.Unlock()
+
+	res, err := m.app.remote.PrepareLSP(f.Path, f.Root)
+	if err != nil || !res.OK {
+		if err == nil && res.Hint != "" {
+			m.mu.Lock()
+			warned := m.warned[res.Hint]
+			m.warned[res.Hint] = true
+			m.mu.Unlock()
+			if !warned {
+				m.app.toast(res.Hint)
+			}
+		}
+		m.mu.Lock()
+		m.remoteNo[f.Path] = true
+		m.mu.Unlock()
+		return nil
+	}
+
+	m.mu.Lock()
+	if s := m.servers[res.Session]; s != nil {
+		m.byPath[f.Path] = s
+		m.mu.Unlock()
+		return s
+	}
+	s := &languageServer{
+		root:     res.Root,
+		language: res.Language,
+		remote:   newRemoteLSPServer(m.app.remote, res.Session),
+	}
+	m.servers[res.Session] = s
+	m.byPath[f.Path] = s
+	m.mu.Unlock()
 	return s
 }
 
@@ -269,6 +328,10 @@ func (s *languageServer) enqueue(op func(*lsp.Client)) {
 // close stops a server and shuts it down, waiting for a start in progress
 // a while.
 func (s *languageServer) close() {
+	if s.remote != nil {
+		s.remote.close()
+		return
+	}
 	s.once.Do(func() { close(s.stop) })
 	select {
 	case <-s.ready:
@@ -293,6 +356,8 @@ func (m *languageServers) closeAll() {
 		servers = append(servers, s)
 	}
 	m.servers = map[string]*languageServer{}
+	m.byPath = map[string]*languageServer{}
+	m.remoteNo = map[string]bool{}
 	m.mu.Unlock()
 
 	done := make(chan struct{})
@@ -333,6 +398,14 @@ func (m *languageServers) syncDocument(f *editorTab) {
 	text := snapshot.String()
 	revision := snapshot.Version()
 	path := f.Path
+	if s.remote != nil {
+		s.remote.enqueue(func(rc *remoteClient, session string) {
+			if err := rc.LSPOpen(session, path, language, text, revision); err != nil {
+				fmt.Fprintf(os.Stderr, "gt: language server %s: %v\n", path, err)
+			}
+		})
+		return
+	}
 	s.enqueue(func(c *lsp.Client) {
 		if err := c.Open(path, language, text, revision); err != nil {
 			fmt.Fprintf(os.Stderr, "gt: language server %s: %v\n", path, err)
@@ -351,6 +424,12 @@ func (m *languageServers) closeDocument(f *editorTab) {
 		return
 	}
 	path := f.Path
+	if s.remote != nil {
+		s.remote.enqueue(func(rc *remoteClient, session string) {
+			_ = rc.LSPCloseDocument(session, path)
+		})
+		return
+	}
 	s.enqueue(func(c *lsp.Client) { _ = c.CloseDocument(path) })
 }
 
@@ -365,6 +444,12 @@ func (m *languageServers) saveDocument(f *editorTab) {
 	}
 	path := f.Path
 	text := f.State.Buffer.Snapshot().String()
+	if s.remote != nil {
+		s.remote.enqueue(func(rc *remoteClient, session string) {
+			_ = rc.LSPSave(session, path, text)
+		})
+		return
+	}
 	s.enqueue(func(c *lsp.Client) { _ = c.Save(path, text) })
 }
 
@@ -379,6 +464,20 @@ func (m *languageServers) complete(f *editorTab, req editor.CompletionRequest) {
 		return
 	}
 	path := f.Path
+	if s.remote != nil {
+		s.remote.enqueue(func(rc *remoteClient, session string) {
+			res, err := rc.LSPCompletion(session, path, req.Offset, len(req.Prefix))
+			if err != nil || len(res.Items) == 0 {
+				return
+			}
+			start := req.Offset - len(req.Prefix)
+			if res.Start >= 0 {
+				start = res.Start
+			}
+			m.showCompletions(f, req, start, res.Items)
+		})
+		return
+	}
 	s.enqueue(func(c *lsp.Client) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -392,16 +491,22 @@ func (m *languageServers) complete(f *editorTab, req editor.CompletionRequest) {
 				start = off
 			}
 		}
-		out := make([]editor.Completion, 0, len(items))
-		for _, item := range items {
-			out = append(out, editorCompletion(item))
+		m.showCompletions(f, req, start, items)
+	})
+}
+
+// showCompletions turns a server's completion items into the editor's and
+// shows them if the text the request was for is still showing.
+func (m *languageServers) showCompletions(f *editorTab, req editor.CompletionRequest, start int, items []lsp.CompletionItem) {
+	out := make([]editor.Completion, 0, len(items))
+	for _, item := range items {
+		out = append(out, editorCompletion(item))
+	}
+	m.app.post(func() {
+		if f.State.Buffer.Version() != req.Version {
+			return
 		}
-		m.app.post(func() {
-			if f.State.Buffer.Version() != req.Version {
-				return
-			}
-			f.State.ShowCompletions(start, out)
-		})
+		f.State.ShowCompletions(start, out)
 	})
 }
 
@@ -474,6 +579,21 @@ func (m *languageServers) hover(f *editorTab, req editor.HoverRequest) {
 		return
 	}
 	path := f.Path
+	if s.remote != nil {
+		s.remote.enqueue(func(rc *remoteClient, session string) {
+			res, err := rc.LSPHover(session, path, req.Offset)
+			if err != nil || res.Text == "" {
+				return
+			}
+			m.app.post(func() {
+				if f.State.Buffer.Version() != req.Version {
+					return
+				}
+				f.State.ShowHover(res.Start, res.End, res.Text, nil)
+			})
+		})
+		return
+	}
 	s.enqueue(func(c *lsp.Client) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -516,6 +636,28 @@ func (m *languageServers) definition(f *editorTab, key editorKey, offset int) {
 		return
 	}
 	path := f.Path
+	if s.remote != nil {
+		s.remote.enqueue(func(rc *remoteClient, session string) {
+			res, err := rc.LSPDefinition(session, path, offset)
+			if err != nil || len(res.Locations) == 0 {
+				return
+			}
+			if res.Self {
+				refs, err := rc.LSPReferences(session, path, offset)
+				if err == nil {
+					m.finishReferences(f, key, refs.Locations, refs.Encoding, gen)
+				}
+				return
+			}
+			loc := res.Locations[0]
+			target := lsp.URIToPath(loc.URI)
+			if target == "" {
+				return
+			}
+			m.app.post(func() { m.app.revealDefinition(target, loc.Range.Start, res.Encoding) })
+		})
+		return
+	}
 	s.enqueue(func(c *lsp.Client) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -566,6 +708,16 @@ func (m *languageServers) references(f *editorTab, key editorKey, offset int) {
 		return
 	}
 	path := f.Path
+	if s.remote != nil {
+		s.remote.enqueue(func(rc *remoteClient, session string) {
+			refs, err := rc.LSPReferences(session, path, offset)
+			if err != nil {
+				return
+			}
+			m.finishReferences(f, key, refs.Locations, refs.Encoding, gen)
+		})
+		return
+	}
 	s.enqueue(func(c *lsp.Client) {
 		m.referencesWith(c, f, key, path, offset, c.Encoding(), gen)
 	})
@@ -590,7 +742,32 @@ func (m *languageServers) referencesWith(c *lsp.Client, f *editorTab, key editor
 		})
 		return
 	}
-	res := buildReferences(f.Root, locs, enc)
+	res := buildReferencesWith(f.Root, locs, enc, m.app.backend.ReadReferenceFile)
+	m.app.post(func() {
+		if gen != m.app.referenceGen {
+			return
+		}
+		p := m.app.editors.pane(key)
+		if p == nil || p.activeTab() != f {
+			return
+		}
+		m.app.showReferences(key, f, res)
+	})
+}
+
+// finishReferences shows a references lookup's result, reading the files it
+// names through the app's backend.
+func (m *languageServers) finishReferences(f *editorTab, key editorKey, locs []lsp.Location, enc lsp.PositionEncoding, gen int) {
+	if len(locs) == 0 {
+		m.app.post(func() {
+			if gen != m.app.referenceGen {
+				return
+			}
+			m.app.toast("No references found")
+		})
+		return
+	}
+	res := buildReferencesWith(f.Root, locs, enc, m.app.backend.ReadReferenceFile)
 	m.app.post(func() {
 		if gen != m.app.referenceGen {
 			return

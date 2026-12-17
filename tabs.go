@@ -1,10 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -69,7 +69,7 @@ func (a *app) watchSelectedFile() {
 			return
 		}
 		// A folder opens in the tree, not in the editor.
-		if info, err := os.Stat(path); err == nil && info.IsDir() {
+		if info, err := a.backend.Stat(path); err == nil && info.Dir {
 			return
 		}
 		a.openEditorFile(path)
@@ -255,17 +255,17 @@ func selectEditorLine(f *editorTab, line int) {
 // loadEditorFile reads a file off the main thread into its editor, with the
 // read of its base marked read, whose text its gutter marks changes against.
 func (a *app) loadEditorFile(f *editorTab, read int) {
-	info, err := os.Stat(f.Path)
+	info, err := a.backend.Stat(f.Path)
 	if err != nil {
 		a.post(func() { a.failEditorFile(f, err.Error()) })
 		return
 	}
-	if info.IsDir() {
+	if info.Dir {
 		a.post(func() { a.failEditorFile(f, "That is a folder, not a file.") })
 		return
 	}
 
-	data, err := os.ReadFile(f.Path)
+	data, err := a.backend.ReadFile(f.Path)
 	if err != nil {
 		a.post(func() { a.failEditorFile(f, err.Error()) })
 		return
@@ -281,7 +281,7 @@ func (a *app) loadEditorFile(f *editorTab, read int) {
 	// what follows the cut.
 	base, hasBase := "", false
 	if !truncated {
-		base, hasBase = gitHeadText(f.Path)
+		base, hasBase = a.backend.GitHeadText(f.Path)
 	}
 	a.post(func() {
 		f.State.ReadOnly = truncated
@@ -330,7 +330,7 @@ func (a *app) reloadEditorBase(f *editorTab) {
 	read := f.baseRead
 	path := f.Path
 	go func() {
-		base, hasBase := gitHeadText(path)
+		base, hasBase := a.backend.GitHeadText(path)
 		a.post(func() {
 			// A base read asked for later reads HEAD no earlier than this
 			// one, and is the base that applies.
@@ -391,27 +391,11 @@ func (a *app) saveEditorFile(f *editorTab) error {
 	if f.State.ReadOnly {
 		return fmt.Errorf("%s is read-only", f.Name)
 	}
-	target := f.Path
-	if resolved, err := filepath.EvalSymlinks(target); err == nil {
-		target = resolved
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".*-tmp")
-	if err != nil {
+	var data bytes.Buffer
+	if _, err := f.State.Buffer.WriteTo(&data); err != nil {
 		return err
 	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err := f.State.Buffer.WriteTo(tmp); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if info, err := os.Stat(target); err == nil {
-		_ = os.Chmod(name, info.Mode().Perm())
-	}
-	if err := os.Rename(name, target); err != nil {
+	if err := a.backend.WriteFileAtomic(f.Path, data.Bytes()); err != nil {
 		return err
 	}
 	f.State.Buffer.MarkSaved()

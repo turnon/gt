@@ -492,7 +492,7 @@ func (a *app) runTreeSearch(st *treePane) {
 	st.status.Set("")
 	opts := treeSearchOptions{MatchCase: st.matchCase.Peek(), Regex: st.regex.Peek()}
 	go func() {
-		matches, files, err := searchWorkspace(roots, query, opts)
+		matches, files, err := a.backend.SearchWorkspace(roots, query, opts)
 		a.post(func() {
 			if st.gen != gen {
 				return
@@ -533,7 +533,7 @@ func (a *app) replaceInTreePane(st *treePane) {
 	st.status.Set("")
 	opts := treeSearchOptions{MatchCase: st.matchCase.Peek(), Regex: st.regex.Peek()}
 	go func() {
-		changed, matches, files, err := replaceWorkspace(roots, query, replacement, opts)
+		changed, matches, files, err := a.backend.ReplaceWorkspace(roots, query, replacement, opts)
 		a.post(func() {
 			if st.gen != gen {
 				return
