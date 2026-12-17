@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/turnon/gt/backend"
 	"github.com/turnon/gt/layout"
 )
 
@@ -99,11 +100,21 @@ func (n *fileNode) children() []*fileNode {
 // readDirNodes lists dir, folders first then files, both by name and
 // case-insensitively. Hidden entries, as .git, stay out of the tree.
 func readDirNodes(dir string) ([]*fileNode, error) {
-	entries, err := readDirEntries(dir)
+	entries, err := backend.ReadDirEntries(dir)
 	if err != nil {
 		return noKids, err
 	}
 	return fileNodesFromEntries(dir, entries), nil
+}
+
+// fileNodesFromEntries makes tree rows for a folder's entries, as the local
+// tree does.
+func fileNodesFromEntries(dir string, entries []backend.Entry) []*fileNode {
+	nodes := make([]*fileNode, 0, len(entries))
+	for _, e := range entries {
+		nodes = append(nodes, newFileNode(filepath.Join(dir, e.Name), e.Name, e.Dir, false))
+	}
+	return nodes
 }
 
 // readDirNodes lists a folder through the app's backend, reading it on the

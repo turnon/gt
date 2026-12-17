@@ -3,8 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/turnon/gt/backend"
 	"github.com/turnon/gt/layout"
 )
 
@@ -66,30 +66,6 @@ func workspaceByPath(list []workspace, path string) *workspace {
 	return layout.WorkspaceByID(list, path)
 }
 
-// expandUserPath expands a leading ~ to the home directory.
-func expandUserPath(path string) string {
-	if path == "~" || strings.HasPrefix(path, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, strings.TrimPrefix(path, "~"))
-		}
-	}
-	return path
-}
-
-// normalizeWorkspacePath expands ~, makes a path absolute, and trims it.
-// gt uses the folder path as its workspace ID.
-func normalizeWorkspacePath(path string) string {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return ""
-	}
-	path = expandUserPath(path)
-	if abs, err := filepath.Abs(path); err == nil {
-		path = abs
-	}
-	return path
-}
-
 // workspaceLabel is a workspace's row: its folder name, or ~ for the home
 // directory itself. gt shows a folder, while layout only needs a label.
 func workspaceLabel(path string) string {
@@ -108,7 +84,7 @@ func workspaceLabel(path string) string {
 func configOptions() layout.ConfigOptions {
 	return layout.ConfigOptions{
 		DefaultLayout: defaultLayout,
-		NormalizeID:   normalizeWorkspacePath,
+		NormalizeID:   backend.NormalizeWorkspacePath,
 	}
 }
 

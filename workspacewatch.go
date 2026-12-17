@@ -12,6 +12,10 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/turnon/gt/git"
+
+	"github.com/turnon/gt/search"
 )
 
 // workspaceWatch is one workspace root being followed.
@@ -83,7 +87,7 @@ func (a *app) watchWorkspace(root string) *workspaceWatch {
 	go func() {
 		w, err := mygo.WatchFiles(ctx, root, mygo.FileWatchOptions{
 			Recursive: true,
-			Ignore:    watchIgnored,
+			Ignore:    search.Ignored,
 		})
 		if err != nil {
 			if ctx.Err() == nil {
@@ -140,7 +144,7 @@ const gitWatchMaxRetry = time.Minute
 func (a *app) watchWorkspaceGit(ctx context.Context, root string) {
 	wait := gitWatchRetry
 	for {
-		dirs := gitDirs(root)
+		dirs := git.Dirs(root)
 		if len(dirs) == 0 {
 			select {
 			case <-ctx.Done():
@@ -218,16 +222,6 @@ func (a *app) stopWatches() {
 		w.cancel()
 		delete(a.watches, path)
 	}
-}
-
-// watchIgnored skips what the tree hides and the folders that hold more than
-// a watch should follow: hidden entries, as .git, and node_modules.
-func watchIgnored(path string, isDir bool) bool {
-	name := filepath.Base(filepath.FromSlash(path))
-	if strings.HasPrefix(name, ".") {
-		return true
-	}
-	return isDir && name == "node_modules"
 }
 
 // handleFileEvents applies a watch's batch for the workspace at root: the

@@ -1,4 +1,4 @@
-package main
+package remote
 
 import (
 	"encoding/json"
@@ -10,8 +10,12 @@ import (
 	"golang.org/x/net/websocket"
 
 	"github.com/egoist/mygo"
+	"github.com/turnon/gt/backend"
+	"github.com/turnon/gt/git"
 	"github.com/turnon/gt/lsp"
 	"github.com/turnon/gt/pi"
+
+	"github.com/turnon/gt/search"
 )
 
 // remoteMsg is one frame of the remote protocol: a request, its answer, or an
@@ -26,7 +30,7 @@ type remoteMsg struct {
 	Data   json.RawMessage `json:"data,omitempty"`
 }
 
-type helloResult struct {
+type Hello struct {
 	Cwd              string   `json:"cwd"`
 	Home             string   `json:"home"`
 	ConfiguredModels []string `json:"configuredModels"`
@@ -43,7 +47,7 @@ type dirParams struct {
 	Dir string `json:"dir"`
 }
 type dirResult struct {
-	Entries []dirEntry `json:"entries"`
+	Entries []backend.Entry `json:"entries"`
 }
 
 type pathParams struct {
@@ -65,7 +69,7 @@ type gitRootParams struct {
 	Root string `json:"root"`
 }
 type gitStatusResult struct {
-	Changes map[string]fileChange `json:"changes"`
+	Changes map[string]git.Change `json:"changes"`
 }
 type gitHeadCommitResult struct {
 	Commit string `json:"commit"`
@@ -86,8 +90,8 @@ type searchParams struct {
 	Regex     bool     `json:"regex"`
 }
 type searchResult struct {
-	Matches []treeSearchMatch `json:"matches"`
-	Files   int               `json:"files"`
+	Matches []search.Match `json:"matches"`
+	Files   int            `json:"files"`
 }
 type replaceParams struct {
 	Roots       []string `json:"roots"`
@@ -97,9 +101,9 @@ type replaceParams struct {
 	Regex       bool     `json:"regex"`
 }
 type replaceResult struct {
-	Changed []replacedFile `json:"changed"`
-	Matches int            `json:"matches"`
-	Files   int            `json:"files"`
+	Changed []search.ReplacedFile `json:"changed"`
+	Matches int                   `json:"matches"`
+	Files   int                   `json:"files"`
 }
 
 type watchParams struct {
@@ -121,7 +125,7 @@ type lspPrepareParams struct {
 	Path      string `json:"path"`
 	Workspace string `json:"workspace"`
 }
-type lspPrepareResult struct {
+type LSPPrepareResult struct {
 	OK       bool   `json:"ok"`
 	Session  string `json:"session"`
 	Root     string `json:"root"`
@@ -150,21 +154,21 @@ type lspPositionParams struct {
 	Offset    int    `json:"offset"`
 	PrefixLen int    `json:"prefixLen,omitempty"`
 }
-type lspCompletionResult struct {
+type LSPCompletionResult struct {
 	Items []lsp.CompletionItem `json:"items"`
 	Start int                  `json:"start"`
 }
-type lspHoverResult struct {
+type LSPHoverResult struct {
 	Text  string `json:"text"`
 	Start int    `json:"start"`
 	End   int    `json:"end"`
 }
-type lspDefinitionResult struct {
+type LSPDefinitionResult struct {
 	Locations []lsp.Location       `json:"locations"`
 	Encoding  lsp.PositionEncoding `json:"encoding"`
 	Self      bool                 `json:"self"`
 }
-type lspReferencesResult struct {
+type LSPReferencesResult struct {
 	Locations []lsp.Location       `json:"locations"`
 	Encoding  lsp.PositionEncoding `json:"encoding"`
 }

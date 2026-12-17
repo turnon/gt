@@ -1,4 +1,4 @@
-package main
+package remote
 
 import (
 	"encoding/json"
@@ -13,16 +13,20 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/turnon/gt/backend"
+	"github.com/turnon/gt/git"
 	"github.com/turnon/gt/lsp"
 	"github.com/turnon/gt/pi"
+
+	"github.com/turnon/gt/search"
 )
 
-// remoteClient is a window's connection to a server. It implements backend by
+// Client is a window's connection to a server. It implements backend by
 // asking the server for files, git and search, and keeps the client ends of
 // the server's agents, language servers and terminals.
-type remoteClient struct {
+type Client struct {
 	conn  *rpcConn
-	hello helloResult
+	hello Hello
 
 	nextID atomic.Int64
 
@@ -40,8 +44,8 @@ type remoteWatchCallbacks struct {
 	onErr  func(error)
 }
 
-func newRemoteClient(conn *rpcConn) *remoteClient {
-	rc := &remoteClient{
+func newClient(conn *rpcConn) *Client {
+	rc := &Client{
 		conn:    conn,
 		watches: map[string]remoteWatchCallbacks{},
 		pis:     map[string]*remotePiClient{},
@@ -59,12 +63,12 @@ func newRemoteClient(conn *rpcConn) *remoteClient {
 	return rc
 }
 
-// dialRemote connects to a server's WebSocket and asks it for its workspace
+// Dial connects to a server's WebSocket and asks it for its workspace
 // folder and configured models.
-func dialRemote(rawURL, token string) (*remoteClient, helloResult, error) {
+func Dial(rawURL, token string) (*Client, Hello, error) {
 	u, err := remoteURL(rawURL, token)
 	if err != nil {
-		return nil, helloResult{}, err
+		return nil, Hello{}, err
 	}
 	origin := "http://localhost"
 	if strings.HasPrefix(u, "wss://") {
@@ -72,15 +76,15 @@ func dialRemote(rawURL, token string) (*remoteClient, helloResult, error) {
 	}
 	ws, err := websocket.Dial(u, "", origin)
 	if err != nil {
-		return nil, helloResult{}, fmt.Errorf("connect %s: %w", u, err)
+		return nil, Hello{}, fmt.Errorf("connect %s: %w", u, err)
 	}
 	ws.MaxPayloadBytes = 64 << 20
 	conn := newRPCConn(ws)
-	rc := newRemoteClient(conn)
-	var hello helloResult
+	rc := newClient(conn)
+	var hello Hello
 	if err := conn.call("hello", nil, &hello); err != nil {
 		conn.close()
-		return nil, helloResult{}, err
+		return nil, Hello{}, err
 	}
 	rc.hello = hello
 	return rc, hello, nil
@@ -120,7 +124,7 @@ func remoteURL(raw, token string) (string, error) {
 
 // Close ends the connection: local ends of agents and terminals stop, and
 // the server cleans up what the connection owned.
-func (rc *remoteClient) Close() {
+func (rc *Client) Close() {
 	rc.mu.Lock()
 	if rc.closed {
 		rc.mu.Unlock()
@@ -147,7 +151,7 @@ func (rc *remoteClient) Close() {
 
 // --- backend ---------------------------------------------------------------
 
-func (rc *remoteClient) ResolveWorkspace(input string) (string, error) {
+func (rc *Client) ResolveWorkspace(input string) (string, error) {
 	var res resolveResult
 	if err := rc.conn.call("resolve_workspace", resolveParams{Input: input}, &res); err != nil {
 		return "", err
@@ -155,7 +159,7 @@ func (rc *remoteClient) ResolveWorkspace(input string) (string, error) {
 	return res.Path, nil
 }
 
-func (rc *remoteClient) ReadDir(dir string) ([]dirEntry, error) {
+func (rc *Client) ReadDir(dir string) ([]backend.Entry, error) {
 	var res dirResult
 	if err := rc.conn.call("read_dir", dirParams{Dir: dir}, &res); err != nil {
 		return nil, err
@@ -163,15 +167,15 @@ func (rc *remoteClient) ReadDir(dir string) ([]dirEntry, error) {
 	return res.Entries, nil
 }
 
-func (rc *remoteClient) Stat(path string) (fileStat, error) {
+func (rc *Client) Stat(path string) (backend.Stat, error) {
 	var res statResult
 	if err := rc.conn.call("stat", pathParams{Path: path}, &res); err != nil {
-		return fileStat{}, err
+		return backend.Stat{}, err
 	}
-	return fileStat{Dir: res.Dir, Size: res.Size}, nil
+	return backend.Stat{Dir: res.Dir, Size: res.Size}, nil
 }
 
-func (rc *remoteClient) ReadFile(path string) ([]byte, error) {
+func (rc *Client) ReadFile(path string) ([]byte, error) {
 	var res readFileResult
 	if err := rc.conn.call("read_file", pathParams{Path: path}, &res); err != nil {
 		return nil, err
@@ -179,11 +183,11 @@ func (rc *remoteClient) ReadFile(path string) ([]byte, error) {
 	return res.Data, nil
 }
 
-func (rc *remoteClient) WriteFileAtomic(path string, data []byte) error {
+func (rc *Client) WriteFileAtomic(path string, data []byte) error {
 	return rc.conn.call("write_file_atomic", writeFileParams{Path: path, Data: data}, nil)
 }
 
-func (rc *remoteClient) GitStatus(root string) map[string]fileChange {
+func (rc *Client) GitStatus(root string) map[string]git.Change {
 	var res gitStatusResult
 	if err := rc.conn.call("git_status", gitRootParams{Root: root}, &res); err != nil {
 		return nil
@@ -191,7 +195,7 @@ func (rc *remoteClient) GitStatus(root string) map[string]fileChange {
 	return res.Changes
 }
 
-func (rc *remoteClient) GitHeadCommit(root string) string {
+func (rc *Client) GitHeadCommit(root string) string {
 	var res gitHeadCommitResult
 	if err := rc.conn.call("git_head_commit", gitRootParams{Root: root}, &res); err != nil {
 		return ""
@@ -199,7 +203,7 @@ func (rc *remoteClient) GitHeadCommit(root string) string {
 	return res.Commit
 }
 
-func (rc *remoteClient) GitHeadText(path string) (string, bool) {
+func (rc *Client) GitHeadText(path string) (string, bool) {
 	var res gitHeadTextResult
 	if err := rc.conn.call("git_head_text", pathParams{Path: path}, &res); err != nil {
 		return "", false
@@ -207,7 +211,7 @@ func (rc *remoteClient) GitHeadText(path string) (string, bool) {
 	return res.Text, res.Has
 }
 
-func (rc *remoteClient) SearchWorkspace(roots []string, query string, opts treeSearchOptions) ([]treeSearchMatch, int, error) {
+func (rc *Client) SearchWorkspace(roots []string, query string, opts search.Options) ([]search.Match, int, error) {
 	var res searchResult
 	err := rc.conn.call("search_workspace", searchParams{
 		Roots: roots, Query: query, MatchCase: opts.MatchCase, Regex: opts.Regex,
@@ -218,7 +222,7 @@ func (rc *remoteClient) SearchWorkspace(roots []string, query string, opts treeS
 	return res.Matches, res.Files, nil
 }
 
-func (rc *remoteClient) ReplaceWorkspace(roots []string, query, replacement string, opts treeSearchOptions) ([]replacedFile, int, int, error) {
+func (rc *Client) ReplaceWorkspace(roots []string, query, replacement string, opts search.Options) ([]search.ReplacedFile, int, int, error) {
 	var res replaceResult
 	err := rc.conn.call("replace_workspace", replaceParams{
 		Roots: roots, Query: query, Replacement: replacement,
@@ -230,7 +234,7 @@ func (rc *remoteClient) ReplaceWorkspace(roots []string, query, replacement stri
 	return res.Changed, res.Matches, res.Files, nil
 }
 
-func (rc *remoteClient) ReadReferenceFile(path string) (string, bool) {
+func (rc *Client) ReadReferenceFile(path string) (string, bool) {
 	var res referenceFileResult
 	if err := rc.conn.call("read_reference_file", pathParams{Path: path}, &res); err != nil {
 		return "", false
@@ -238,7 +242,7 @@ func (rc *remoteClient) ReadReferenceFile(path string) (string, bool) {
 	return res.Text, res.OK
 }
 
-func (rc *remoteClient) ListSessions(cwd string) []pi.SessionInfo {
+func (rc *Client) ListSessions(cwd string) []pi.SessionInfo {
 	var res piSessionsResult
 	if err := rc.conn.call("pi_sessions", piSessionsParams{Cwd: cwd}, &res); err != nil {
 		return nil
@@ -248,7 +252,7 @@ func (rc *remoteClient) ListSessions(cwd string) []pi.SessionInfo {
 
 // --- watches ---------------------------------------------------------------
 
-func (rc *remoteClient) Watch(root string, onFile func([]mygo.FileEvent), onGit func(), onErr func(error)) error {
+func (rc *Client) Watch(root string, onFile func([]mygo.FileEvent), onGit func(), onErr func(error)) error {
 	rc.mu.Lock()
 	rc.watches[root] = remoteWatchCallbacks{onFile: onFile, onGit: onGit, onErr: onErr}
 	rc.mu.Unlock()
@@ -261,14 +265,14 @@ func (rc *remoteClient) Watch(root string, onFile func([]mygo.FileEvent), onGit 
 	return nil
 }
 
-func (rc *remoteClient) StopWatch(root string) {
+func (rc *Client) StopWatch(root string) {
 	rc.mu.Lock()
 	delete(rc.watches, root)
 	rc.mu.Unlock()
 	_ = rc.conn.notify("watch_stop", watchParams{Root: root})
 }
 
-func (rc *remoteClient) handleFileEvents(raw json.RawMessage) {
+func (rc *Client) handleFileEvents(raw json.RawMessage) {
 	var ev fileEventsEvent
 	if err := json.Unmarshal(raw, &ev); err != nil {
 		return
@@ -281,7 +285,7 @@ func (rc *remoteClient) handleFileEvents(raw json.RawMessage) {
 	}
 }
 
-func (rc *remoteClient) handleGitEvent(raw json.RawMessage) {
+func (rc *Client) handleGitEvent(raw json.RawMessage) {
 	var ev gitEvent
 	if err := json.Unmarshal(raw, &ev); err != nil {
 		return
@@ -294,7 +298,7 @@ func (rc *remoteClient) handleGitEvent(raw json.RawMessage) {
 	}
 }
 
-func (rc *remoteClient) handleWatchError(raw json.RawMessage) {
+func (rc *Client) handleWatchError(raw json.RawMessage) {
 	var ev watchErrorEvent
 	if err := json.Unmarshal(raw, &ev); err != nil {
 		return
@@ -310,13 +314,13 @@ func (rc *remoteClient) handleWatchError(raw json.RawMessage) {
 
 // --- lsp events ------------------------------------------------------------
 
-func (rc *remoteClient) SetLSPDiagnosticsHandler(fn func(path string, revision uint64, ds []lsp.Diagnostic)) {
+func (rc *Client) SetLSPDiagnosticsHandler(fn func(path string, revision uint64, ds []lsp.Diagnostic)) {
 	rc.mu.Lock()
 	rc.lspDiags = fn
 	rc.mu.Unlock()
 }
 
-func (rc *remoteClient) handleLSPDiagnostics(raw json.RawMessage) {
+func (rc *Client) handleLSPDiagnostics(raw json.RawMessage) {
 	var ev lspDiagnosticsEvent
 	if err := json.Unmarshal(raw, &ev); err != nil {
 		return
@@ -341,7 +345,7 @@ func (rc *remoteClient) handleLSPDiagnostics(raw json.RawMessage) {
 
 // --- pi --------------------------------------------------------------------
 
-func (rc *remoteClient) StartPi(dir string) (pi.RPCConn, error) {
+func (rc *Client) StartPi(dir string) (pi.RPCConn, error) {
 	var res piStartResult
 	if err := rc.conn.call("pi_start", piStartParams{Dir: dir}, &res); err != nil {
 		return nil, err
@@ -353,19 +357,19 @@ func (rc *remoteClient) StartPi(dir string) (pi.RPCConn, error) {
 	return p, nil
 }
 
-func (rc *remoteClient) forgetPi(key string) {
+func (rc *Client) forgetPi(key string) {
 	rc.mu.Lock()
 	delete(rc.pis, key)
 	rc.mu.Unlock()
 }
 
-func (rc *remoteClient) piClient(key string) *remotePiClient {
+func (rc *Client) piClient(key string) *remotePiClient {
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
 	return rc.pis[key]
 }
 
-func (rc *remoteClient) handlePiEvent(raw json.RawMessage) {
+func (rc *Client) handlePiEvent(raw json.RawMessage) {
 	var d piEventData
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return
@@ -375,7 +379,7 @@ func (rc *remoteClient) handlePiEvent(raw json.RawMessage) {
 	}
 }
 
-func (rc *remoteClient) handlePiUI(raw json.RawMessage) {
+func (rc *Client) handlePiUI(raw json.RawMessage) {
 	var d piUIData
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return
@@ -385,7 +389,7 @@ func (rc *remoteClient) handlePiUI(raw json.RawMessage) {
 	}
 }
 
-func (rc *remoteClient) handlePiClosed(raw json.RawMessage) {
+func (rc *Client) handlePiClosed(raw json.RawMessage) {
 	var d piClosedData
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return
@@ -401,7 +405,7 @@ func (rc *remoteClient) handlePiClosed(raw json.RawMessage) {
 
 // --- terminals -------------------------------------------------------------
 
-func (rc *remoteClient) NewTerminal(dir string) (*terminal.Terminal, error) {
+func (rc *Client) NewTerminal(dir string) (*terminal.Terminal, error) {
 	var res termStartResult
 	if err := rc.conn.call("term_start", termStartParams{Dir: dir}, &res); err != nil {
 		return nil, err
@@ -421,19 +425,19 @@ func (rc *remoteClient) NewTerminal(dir string) (*terminal.Terminal, error) {
 	return term, nil
 }
 
-func (rc *remoteClient) forgetTerm(id string) {
+func (rc *Client) forgetTerm(id string) {
 	rc.mu.Lock()
 	delete(rc.terms, id)
 	rc.mu.Unlock()
 }
 
-func (rc *remoteClient) termConn(id string) *remoteTermConn {
+func (rc *Client) termConn(id string) *remoteTermConn {
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
 	return rc.terms[id]
 }
 
-func (rc *remoteClient) handleTermData(raw json.RawMessage) {
+func (rc *Client) handleTermData(raw json.RawMessage) {
 	var d termDataData
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return
@@ -443,7 +447,7 @@ func (rc *remoteClient) handleTermData(raw json.RawMessage) {
 	}
 }
 
-func (rc *remoteClient) handleTermExit(raw json.RawMessage) {
+func (rc *Client) handleTermExit(raw json.RawMessage) {
 	var d termExitData
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return

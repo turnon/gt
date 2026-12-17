@@ -17,6 +17,8 @@ import (
 
 	gtlayout "github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
+
+	"github.com/turnon/gt/git"
 )
 
 func TestConfigLoadsTabsAndLayout(t *testing.T) {
@@ -1322,20 +1324,20 @@ func TestEditorMarksChangesAgainstHead(t *testing.T) {
 		t.Skip("git is not installed")
 	}
 	dir := t.TempDir()
-	git := func(args ...string) {
+	runGit := func(args ...string) {
 		t.Helper()
 		all := append([]string{"-C", dir, "-c", "user.email=gt@example.com", "-c", "user.name=gt", "-c", "commit.gpgsign=false"}, args...)
 		if out, err := exec.Command("git", all...).CombinedOutput(); err != nil {
 			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
 		}
 	}
-	git("init", "-q")
+	runGit("init", "-q")
 	path := filepath.Join(dir, "README.md")
 	if err := os.WriteFile(path, []byte("one\ntwo\nthree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	git("add", "README.md")
-	git("commit", "-qm", "first")
+	runGit("add", "README.md")
+	runGit("commit", "-qm", "first")
 	// The working tree is dirty already when the editor reads it.
 	if err := os.WriteFile(path, []byte("one\nTWO\nthree\nfour\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -1398,11 +1400,11 @@ func TestEditorMarksChangesAgainstHead(t *testing.T) {
 	}
 
 	// A file HEAD does not have is all added.
-	if base, ok := gitHeadText(filepath.Join(dir, "new.md")); !ok || base != "" {
+	if base, ok := git.HeadText(filepath.Join(dir, "new.md")); !ok || base != "" {
 		t.Errorf("untracked file's base = %q, %v, want an empty one in the work tree", base, ok)
 	}
 	// A path outside a Git work tree has no base to mark changes against.
-	if base, ok := gitHeadText(filepath.Join(t.TempDir(), "plain.md")); ok || base != "" {
+	if base, ok := git.HeadText(filepath.Join(t.TempDir(), "plain.md")); ok || base != "" {
 		t.Errorf("plain file's base = %q, %v, want none", base, ok)
 	}
 }
@@ -1412,11 +1414,11 @@ func TestEditorMarksChangesAgainstHead(t *testing.T) {
 // to mark and the tree's file clean.
 func TestCommitClearsMarks(t *testing.T) {
 	dir := t.TempDir()
-	git := gitRepo(t, dir)
+	runGit := gitRepo(t, dir)
 	path := filepath.Join(dir, "README.md")
 	write(t, path, "one\ntwo\nthree\n")
-	git("add", "README.md")
-	git("commit", "-qm", "first")
+	runGit("add", "README.md")
+	runGit("commit", "-qm", "first")
 	write(t, path, "one\nTWO\nthree\nfour\n")
 
 	a := newTestApp()
@@ -1449,14 +1451,14 @@ func TestCommitClearsMarks(t *testing.T) {
 	if !tab.State.Run(editor.NextHunk) {
 		t.Fatal("the dirty file shows no change to go to")
 	}
-	if !waitFrames(t, tt, func() bool { return a.changeAt(path) == changeModified }) {
+	if !waitFrames(t, tt, func() bool { return a.changeAt(path) == git.Modified }) {
 		t.Fatalf("the tree does not mark the dirty file: %v", a.changeAt(path))
 	}
 
 	// Committing writes no file of the work tree: the repository's watch
 	// asks for the marks again, as gt's does when HEAD moves.
-	git("add", "README.md")
-	git("commit", "-qm", "second")
+	runGit("add", "README.md")
+	runGit("commit", "-qm", "second")
 	a.onGitEvent(dir)
 	if !waitFrames(t, tt, func() bool {
 		base := tab.State.DiffBase
@@ -1471,7 +1473,7 @@ func TestCommitClearsMarks(t *testing.T) {
 	if got := tab.State.Buffer.String(); got != "one\nTWO\nthree\nfour\n" {
 		t.Errorf("the commit changed the open text: %q", got)
 	}
-	if !waitFrames(t, tt, func() bool { return a.changeAt(path) == changeClean }) {
+	if !waitFrames(t, tt, func() bool { return a.changeAt(path) == git.Clean }) {
 		t.Errorf("the tree still marks the committed file: %v", a.changeAt(path))
 	}
 }
@@ -1484,20 +1486,20 @@ func TestEditorGutterClickShowsDiff(t *testing.T) {
 		t.Skip("git is not installed")
 	}
 	dir := t.TempDir()
-	git := func(args ...string) {
+	runGit := func(args ...string) {
 		t.Helper()
 		all := append([]string{"-C", dir, "-c", "user.email=gt@example.com", "-c", "user.name=gt", "-c", "commit.gpgsign=false"}, args...)
 		if out, err := exec.Command("git", all...).CombinedOutput(); err != nil {
 			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
 		}
 	}
-	git("init", "-q")
+	runGit("init", "-q")
 	path := filepath.Join(dir, "README.md")
 	if err := os.WriteFile(path, []byte("one\ntwo\nthree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	git("add", "README.md")
-	git("commit", "-qm", "first")
+	runGit("add", "README.md")
+	runGit("commit", "-qm", "first")
 	if err := os.WriteFile(path, []byte("one\nTWO\nthree\nfour\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

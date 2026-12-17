@@ -1,10 +1,10 @@
 //go:build !((darwin && !ios) || (linux && !android))
 
-package main
+package pty
 
 import "errors"
 
-type serverPTY interface {
+type ServerPTY interface {
 	Read([]byte) (int, error)
 	Write([]byte) (int, error)
 	Close() error
@@ -12,6 +12,6 @@ type serverPTY interface {
 	Wait() (int, error)
 }
 
-func startServerShell(dir string, cols, rows int) (serverPTY, error) {
+func StartServerShell(dir string, cols, rows int) (ServerPTY, error) {
 	return nil, errors.New("remote terminals are not supported on this server platform")
 }

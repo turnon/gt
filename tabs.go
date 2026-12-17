@@ -2,13 +2,9 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"math"
-	"os/exec"
 	"path/filepath"
-	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -340,25 +336,6 @@ func (a *app) reloadEditorBase(f *editorTab) {
 			setEditorBase(f, base, hasBase)
 		})
 	}()
-}
-
-// gitHeadText returns HEAD's text of the file at path, the base its editor's
-// gutter marks changes against. A file HEAD does not have — an untracked or
-// staged-new file, or any file of a repo without commits — is of an empty
-// text, as all of it is added. A path outside a Git work tree has no base.
-func gitHeadText(path string) (string, bool) {
-	dir := filepath.Dir(path)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--is-inside-work-tree").Output()
-	if err != nil || strings.TrimSpace(string(out)) != "true" {
-		return "", false
-	}
-	out, err = exec.CommandContext(ctx, "git", "-C", dir, "show", "HEAD:./"+filepath.Base(path)).Output()
-	if err != nil {
-		return "", true
-	}
-	return string(out), true
 }
 
 // failEditorFile shows why a file could not be read.

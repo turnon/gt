@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -12,12 +11,11 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/turnon/gt/backend"
 	"github.com/turnon/gt/lsp"
-)
 
-// referenceFileLimit is how large a referenced file may be to load into the
-// references preview.
-const referenceFileLimit = 4 << 20
+	"github.com/turnon/gt/search"
+)
 
 // referenceHit is one reference to a symbol: where it is, the line it is on,
 // and the line's text.
@@ -75,20 +73,6 @@ func relativeReferencePath(path, root string) string {
 	return path
 }
 
-// readReferenceFile reads a file small enough for the preview, returning
-// false for folders, binary files, huge files, and read errors.
-func readReferenceFile(path string) (string, bool) {
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() || info.Size() > referenceFileLimit {
-		return "", false
-	}
-	data, err := os.ReadFile(path)
-	if err != nil || isBinaryFile(data) {
-		return "", false
-	}
-	return string(data), true
-}
-
 // referenceLineSnippet is the trimmed text of one line of a file, cut to a
 // readable length.
 func referenceLineSnippet(lines []string, line int) string {
@@ -96,13 +80,13 @@ func referenceLineSnippet(lines []string, line int) string {
 		return ""
 	}
 	text := strings.TrimSpace(strings.TrimRight(lines[line], "\r"))
-	return truncateRunes(text, 160)
+	return search.TruncateRunes(text, 160)
 }
 
 // buildReferences turns a server's reference locations into the tree the
 // references layer shows, reading the referenced files off the main thread.
 func buildReferences(root string, locs []lsp.Location, enc lsp.PositionEncoding) *referenceResult {
-	return buildReferencesWith(root, locs, enc, readReferenceFile)
+	return buildReferencesWith(root, locs, enc, backend.ReadReferenceFile)
 }
 
 // buildReferencesWith is buildReferences with the reader the files come from,

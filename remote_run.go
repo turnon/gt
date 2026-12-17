@@ -1,15 +1,49 @@
 package main
 
 import (
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/turnon/gt/remote"
 )
+
+// runServer starts gt as a headless remote server: it opens no window and
+// serves the remote protocol on a WebSocket endpoint at cfg.serve.
+func runServer(cfg config) error {
+	if cfg.cwd != "" {
+		if err := os.Chdir(cfg.cwd); err != nil {
+			return fmt.Errorf("chdir %s: %w", cfg.cwd, err)
+		}
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("working directory: %w", err)
+	}
+	srv := remote.NewServer(remote.Config{Token: cfg.token, PiBin: cfg.piBin, PiArgs: cfg.piArgs}, cwd)
+	addr := cfg.serve
+	if !strings.Contains(addr, ":") {
+		addr = ":" + addr
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "gt: serving on ws://%s/ws\n", ln.Addr())
+	hs := &http.Server{Handler: srv.Handler()}
+	return hs.Serve(ln)
+}
 
 // runRemoteClient opens a native window whose files, git, language servers,
 // pi agents and terminals all live on a remote server, while its tabs,
 // workspaces and layouts are kept in this machine's client configuration.
 func runRemoteClient(cfg config) error {
-	rc, hello, err := dialRemote(cfg.connect, cfg.token)
+	rc, hello, err := remote.Dial(cfg.connect, cfg.token)
 	if err != nil {
 		return err
 	}

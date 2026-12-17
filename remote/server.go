@@ -1,11 +1,10 @@
-package main
+package remote
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,54 +17,41 @@ import (
 	"golang.org/x/net/websocket"
 
 	"github.com/egoist/mygo"
+	"github.com/turnon/gt/backend"
+	"github.com/turnon/gt/git"
 	"github.com/turnon/gt/lsp"
 	"github.com/turnon/gt/pi"
+	"github.com/turnon/gt/pty"
+
+	"github.com/turnon/gt/search"
 )
 
-// runServer starts gt as a headless remote server: it opens no window and
-// serves the remote protocol on a WebSocket endpoint at cfg.serve.
-func runServer(cfg config) error {
-	if cfg.cwd != "" {
-		if err := os.Chdir(cfg.cwd); err != nil {
-			return fmt.Errorf("chdir %s: %w", cfg.cwd, err)
-		}
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("working directory: %w", err)
-	}
-	srv := newRemoteServer(cfg, cwd)
-	addr := cfg.serve
-	if !strings.Contains(addr, ":") {
-		addr = ":" + addr
-	}
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(os.Stderr, "gt: serving on ws://%s/ws\n", ln.Addr())
-	hs := &http.Server{Handler: srv.handler()}
-	return hs.Serve(ln)
+// Config is what gt's command line decides for a headless server.
+type Config struct {
+	Token  string
+	PiBin  string
+	PiArgs []string
 }
 
-// newRemoteServer prepares the state shared by a server's connections.
-func newRemoteServer(cfg config, cwd string) *remoteServer {
-	return &remoteServer{
+// NewServer prepares the state shared by a server's connections.
+func NewServer(cfg Config, cwd string) *Server {
+	return &Server{
 		cfg:              cfg,
 		cwd:              cwd,
-		token:            cfg.token,
+		token:            cfg.Token,
 		configuredModels: pi.ConfiguredModelsFrom(pi.ModelsConfigPath()),
 	}
 }
 
-type remoteServer struct {
-	cfg              config
+// Server is gt running headless, serving the remote protocol.
+type Server struct {
+	cfg              Config
 	cwd              string
 	token            string
 	configuredModels []string
 }
 
-func (srv *remoteServer) handler() http.Handler {
+func (srv *Server) Handler() http.Handler {
 	ws := websocket.Server{
 		Handshake: func(config *websocket.Config, r *http.Request) error {
 			if srv.token == "" {
@@ -122,7 +108,7 @@ func (c *serverConn) reply(id int64, result any, err error) {
 // serverSession is the state one client connection owns: the pi agents,
 // language servers, terminals and file watches it started.
 type serverSession struct {
-	srv  *remoteServer
+	srv  *Server
 	conn *serverConn
 	ctx  context.Context
 	stop context.CancelFunc
@@ -137,7 +123,7 @@ type serverSession struct {
 	watches map[string]*serverWatch
 }
 
-func (srv *remoteServer) serveConn(ws *websocket.Conn) {
+func (srv *Server) serveConn(ws *websocket.Conn) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &serverSession{
 		srv:     srv,
@@ -205,7 +191,7 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 	switch method {
 	case "hello":
 		home, _ := os.UserHomeDir()
-		return helloResult{
+		return Hello{
 			Cwd:              s.srv.cwd,
 			Home:             home,
 			ConfiguredModels: s.srv.configuredModels,
@@ -216,7 +202,7 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		path, err := resolveWorkspace(p.Input)
+		path, err := backend.ResolveWorkspace(p.Input)
 		if err != nil {
 			return nil, err
 		}
@@ -227,7 +213,7 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		entries, err := readDirEntries(p.Dir)
+		entries, err := backend.ReadDirEntries(p.Dir)
 		if err != nil {
 			return nil, err
 		}
@@ -260,7 +246,7 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		if err := writeFileAtomic(p.Path, p.Data); err != nil {
+		if err := backend.WriteFileAtomic(p.Path, p.Data); err != nil {
 			return nil, err
 		}
 		return nil, nil
@@ -270,21 +256,21 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		return gitStatusResult{Changes: gitStatus(p.Root)}, nil
+		return gitStatusResult{Changes: git.Status(p.Root)}, nil
 
 	case "git_head_commit":
 		var p gitRootParams
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		return gitHeadCommitResult{Commit: gitHeadCommit(p.Root)}, nil
+		return gitHeadCommitResult{Commit: git.HeadCommit(p.Root)}, nil
 
 	case "git_head_text":
 		var p pathParams
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		text, has := gitHeadText(p.Path)
+		text, has := git.HeadText(p.Path)
 		return gitHeadTextResult{Text: text, Has: has}, nil
 
 	case "search_workspace":
@@ -292,7 +278,7 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		matches, files, err := searchWorkspace(p.Roots, p.Query, treeSearchOptions{MatchCase: p.MatchCase, Regex: p.Regex})
+		matches, files, err := search.Search(p.Roots, p.Query, search.Options{MatchCase: p.MatchCase, Regex: p.Regex})
 		if err != nil {
 			return nil, err
 		}
@@ -303,7 +289,7 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		changed, matches, files, err := replaceWorkspace(p.Roots, p.Query, p.Replacement, treeSearchOptions{MatchCase: p.MatchCase, Regex: p.Regex})
+		changed, matches, files, err := search.Replace(p.Roots, p.Query, p.Replacement, search.Options{MatchCase: p.MatchCase, Regex: p.Regex})
 		if err != nil {
 			return nil, err
 		}
@@ -314,7 +300,7 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		text, ok := readReferenceFile(p.Path)
+		text, ok := backend.ReadReferenceFile(p.Path)
 		return referenceFileResult{Text: text, OK: ok}, nil
 
 	case "watch_start":
@@ -508,7 +494,7 @@ type serverPi struct {
 func (s *serverSession) startPi(p piStartParams) (any, error) {
 	key := fmt.Sprintf("pi-%d", s.nextID.Add(1))
 	cfg := s.srv.cfg
-	client, err := pi.StartRPC(cfg.piBin, cfg.piArgs, p.Dir)
+	client, err := pi.StartRPC(cfg.PiBin, cfg.PiArgs, p.Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -607,18 +593,18 @@ func (l *serverLSP) close() {
 func (s *serverSession) prepareLSP(p lspPrepareParams) (any, error) {
 	language, ok := lsp.LanguageIDForPath(p.Path)
 	if !ok {
-		return lspPrepareResult{}, nil
+		return LSPPrepareResult{}, nil
 	}
-	command, args, ok := languageServerCommand(language)
+	command, args, ok := lsp.ServerCommand(language)
 	if !ok {
-		return lspPrepareResult{Hint: languageServerHint(language)}, nil
+		return LSPPrepareResult{Hint: lsp.ServerHint(language)}, nil
 	}
-	root := languageRoot(&editorTab{Path: p.Path, Root: p.Workspace}, language)
+	root := lsp.ProjectRoot(p.Path, p.Workspace, language)
 	key := command + "\x00" + root
 	s.mu.Lock()
 	if session := s.lspKeys[key]; session != "" {
 		s.mu.Unlock()
-		return lspPrepareResult{OK: true, Session: session, Root: root, Language: language}, nil
+		return LSPPrepareResult{OK: true, Session: session, Root: root, Language: language}, nil
 	}
 	session := fmt.Sprintf("lsp-%d", s.nextID.Add(1))
 	l := &serverLSP{ready: make(chan struct{})}
@@ -654,7 +640,7 @@ func (s *serverSession) prepareLSP(p lspPrepareParams) (any, error) {
 			fmt.Fprintf(os.Stderr, "gt: language server for %s: %v\n", root, err)
 		}
 	}()
-	return lspPrepareResult{OK: true, Session: session, Root: root, Language: language}, nil
+	return LSPPrepareResult{OK: true, Session: session, Root: root, Language: language}, nil
 }
 
 func (s *serverSession) lspAt(session string) (*serverLSP, error) {
@@ -731,7 +717,7 @@ func (s *serverSession) lspCompletion(p lspPositionParams) (any, error) {
 			start = off
 		}
 	}
-	return lspCompletionResult{Items: items, Start: start}, nil
+	return LSPCompletionResult{Items: items, Start: start}, nil
 }
 
 func (s *serverSession) lspHover(p lspPositionParams) (any, error) {
@@ -743,11 +729,11 @@ func (s *serverSession) lspHover(p lspPositionParams) (any, error) {
 	defer cancel()
 	h, err := c.Hover(ctx, p.Path, p.Offset)
 	if err != nil || h == nil {
-		return lspHoverResult{}, nil
+		return LSPHoverResult{}, nil
 	}
 	text := h.Text()
 	if text == "" {
-		return lspHoverResult{}, nil
+		return LSPHoverResult{}, nil
 	}
 	start, end := p.Offset, p.Offset
 	if h.Range != nil {
@@ -758,7 +744,7 @@ func (s *serverSession) lspHover(p lspPositionParams) (any, error) {
 			end = off
 		}
 	}
-	return lspHoverResult{Text: text, Start: start, End: end}, nil
+	return LSPHoverResult{Text: text, Start: start, End: end}, nil
 }
 
 func (s *serverSession) lspDefinition(p lspPositionParams) (any, error) {
@@ -772,9 +758,9 @@ func (s *serverSession) lspDefinition(p lspPositionParams) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res := lspDefinitionResult{Locations: locs, Encoding: c.Encoding()}
+	res := LSPDefinitionResult{Locations: locs, Encoding: c.Encoding()}
 	if len(locs) > 0 {
-		res.Self = definitionIsSelf(c, p.Path, locs[0], p.Offset)
+		res.Self = lsp.DefinitionIsSelf(c, p.Path, locs[0], p.Offset)
 	}
 	return res, nil
 }
@@ -790,14 +776,14 @@ func (s *serverSession) lspReferences(p lspPositionParams) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return lspReferencesResult{Locations: locs, Encoding: c.Encoding()}, nil
+	return LSPReferencesResult{Locations: locs, Encoding: c.Encoding()}, nil
 }
 
 // --- terminals --------------------------------------------------------------
 
 type serverTerm struct {
 	id  string
-	pty serverPTY
+	pty pty.ServerPTY
 
 	mu       sync.Mutex
 	closed   bool
@@ -815,7 +801,7 @@ func (t *serverTerm) close() {
 
 func (s *serverSession) startTerm(p termStartParams) (any, error) {
 	id := fmt.Sprintf("term-%d", s.nextID.Add(1))
-	pty, err := startServerShell(p.Dir, p.Cols, p.Rows)
+	pty, err := pty.StartServerShell(p.Dir, p.Cols, p.Rows)
 	if err != nil {
 		return nil, err
 	}
@@ -947,7 +933,7 @@ func snapshotTree(root string) (map[string]watchEntry, error) {
 			rel = path
 		}
 		relSlash := filepath.ToSlash(rel)
-		if watchIgnored(relSlash, d.IsDir()) {
+		if search.Ignored(relSlash, d.IsDir()) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -997,7 +983,7 @@ func (s *serverSession) watchLoop(ctx context.Context, root string, w *serverWat
 		}
 		s.mu.Unlock()
 	}()
-	lastCommit := gitHeadCommit(root)
+	lastCommit := git.HeadCommit(root)
 	ticker := time.NewTicker(300 * time.Millisecond)
 	defer ticker.Stop()
 	ticks := 0
@@ -1015,7 +1001,7 @@ func (s *serverSession) watchLoop(ctx context.Context, root string, w *serverWat
 			if events := diffTree(prev, next); len(events) > 0 {
 				prev = next
 				s.push("file_events", fileEventsEvent{Root: root, Events: events})
-				if commit := gitHeadCommit(root); commit != lastCommit {
+				if commit := git.HeadCommit(root); commit != lastCommit {
 					lastCommit = commit
 					s.push("git_event", gitEvent{Root: root})
 				}
@@ -1023,7 +1009,7 @@ func (s *serverSession) watchLoop(ctx context.Context, root string, w *serverWat
 			}
 			prev = next
 			if ticks%4 == 0 {
-				if commit := gitHeadCommit(root); commit != lastCommit {
+				if commit := git.HeadCommit(root); commit != lastCommit {
 					lastCommit = commit
 					s.push("git_event", gitEvent{Root: root})
 				}

@@ -1,6 +1,6 @@
 //go:build (darwin && !ios) || (linux && !android)
 
-package main
+package pty
 
 import (
 	"errors"
@@ -16,8 +16,8 @@ import (
 	"unsafe"
 )
 
-// serverPTY is a shell running in a pseudo-terminal on the server.
-type serverPTY interface {
+// ServerPTY is a shell running in a pseudo-terminal on the server.
+type ServerPTY interface {
 	io.ReadWriteCloser
 	Resize(cols, rows, cellW, cellH int) error
 	Wait() (int, error)
@@ -34,7 +34,7 @@ type unixPTY struct {
 	exited   chan struct{}
 }
 
-func startServerShell(dir string, cols, rows int) (serverPTY, error) {
+func StartServerShell(dir string, cols, rows int) (ServerPTY, error) {
 	if cols <= 0 || rows <= 0 {
 		cols, rows = 80, 24
 	}

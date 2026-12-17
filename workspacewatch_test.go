@@ -10,6 +10,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/turnon/gt/git"
+
+	"github.com/turnon/gt/search"
 )
 
 // watchApp makes an app showing dir's tree beside an editor, as the watch
@@ -70,10 +74,10 @@ func TestWatchRefreshesTreeEntries(t *testing.T) {
 // The marks of a new file follow the watch's batch, as git sees it.
 func TestWatchMarksNewFile(t *testing.T) {
 	dir := t.TempDir()
-	git := gitRepo(t, dir)
+	runGit := gitRepo(t, dir)
 	write(t, filepath.Join(dir, "keep.go"), "package keep\n")
-	git("add", "-A")
-	git("commit", "-qm", "one")
+	runGit("add", "-A")
+	runGit("commit", "-qm", "one")
 	a, tt := watchApp(t, dir)
 	if !waitFrames(t, tt, func() bool { return tt.HasText("keep.go") }) {
 		t.Fatalf("the tree did not show the file: %q", tt.Texts())
@@ -82,8 +86,8 @@ func TestWatchMarksNewFile(t *testing.T) {
 	write(t, filepath.Join(dir, "new.go"), "package new\n")
 	a.handleFileEvents(dir, []mygo.FileEvent{{Op: mygo.FileCreate, Path: "new.go"}})
 	path := filepath.Join(dir, "new.go")
-	if !waitFrames(t, tt, func() bool { return a.gitStatus.Peek()[path] == changeUntracked }) {
-		t.Errorf("the new file = %v, want %v: %v", a.gitStatus.Peek()[path], changeUntracked, a.gitStatus.Peek())
+	if !waitFrames(t, tt, func() bool { return a.gitStatus.Peek()[path] == git.Untracked }) {
+		t.Errorf("the new file = %v, want %v: %v", a.gitStatus.Peek()[path], git.Untracked, a.gitStatus.Peek())
 	}
 }
 
@@ -231,8 +235,8 @@ func TestWatchIgnored(t *testing.T) {
 		{"src", true, false},
 		{"main.go", false, false},
 	} {
-		if got := watchIgnored(c.path, c.isDir); got != c.want {
-			t.Errorf("watchIgnored(%q, %v) = %v, want %v", c.path, c.isDir, got, c.want)
+		if got := search.Ignored(c.path, c.isDir); got != c.want {
+			t.Errorf("search.Ignored(%q, %v) = %v, want %v", c.path, c.isDir, got, c.want)
 		}
 	}
 }
@@ -243,31 +247,31 @@ func TestWatchIgnored(t *testing.T) {
 // changes the commit took.
 func TestWatchesFollowWriteAndCommit(t *testing.T) {
 	dir := t.TempDir()
-	git := gitRepo(t, dir)
+	runGit := gitRepo(t, dir)
 	path := filepath.Join(dir, "one.txt")
 	write(t, path, "one\n")
-	git("add", "-A")
-	git("commit", "-qm", "one")
+	runGit("add", "-A")
+	runGit("commit", "-qm", "one")
 	a, tt := watchApp(t, dir)
 	a.syncWatches()
 	defer a.stopWatches()
 	skipWithoutFileWatch(t, a, tt, dir)
 
 	write(t, path, "two\n")
-	if !waitWatches(t, tt, func() bool { return a.changeAt(path) == changeModified }) {
+	if !waitWatches(t, tt, func() bool { return a.changeAt(path) == git.Modified }) {
 		t.Fatalf("the write did not reach the tree's marks: %v", a.gitStatus.Peek())
 	}
 	tab := openWatchedEditor(t, a, tt, path, "one\n")
-	waitGitWatch(t, a, tt, git, dir)
+	waitGitWatch(t, a, tt, runGit, dir)
 	if !tab.State.Run(editor.NextHunk) {
 		t.Fatal("the dirty file shows no change to go to")
 	}
 	if !waitWatches(t, tt, func() bool { return tab.State.Buffer.String() == "two\n" }) {
 		t.Fatalf("the write did not reach the editor: %q", tab.State.Buffer.String())
 	}
-	git("add", "-A")
-	git("commit", "-qm", "two")
-	if !waitWatches(t, tt, func() bool { return a.changeAt(path) == changeClean }) {
+	runGit("add", "-A")
+	runGit("commit", "-qm", "two")
+	if !waitWatches(t, tt, func() bool { return a.changeAt(path) == git.Clean }) {
 		t.Fatalf("the commit did not clear the tree's marks: %v", a.gitStatus.Peek())
 	}
 	if !waitWatches(t, tt, func() bool {
@@ -288,12 +292,12 @@ func TestWatchesFollowWriteAndCommit(t *testing.T) {
 // watch follows them there too, or a commit leaves the marks it took.
 func TestWatchesFollowCommitInLinkedWorktree(t *testing.T) {
 	dir := t.TempDir()
-	git := gitRepo(t, dir)
+	runGit := gitRepo(t, dir)
 	write(t, filepath.Join(dir, "one.txt"), "one\n")
-	git("add", "-A")
-	git("commit", "-qm", "one")
+	runGit("add", "-A")
+	runGit("commit", "-qm", "one")
 	tree := filepath.Join(t.TempDir(), "tree")
-	git("worktree", "add", "-q", tree)
+	runGit("worktree", "add", "-q", tree)
 	path := filepath.Join(tree, "one.txt")
 	write(t, path, "two\n")
 
@@ -309,7 +313,7 @@ func TestWatchesFollowCommitInLinkedWorktree(t *testing.T) {
 	}
 	gitTree("add", "-A")
 	gitTree("commit", "-qm", "two")
-	if !waitWatches(t, tt, func() bool { return a.changeAt(path) == changeClean }) {
+	if !waitWatches(t, tt, func() bool { return a.changeAt(path) == git.Clean }) {
 		t.Fatalf("the commit did not clear the tree's marks: %v", a.gitStatus.Peek())
 	}
 	if !waitWatches(t, tt, func() bool {
@@ -353,10 +357,10 @@ func openWatchedEditor(t *testing.T, a *app, tt *ui.Tester, path, head string) *
 
 // waitGitWatch waits until the repository's watch of root runs: a ref no file
 // of the work tree names moves nothing else, and only that watch sees it.
-func waitGitWatch(t *testing.T, a *app, tt *ui.Tester, git func(...string), root string) {
+func waitGitWatch(t *testing.T, a *app, tt *ui.Tester, runGit func(...string), root string) {
 	t.Helper()
 	for i := 0; i < 6; i++ {
-		git("update-ref", "refs/gt/probe", "HEAD")
+		runGit("update-ref", "refs/gt/probe", "HEAD")
 		for j := 0; j < 100 && a.heads[root] == nil; j++ {
 			tt.Frame()
 			time.Sleep(5 * time.Millisecond)

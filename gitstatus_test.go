@@ -9,15 +9,17 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/turnon/gt/git"
 )
 
 // gitRepo makes a Git repository in dir and returns a helper that runs git
 // there, failing the test when it does.
 func gitRepo(t *testing.T, dir string) func(args ...string) {
 	t.Helper()
-	git := gitIn(t, dir)
-	git("init", "-q")
-	return git
+	runGit := gitIn(t, dir)
+	runGit("init", "-q")
+	return runGit
 }
 
 // gitIn returns a helper that runs git in dir, failing the test when it
@@ -49,24 +51,24 @@ func write(t *testing.T, path, text string) {
 
 func TestGitStatusReadsChanges(t *testing.T) {
 	dir := t.TempDir()
-	git := gitRepo(t, dir)
+	runGit := gitRepo(t, dir)
 	write(t, filepath.Join(dir, "keep.txt"), "keep\n")
 	write(t, filepath.Join(dir, "docs", "doc.txt"), "doc\n")
-	git("add", "-A")
-	git("commit", "-qm", "one")
+	runGit("add", "-A")
+	runGit("commit", "-qm", "one")
 
 	write(t, filepath.Join(dir, "keep.txt"), "changed\n")
 	write(t, filepath.Join(dir, "new.txt"), "new\n")
-	git("add", "new.txt")
+	runGit("add", "new.txt")
 	write(t, filepath.Join(dir, "untracked.txt"), "untracked\n")
-	git("mv", filepath.Join("docs", "doc.txt"), filepath.Join("docs", "renamed.txt"))
+	runGit("mv", filepath.Join("docs", "doc.txt"), filepath.Join("docs", "renamed.txt"))
 
-	changes := gitStatus(dir)
-	want := map[string]fileChange{
-		filepath.Join(dir, "keep.txt"):            changeModified,
-		filepath.Join(dir, "new.txt"):             changeAdded,
-		filepath.Join(dir, "untracked.txt"):       changeUntracked,
-		filepath.Join(dir, "docs", "renamed.txt"): changeRenamed,
+	changes := git.Status(dir)
+	want := map[string]git.Change{
+		filepath.Join(dir, "keep.txt"):            git.Modified,
+		filepath.Join(dir, "new.txt"):             git.Added,
+		filepath.Join(dir, "untracked.txt"):       git.Untracked,
+		filepath.Join(dir, "docs", "renamed.txt"): git.Renamed,
 	}
 	for path, kind := range want {
 		if got := changes[path]; got != kind {
@@ -78,16 +80,16 @@ func TestGitStatusReadsChanges(t *testing.T) {
 	}
 
 	// A workspace inside the repository marks only the files under it.
-	sub := gitStatus(filepath.Join(dir, "docs"))
-	if got := sub[filepath.Join(dir, "docs", "renamed.txt")]; got != changeRenamed {
-		t.Errorf("the subfolder's renamed file = %v, want %v", got, changeRenamed)
+	sub := git.Status(filepath.Join(dir, "docs"))
+	if got := sub[filepath.Join(dir, "docs", "renamed.txt")]; got != git.Renamed {
+		t.Errorf("the subfolder's renamed file = %v, want %v", got, git.Renamed)
 	}
 	if _, ok := sub[filepath.Join(dir, "keep.txt")]; ok {
 		t.Errorf("the subfolder marks a file outside it: %v", sub)
 	}
 
 	// A folder outside a work tree has no changes to read.
-	if got := gitStatus(t.TempDir()); got != nil {
+	if got := git.Status(t.TempDir()); got != nil {
 		t.Errorf("a plain folder's changes = %v, want none", got)
 	}
 }
@@ -96,12 +98,12 @@ func TestGitStatusReadsChanges(t *testing.T) {
 // them, as the app reads the changes and follows them.
 func TestTreeMarksChangesAgainstHead(t *testing.T) {
 	dir := t.TempDir()
-	git := gitRepo(t, dir)
+	runGit := gitRepo(t, dir)
 	readme := filepath.Join(dir, "README.md")
 	write(t, readme, "one\n")
 	write(t, filepath.Join(dir, "docs", "doc.txt"), "doc\n")
-	git("add", "-A")
-	git("commit", "-qm", "one")
+	runGit("add", "-A")
+	runGit("commit", "-qm", "one")
 	write(t, readme, "one\ntwo\n")
 
 	a := newTestApp()
@@ -118,7 +120,7 @@ func TestTreeMarksChangesAgainstHead(t *testing.T) {
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
-	waitForStatus := func() map[string]fileChange {
+	waitForStatus := func() map[string]git.Change {
 		t.Helper()
 		for i := 0; i < 200 && len(a.gitStatus.Peek()) == 0; i++ {
 			tt.Frame()
@@ -127,11 +129,11 @@ func TestTreeMarksChangesAgainstHead(t *testing.T) {
 		return a.gitStatus.Peek()
 	}
 	changes := waitForStatus()
-	if got := changes[readme]; got != changeModified {
-		t.Fatalf("README.md = %v, want %v: %v", got, changeModified, changes)
+	if got := changes[readme]; got != git.Modified {
+		t.Fatalf("README.md = %v, want %v: %v", got, git.Modified, changes)
 	}
 	// The folder above a change shows it, so a closed folder tells.
-	if got := changes[filepath.Join(dir, "docs")]; got != changeClean {
+	if got := changes[filepath.Join(dir, "docs")]; got != git.Clean {
 		t.Errorf("the docs folder = %v, want no change of its own", got)
 	}
 	if _, ok := changes[filepath.Join(dir, "README.md")]; !ok {
@@ -142,16 +144,16 @@ func TestTreeMarksChangesAgainstHead(t *testing.T) {
 	fresh := filepath.Join(dir, "docs", "fresh.txt")
 	write(t, fresh, "fresh\n")
 	a.refreshGitStatus()
-	for i := 0; i < 200 && a.gitStatus.Peek()[fresh] != changeUntracked; i++ {
+	for i := 0; i < 200 && a.gitStatus.Peek()[fresh] != git.Untracked; i++ {
 		tt.Frame()
 		time.Sleep(time.Millisecond)
 	}
-	if got := a.gitStatus.Peek()[fresh]; got != changeUntracked {
-		t.Errorf("fresh.txt = %v, want %v: %v", got, changeUntracked, a.gitStatus.Peek())
+	if got := a.gitStatus.Peek()[fresh]; got != git.Untracked {
+		t.Errorf("fresh.txt = %v, want %v: %v", got, git.Untracked, a.gitStatus.Peek())
 	}
 	// docs has a change inside now: its folder row takes its mark.
-	if got := a.gitStatus.Peek()[filepath.Join(dir, "docs")]; got != changeUntracked {
-		t.Errorf("the docs folder = %v, want %v", got, changeUntracked)
+	if got := a.gitStatus.Peek()[filepath.Join(dir, "docs")]; got != git.Untracked {
+		t.Errorf("the docs folder = %v, want %v", got, git.Untracked)
 	}
 
 	if untracked := tt.Untracked(); len(untracked) > 0 {
@@ -171,15 +173,15 @@ func TestGitStatusKeepsNestedWorkspaceMarks(t *testing.T) {
 		newFileNode(inner, "inner", true, true),
 	})
 	inside := filepath.Join(inner, "x.txt")
-	a.gitStatus.Set(map[string]fileChange{inside: changeModified})
+	a.gitStatus.Set(map[string]git.Change{inside: git.Modified})
 
-	a.setGitStatus(outer, map[string]fileChange{filepath.Join(outer, "y.txt"): changeAdded})
+	a.setGitStatus(outer, map[string]git.Change{filepath.Join(outer, "y.txt"): git.Added})
 
-	if got := a.changeAt(inside); got != changeModified {
-		t.Errorf("the inner workspace's file = %v, want %v", got, changeModified)
+	if got := a.changeAt(inside); got != git.Modified {
+		t.Errorf("the inner workspace's file = %v, want %v", got, git.Modified)
 	}
-	if got := a.changeAt(filepath.Join(outer, "y.txt")); got != changeAdded {
-		t.Errorf("the outer file = %v, want %v", got, changeAdded)
+	if got := a.changeAt(filepath.Join(outer, "y.txt")); got != git.Added {
+		t.Errorf("the outer file = %v, want %v", got, git.Added)
 	}
 }
 
@@ -189,20 +191,20 @@ func TestGitStatusKeepsNestedWorkspaceMarks(t *testing.T) {
 // again.
 func TestGitWatchFollowsHeadAndRefs(t *testing.T) {
 	dir := t.TempDir()
-	git := gitRepo(t, dir)
+	runGit := gitRepo(t, dir)
 	write(t, filepath.Join(dir, "one.txt"), "one\n")
-	git("add", "-A")
-	git("commit", "-qm", "one")
+	runGit("add", "-A")
+	runGit("commit", "-qm", "one")
 
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{filepath.Join(resolved, ".git")}
-	if got := gitDirs(dir); !slices.Equal(got, want) {
+	if got := git.Dirs(dir); !slices.Equal(got, want) {
 		t.Errorf("the work tree's git dirs = %q, want %q", got, want)
 	}
-	if got := gitDirs(t.TempDir()); len(got) != 0 {
+	if got := git.Dirs(t.TempDir()); len(got) != 0 {
 		t.Errorf("a folder outside a work tree has git dirs %q", got)
 	}
 	for _, p := range []string{"HEAD", "packed-refs", "refs", "refs/heads", "refs/heads/main"} {
@@ -222,12 +224,12 @@ func TestGitWatchFollowsHeadAndRefs(t *testing.T) {
 // watch follows both, or the commit there leaves the marks it took.
 func TestGitDirsFollowLinkedWorktree(t *testing.T) {
 	dir := t.TempDir()
-	git := gitRepo(t, dir)
+	runGit := gitRepo(t, dir)
 	write(t, filepath.Join(dir, "one.txt"), "one\n")
-	git("add", "-A")
-	git("commit", "-qm", "one")
+	runGit("add", "-A")
+	runGit("commit", "-qm", "one")
 	tree := filepath.Join(t.TempDir(), "tree")
-	git("worktree", "add", "-q", tree)
+	runGit("worktree", "add", "-q", tree)
 
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
@@ -241,7 +243,7 @@ func TestGitDirsFollowLinkedWorktree(t *testing.T) {
 		filepath.Join(resolved, ".git", "worktrees", filepath.Base(resolvedTree)),
 		filepath.Join(resolved, ".git"),
 	}
-	if got := gitDirs(tree); !slices.Equal(got, want) {
+	if got := git.Dirs(tree); !slices.Equal(got, want) {
 		t.Errorf("the linked worktree's git dirs = %q, want %q", got, want)
 	}
 }

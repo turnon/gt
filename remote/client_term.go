@@ -1,4 +1,4 @@
-package main
+package remote
 
 import (
 	"io"
@@ -61,7 +61,7 @@ func (q *termQueue) close() {
 // terminal emulator reads the server's shell output from it and writes keys
 // and resizes to it.
 type remoteTermConn struct {
-	rc *remoteClient
+	rc *Client
 	id string
 	q  *termQueue
 
@@ -70,7 +70,7 @@ type remoteTermConn struct {
 	closeOne sync.Once
 }
 
-func newRemoteTermConn(rc *remoteClient, id string) *remoteTermConn {
+func newRemoteTermConn(rc *Client, id string) *remoteTermConn {
 	return &remoteTermConn{rc: rc, id: id, q: newTermQueue()}
 }
 

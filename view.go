@@ -12,6 +12,8 @@ import (
 
 	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
+
+	"github.com/turnon/gt/git"
 )
 
 var suggestions = []string{
@@ -422,20 +424,20 @@ func (a *app) workspaceRow(n *fileNode, r ui.TreeRow) {
 // changed, red for what it lost, and none for a row without changes.
 func treeChangeColor(a *app, path string, none s.Color) s.Attr {
 	return s.TextColor(func() s.Color {
-		if c := a.changeAt(path); c != changeClean {
+		if c := a.changeAt(path); c != git.Clean {
 			return changeColor(c)
 		}
 		return none
 	})
 }
 
-func changeColor(c fileChange) s.Color {
+func changeColor(c git.Change) s.Color {
 	switch c {
-	case changeAdded, changeUntracked:
+	case git.Added, git.Untracked:
 		return s.Palette.Success
-	case changeDeleted, changeConflicted:
+	case git.Deleted, git.Conflicted:
 		return s.Palette.Danger
-	case changeRenamed:
+	case git.Renamed:
 		return s.Palette.Accent
 	default:
 		return s.Palette.Warning

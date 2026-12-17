@@ -1,4 +1,4 @@
-package main
+package remote
 
 import (
 	"errors"
@@ -11,7 +11,7 @@ import (
 // client's pi.Agent speaks through. Commands are RPCs; events and extension UI
 // requests arrive as server pushes.
 type remotePiClient struct {
-	rc  *remoteClient
+	rc  *Client
 	key string
 
 	events   chan pi.Event
@@ -23,7 +23,7 @@ type remotePiClient struct {
 	closeOne sync.Once
 }
 
-func newRemotePiClient(rc *remoteClient, key string) *remotePiClient {
+func newRemotePiClient(rc *Client, key string) *remotePiClient {
 	return &remotePiClient{
 		rc:       rc,
 		key:      key,

@@ -2,15 +2,13 @@ package main
 
 import (
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/turnon/gt/search"
 )
 
 // What a tree pane shows: the workspace's file tree, or search and replace.
@@ -25,7 +23,7 @@ type treePane struct {
 	mode        *ui.Signal[int]
 	query       *ui.Signal[string]
 	replacement *ui.Signal[string]
-	results     *ui.Signal[[]treeSearchGroup]
+	results     *ui.Signal[[]search.Group]
 	status      *ui.Signal[string]
 	searching   *ui.Signal[bool]
 	matchCase   *ui.Signal[bool]
@@ -46,7 +44,7 @@ func (a *app) treeStateAt(key paneKey) *treePane {
 		mode:        ui.NewSignal(treeModeFiles),
 		query:       ui.NewSignal(""),
 		replacement: ui.NewSignal(""),
-		results:     ui.NewSignalFunc[[]treeSearchGroup](nil, nil),
+		results:     ui.NewSignalFunc[[]search.Group](nil, nil),
 		status:      ui.NewSignal(""),
 		searching:   ui.NewSignal(false),
 		matchCase:   ui.NewSignal(false),
@@ -57,261 +55,13 @@ func (a *app) treeStateAt(key paneKey) *treePane {
 	return st
 }
 
-// treeSearchMatch is one occurrence of the query in a workspace file: its
-// path, line (from 0), byte column and length, and the line shown in the
-// results.
-type treeSearchMatch struct {
-	Path      string
-	Rel       string
-	Line      int
-	Col       int
-	Length    int
-	Text      string
-	Query     string
-	MatchCase bool
-	Regex     bool
-}
-
-// key is the match's key in the results list.
-func (m treeSearchMatch) key() string {
-	return fmt.Sprintf("%s:%d:%d", m.Path, m.Line, m.Col)
-}
-
-// treeSearchGroup is one file's matches in the results, in the order the
-// files were searched.
-type treeSearchGroup struct {
-	Path    string
-	Rel     string
-	Matches []treeSearchMatch
-}
-
-// groupTreeSearchMatches groups matches by file, keeping their order.
-func groupTreeSearchMatches(matches []treeSearchMatch) []treeSearchGroup {
-	var groups []treeSearchGroup
-	at := map[string]int{}
-	for _, m := range matches {
-		i, ok := at[m.Path]
-		if !ok {
-			i = len(groups)
-			at[m.Path] = i
-			groups = append(groups, treeSearchGroup{Path: m.Path, Rel: m.Rel})
-		}
-		groups[i].Matches = append(groups[i].Matches, m)
-	}
-	return groups
-}
-
-// treeSearchOptions are how a search matches: case sensitively, and the
-// query as a regular expression.
-type treeSearchOptions struct {
-	MatchCase bool
-	Regex     bool
-}
-
-// compile turns query into the expression it searches with.
-func (o treeSearchOptions) compile(query string) (*regexp.Regexp, error) {
-	pattern := query
-	if !o.Regex {
-		pattern = regexp.QuoteMeta(pattern)
-	}
-	if !o.MatchCase {
-		pattern = "(?i)" + pattern
-	}
-	return regexp.Compile(pattern)
-}
-
-// searchWorkspace finds query in the files under roots, skipping hidden
-// entries, node_modules, binaries and files too large to search. It returns
-// the matches and how many files hold them.
-func searchWorkspace(roots []string, query string, opts treeSearchOptions) ([]treeSearchMatch, int, error) {
-	if query == "" {
-		return nil, 0, nil
-	}
-	re, err := opts.compile(query)
-	if err != nil {
-		return nil, 0, err
-	}
-	var matches []treeSearchMatch
-	files := 0
-	walkWorkspaceFiles(roots, func(path, rel string, data []byte) bool {
-		content := string(data)
-		locs := re.FindAllStringIndex(content, treeSearchLimit-len(matches))
-		if len(locs) == 0 {
-			return true
-		}
-		files++
-		line, lineStart, scan := 0, 0, 0
-		for _, loc := range locs {
-			if len(matches) >= treeSearchLimit {
-				break
-			}
-			at, end := loc[0], loc[1]
-			seg := content[scan:at]
-			line += strings.Count(seg, "\n")
-			if nl := strings.LastIndexByte(seg, '\n'); nl >= 0 {
-				lineStart = scan + nl + 1
-			}
-			scan = at
-			lineEnd := len(content)
-			if nl := strings.IndexByte(content[at:], '\n'); nl >= 0 {
-				lineEnd = at + nl
-			}
-			text := strings.TrimRight(strings.TrimSpace(content[lineStart:lineEnd]), "\r")
-			matches = append(matches, treeSearchMatch{
-				Path:      path,
-				Rel:       filepath.ToSlash(rel),
-				Line:      line,
-				Col:       at - lineStart,
-				Length:    end - at,
-				Text:      truncateRunes(text, 160),
-				Query:     query,
-				MatchCase: opts.MatchCase,
-				Regex:     opts.Regex,
-			})
-		}
-		return len(matches) < treeSearchLimit
-	})
-	return matches, files, nil
-}
-
-// replacedFile is a file search and replace rewrote, with its new text so
-// the editors showing it follow.
-type replacedFile struct {
-	Path string
-	Text string
-}
-
-// replaceWorkspace replaces every occurrence of query with replacement in
-// the files under roots, returning the rewritten files, how many matches
-// and files changed, and the first write error.
-func replaceWorkspace(roots []string, query, replacement string, opts treeSearchOptions) ([]replacedFile, int, int, error) {
-	if query == "" || query == replacement {
-		return nil, 0, 0, nil
-	}
-	re, err := opts.compile(query)
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	var changed []replacedFile
-	matches, files := 0, 0
-	var firstErr error
-	walkWorkspaceFiles(roots, func(path, rel string, data []byte) bool {
-		content := string(data)
-		count := len(re.FindAllStringIndex(content, -1))
-		if count == 0 {
-			return true
-		}
-		var next string
-		switch {
-		case opts.Regex:
-			next = re.ReplaceAllString(content, replacement)
-		case opts.MatchCase:
-			next = strings.ReplaceAll(content, query, replacement)
-		default:
-			next = re.ReplaceAllStringFunc(content, func(string) string { return replacement })
-		}
-		info, err := os.Stat(path)
-		if err == nil {
-			err = os.WriteFile(path, []byte(next), info.Mode().Perm())
-		}
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			return true
-		}
-		matches += count
-		files++
-		changed = append(changed, replacedFile{Path: path, Text: next})
-		return true
-	})
-	return changed, matches, files, firstErr
-}
-
-const (
-	// treeSearchLimit bounds the matches a search keeps.
-	treeSearchLimit = 500
-	// treeSearchFileLimit skips files too large to search.
-	treeSearchFileLimit = 2 << 20
-)
-
-// walkWorkspaceFiles reads the regular files under roots for search and
-// replace, skipping what the tree hides and files that are binary or too
-// large. fn returns false to stop walking.
-func walkWorkspaceFiles(roots []string, fn func(path, rel string, data []byte) bool) {
-	stop := false
-	for _, root := range roots {
-		if stop {
-			break
-		}
-		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				if d != nil && d.IsDir() && path != root {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			if path == root {
-				return nil
-			}
-			rel, rerr := filepath.Rel(root, path)
-			if rerr != nil {
-				rel = path
-			}
-			if watchIgnored(filepath.ToSlash(rel), d.IsDir()) {
-				if d.IsDir() {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			if d.IsDir() || !d.Type().IsRegular() {
-				return nil
-			}
-			info, err := d.Info()
-			if err != nil || info.Size() > treeSearchFileLimit {
-				return nil
-			}
-			data, err := os.ReadFile(path)
-			if err != nil || isBinaryFile(data) {
-				return nil
-			}
-			if !fn(path, rel, data) {
-				stop = true
-				return fs.SkipAll
-			}
-			return nil
-		})
-	}
-}
-
-// isBinaryFile reports whether data looks binary, having a NUL byte near its
-// start.
-func isBinaryFile(data []byte) bool {
-	n := min(len(data), 8192)
-	for _, b := range data[:n] {
-		if b == 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// truncateRunes cuts s to at most n runes, marking the cut with an ellipsis.
-func truncateRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "…"
-}
-
 // highlightSpans splits text into runs, marking each match of query with
 // the accent background.
-func highlightSpans(text, query string, opts treeSearchOptions) []ui.Span {
+func highlightSpans(text, query string, opts search.Options) []ui.Span {
 	if query == "" {
 		return []ui.Span{{Text: text}}
 	}
-	re, err := opts.compile(query)
+	re, err := opts.Compile(query)
 	if err != nil {
 		return []ui.Span{{Text: text}}
 	}
@@ -388,12 +138,12 @@ func (a *app) treeSearchBody(key paneKey, st *treePane) {
 		a.runTreeSearch(st)
 	})
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(6), s.Padding(6, 8)).Children(func() {
-		search := ui.TextInput(st.query).Search()
-		search.Label("Search")
-		search.Placeholder("Search")
-		search.Style(sheetInput, s.Background(s.Transparent), s.Width(s.Fill), s.Padding(7, 54, 7, 10))
-		search.OnSubmit(func() { a.runTreeSearch(st) })
-		search.Children(func() {
+		queryField := ui.TextInput(st.query).Search()
+		queryField.Label("Search")
+		queryField.Placeholder("Search")
+		queryField.Style(sheetInput, s.Background(s.Transparent), s.Width(s.Fill), s.Padding(7, 54, 7, 10))
+		queryField.OnSubmit(func() { a.runTreeSearch(st) })
+		queryField.Children(func() {
 			ui.Row().Style(
 				s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(4),
 				s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(0),
@@ -428,7 +178,7 @@ func (a *app) treeSearchBody(key paneKey, st *treePane) {
 		})
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				ui.For(st.results, func(g treeSearchGroup) string { return g.Path }, func(g treeSearchGroup) {
+				ui.For(st.results, func(g search.Group) string { return g.Path }, func(g search.Group) {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
 						ui.Row().Style(
 							s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center), s.Width(s.Fill), s.Padding(2, 4),
@@ -454,10 +204,10 @@ func (a *app) treeSearchBody(key paneKey, st *treePane) {
 						})
 						ui.Show(func() bool { return !st.collapsed.Has(g.Path) }, func() {
 							ui.Column().Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
-								ui.For(g.Matches, func(m treeSearchMatch) string { return m.key() }, func(m treeSearchMatch) {
+								ui.For(g.Matches, func(m search.Match) string { return m.Key() }, func(m search.Match) {
 									label := g.Rel + ":" + strconv.Itoa(m.Line+1)
 									ui.Button("").Style(pickRow, s.Padding(3, 6, 3, 26)).Label(label).Children(func() {
-										ui.Spans(highlightSpans(m.Text, m.Query, treeSearchOptions{MatchCase: m.MatchCase, Regex: m.Regex})).Style(
+										ui.Spans(highlightSpans(m.Text, m.Query, search.Options{MatchCase: m.MatchCase, Regex: m.Regex})).Style(
 											s.Font("monospace"), s.FontSize(11), s.TextColor(s.Palette.TextMuted),
 											s.Grow(1), s.MinWidth(0.01), s.MaxLines(1),
 										)
@@ -490,7 +240,7 @@ func (a *app) runTreeSearch(st *treePane) {
 	st.results.Set(nil)
 	st.searching.Set(true)
 	st.status.Set("")
-	opts := treeSearchOptions{MatchCase: st.matchCase.Peek(), Regex: st.regex.Peek()}
+	opts := search.Options{MatchCase: st.matchCase.Peek(), Regex: st.regex.Peek()}
 	go func() {
 		matches, files, err := a.backend.SearchWorkspace(roots, query, opts)
 		a.post(func() {
@@ -503,7 +253,7 @@ func (a *app) runTreeSearch(st *treePane) {
 				st.status.Set("Invalid regular expression: " + err.Error())
 				return
 			}
-			st.results.Set(groupTreeSearchMatches(matches))
+			st.results.Set(search.GroupMatches(matches))
 			if len(matches) == 0 {
 				st.status.Set("No results")
 				return
@@ -531,7 +281,7 @@ func (a *app) replaceInTreePane(st *treePane) {
 	gen := st.gen
 	st.searching.Set(true)
 	st.status.Set("")
-	opts := treeSearchOptions{MatchCase: st.matchCase.Peek(), Regex: st.regex.Peek()}
+	opts := search.Options{MatchCase: st.matchCase.Peek(), Regex: st.regex.Peek()}
 	go func() {
 		changed, matches, files, err := a.backend.ReplaceWorkspace(roots, query, replacement, opts)
 		a.post(func() {
@@ -560,7 +310,7 @@ func (a *app) replaceInTreePane(st *treePane) {
 
 // applyReplacedFile brings an open editor of a rewritten file in line with
 // its new text, unless the editor has unsaved changes of its own.
-func (a *app) applyReplacedFile(ch replacedFile) {
+func (a *app) applyReplacedFile(ch search.ReplacedFile) {
 	for _, f := range a.editors.tabsAt(ch.Path) {
 		if !f.loaded || f.State.Buffer.Modified() || len(ch.Text) > editorReadLimit {
 			continue

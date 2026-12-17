@@ -4,15 +4,13 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/turnon/gt/lsp"
+	"github.com/turnon/gt/remote"
 )
 
 // revealTarget is where a definition opens: a position of a file, and the
@@ -70,98 +68,7 @@ type languageServer struct {
 
 	// remote is the server-side language server's stand-in when the window
 	// is remote; nil for a local language server process.
-	remote *remoteLSPServer
-}
-
-// languageServerCommand is the server of a language, when it is on PATH.
-// GT_GOPLS names the gopls to run, and GT_TY the ty.
-func languageServerCommand(language string) (string, []string, bool) {
-	var command, env string
-	var args []string
-	switch language {
-	case "go":
-		command, env = "gopls", "GT_GOPLS"
-	case "python":
-		command, env, args = "ty", "GT_TY", []string{"server"}
-	default:
-		return "", nil, false
-	}
-	if v := os.Getenv(env); v != "" {
-		command = v
-	}
-	if _, err := exec.LookPath(command); err != nil {
-		return "", nil, false
-	}
-	return command, args, true
-}
-
-// languageServerHint says what to install when a language has no server.
-func languageServerHint(language string) string {
-	switch language {
-	case "go":
-		return "No language server for Go files: install gopls or set GT_GOPLS."
-	case "python":
-		return "No language server for Python files: install ty or set GT_TY."
-	}
-	return "No language server for these files."
-}
-
-// languageRoot is the root a server serves for a file: its Go module or
-// Python project, else its workspace folder.
-func languageRoot(f *editorTab, language string) string {
-	root := f.Root
-	if root == "" {
-		root = filepath.Dir(f.Path)
-	}
-	switch language {
-	case "go":
-		if module := goModuleRoot(f.Path, root); module != "" {
-			return module
-		}
-	case "python":
-		if project := pythonProjectRoot(f.Path, root); project != "" {
-			return project
-		}
-	}
-	return root
-}
-
-// pythonProjectRoot is the nearest folder above path with a Python project
-// file, inside workspace: the root ty checks the project from.
-func pythonProjectRoot(path, workspace string) string {
-	return markerRoot(path, workspace, []string{"pyproject.toml", "setup.py", "setup.cfg"})
-}
-
-// goModuleRoot is the nearest folder with a go.mod above path, inside
-// workspace.
-func goModuleRoot(path, workspace string) string {
-	return markerRoot(path, workspace, []string{"go.mod"})
-}
-
-// markerRoot is the nearest folder above path with one of markers, inside
-// workspace, or empty when there is none.
-func markerRoot(path, workspace string, markers []string) string {
-	dir := filepath.Dir(path)
-	if workspace != "" {
-		if rel, err := filepath.Rel(workspace, dir); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return ""
-		}
-	}
-	for {
-		for _, marker := range markers {
-			if info, err := os.Stat(filepath.Join(dir, marker)); err == nil && !info.IsDir() {
-				return dir
-			}
-		}
-		if workspace != "" && filepath.Clean(dir) == filepath.Clean(workspace) {
-			return ""
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return ""
-		}
-		dir = parent
-	}
+	remote *remote.LSPQueue
 }
 
 // serverFor returns the server of a file, starting it on first use, nil
@@ -177,18 +84,18 @@ func (m *languageServers) serverFor(f *editorTab) *languageServer {
 	if !ok {
 		return nil
 	}
-	command, args, ok := languageServerCommand(language)
+	command, args, ok := lsp.ServerCommand(language)
 	if !ok {
 		m.mu.Lock()
 		warned := m.warned[language]
 		m.warned[language] = true
 		m.mu.Unlock()
 		if !warned {
-			m.app.toast(languageServerHint(language))
+			m.app.toast(lsp.ServerHint(language))
 		}
 		return nil
 	}
-	root := languageRoot(f, language)
+	root := lsp.ProjectRoot(f.Path, f.Root, language)
 	key := command + "\x00" + root
 
 	m.mu.Lock()
@@ -250,7 +157,7 @@ func (m *languageServers) remoteServerFor(f *editorTab) *languageServer {
 	s := &languageServer{
 		root:     res.Root,
 		language: res.Language,
-		remote:   newRemoteLSPServer(m.app.remote, res.Session),
+		remote:   remote.NewLSPQueue(m.app.remote, res.Session),
 	}
 	m.servers[res.Session] = s
 	m.byPath[f.Path] = s
@@ -329,7 +236,7 @@ func (s *languageServer) enqueue(op func(*lsp.Client)) {
 // a while.
 func (s *languageServer) close() {
 	if s.remote != nil {
-		s.remote.close()
+		s.remote.Close()
 		return
 	}
 	s.once.Do(func() { close(s.stop) })
@@ -399,7 +306,7 @@ func (m *languageServers) syncDocument(f *editorTab) {
 	revision := snapshot.Version()
 	path := f.Path
 	if s.remote != nil {
-		s.remote.enqueue(func(rc *remoteClient, session string) {
+		s.remote.Enqueue(func(rc *remote.Client, session string) {
 			if err := rc.LSPOpen(session, path, language, text, revision); err != nil {
 				fmt.Fprintf(os.Stderr, "gt: language server %s: %v\n", path, err)
 			}
@@ -425,7 +332,7 @@ func (m *languageServers) closeDocument(f *editorTab) {
 	}
 	path := f.Path
 	if s.remote != nil {
-		s.remote.enqueue(func(rc *remoteClient, session string) {
+		s.remote.Enqueue(func(rc *remote.Client, session string) {
 			_ = rc.LSPCloseDocument(session, path)
 		})
 		return
@@ -445,7 +352,7 @@ func (m *languageServers) saveDocument(f *editorTab) {
 	path := f.Path
 	text := f.State.Buffer.Snapshot().String()
 	if s.remote != nil {
-		s.remote.enqueue(func(rc *remoteClient, session string) {
+		s.remote.Enqueue(func(rc *remote.Client, session string) {
 			_ = rc.LSPSave(session, path, text)
 		})
 		return
@@ -465,7 +372,7 @@ func (m *languageServers) complete(f *editorTab, req editor.CompletionRequest) {
 	}
 	path := f.Path
 	if s.remote != nil {
-		s.remote.enqueue(func(rc *remoteClient, session string) {
+		s.remote.Enqueue(func(rc *remote.Client, session string) {
 			res, err := rc.LSPCompletion(session, path, req.Offset, len(req.Prefix))
 			if err != nil || len(res.Items) == 0 {
 				return
@@ -580,7 +487,7 @@ func (m *languageServers) hover(f *editorTab, req editor.HoverRequest) {
 	}
 	path := f.Path
 	if s.remote != nil {
-		s.remote.enqueue(func(rc *remoteClient, session string) {
+		s.remote.Enqueue(func(rc *remote.Client, session string) {
 			res, err := rc.LSPHover(session, path, req.Offset)
 			if err != nil || res.Text == "" {
 				return
@@ -637,7 +544,7 @@ func (m *languageServers) definition(f *editorTab, key editorKey, offset int) {
 	}
 	path := f.Path
 	if s.remote != nil {
-		s.remote.enqueue(func(rc *remoteClient, session string) {
+		s.remote.Enqueue(func(rc *remote.Client, session string) {
 			res, err := rc.LSPDefinition(session, path, offset)
 			if err != nil || len(res.Locations) == 0 {
 				return
@@ -671,29 +578,12 @@ func (m *languageServers) definition(f *editorTab, key editorKey, offset int) {
 			return
 		}
 		enc := c.Encoding()
-		if definitionIsSelf(c, path, loc, offset) {
+		if lsp.DefinitionIsSelf(c, path, loc, offset) {
 			m.referencesWith(c, f, key, path, offset, enc, gen)
 			return
 		}
 		m.app.post(func() { m.app.revealDefinition(target, loc.Range.Start, enc) })
 	})
-}
-
-// definitionIsSelf reports whether a definition location is the symbol at
-// offset itself, so that going to it would not move.
-func definitionIsSelf(c *lsp.Client, path string, loc lsp.Location, offset int) bool {
-	if lsp.URIToPath(loc.URI) != path {
-		return false
-	}
-	start, ok := c.Offset(path, loc.Range.Start)
-	if !ok {
-		return false
-	}
-	end, ok := c.Offset(path, loc.Range.End)
-	if !ok {
-		return false
-	}
-	return start <= offset && offset <= end
 }
 
 // references asks where the symbol at offset is referenced, and shows the
@@ -709,7 +599,7 @@ func (m *languageServers) references(f *editorTab, key editorKey, offset int) {
 	}
 	path := f.Path
 	if s.remote != nil {
-		s.remote.enqueue(func(rc *remoteClient, session string) {
+		s.remote.Enqueue(func(rc *remote.Client, session string) {
 			refs, err := rc.LSPReferences(session, path, offset)
 			if err != nil {
 				return

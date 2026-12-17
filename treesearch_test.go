@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/turnon/gt/search"
 )
 
 // treeSearchApp makes a window with a workspace's tree beside an editor.
@@ -149,7 +151,7 @@ func TestTreeSearchAndReplace(t *testing.T) {
 
 // Matches of the same file show under one file heading, in order.
 func TestTreeSearchGroupsMatchesByFile(t *testing.T) {
-	groups := groupTreeSearchMatches([]treeSearchMatch{
+	groups := search.GroupMatches([]search.Match{
 		{Path: "/a.go", Rel: "a.go", Line: 0},
 		{Path: "/b.go", Rel: "b.go", Line: 1},
 		{Path: "/a.go", Rel: "a.go", Line: 4},
@@ -164,7 +166,7 @@ func TestTreeSearchGroupsMatchesByFile(t *testing.T) {
 
 // Matched words are split into highlighted spans.
 func TestHighlightSpansMarksMatches(t *testing.T) {
-	spans := highlightSpans("a needle and needle", "needle", treeSearchOptions{MatchCase: true})
+	spans := highlightSpans("a needle and needle", "needle", search.Options{MatchCase: true})
 	if len(spans) != 4 || spans[1].Text != "needle" || spans[3].Text != "needle" {
 		t.Fatalf("spans = %+v", spans)
 	}
@@ -180,19 +182,19 @@ func TestTreeSearchOptions(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "one.txt"), []byte("Needle\nneedle\nabc123\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	matches, _, err := searchWorkspace([]string{dir}, "needle", treeSearchOptions{})
+	matches, _, err := search.Search([]string{dir}, "needle", search.Options{})
 	if err != nil || len(matches) != 2 {
 		t.Fatalf("case-insensitive matches = %d, err %v, want 2", len(matches), err)
 	}
-	matches, _, err = searchWorkspace([]string{dir}, "needle", treeSearchOptions{MatchCase: true})
+	matches, _, err = search.Search([]string{dir}, "needle", search.Options{MatchCase: true})
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("case-sensitive matches = %d, err %v, want 1", len(matches), err)
 	}
-	matches, _, err = searchWorkspace([]string{dir}, `\d+`, treeSearchOptions{Regex: true})
+	matches, _, err = search.Search([]string{dir}, `\d+`, search.Options{Regex: true})
 	if err != nil || len(matches) != 1 {
 		t.Fatalf("regex matches = %d, err %v, want 1", len(matches), err)
 	}
-	if _, _, err := searchWorkspace([]string{dir}, "(", treeSearchOptions{Regex: true}); err == nil {
+	if _, _, err := search.Search([]string{dir}, "(", search.Options{Regex: true}); err == nil {
 		t.Error("invalid regular expression did not fail")
 	}
 

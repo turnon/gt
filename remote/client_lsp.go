@@ -1,84 +1,84 @@
-package main
+package remote
 
 import (
 	"sync"
 )
 
-// remoteClient's language server operations. The server owns the actual
+// Client's language server operations. The server owns the actual
 // language server process and its document state; the client keeps the
 // editor logic and calls these in the order its queue asks.
-func (rc *remoteClient) PrepareLSP(path, workspace string) (lspPrepareResult, error) {
-	var res lspPrepareResult
+func (rc *Client) PrepareLSP(path, workspace string) (LSPPrepareResult, error) {
+	var res LSPPrepareResult
 	err := rc.conn.call("lsp_prepare", lspPrepareParams{Path: path, Workspace: workspace}, &res)
 	return res, err
 }
 
-func (rc *remoteClient) LSPOpen(session, path, languageID, text string, revision uint64) error {
+func (rc *Client) LSPOpen(session, path, languageID, text string, revision uint64) error {
 	return rc.conn.call("lsp_open", lspOpenParams{
 		Session: session, Path: path, LanguageID: languageID, Text: text, Revision: revision,
 	}, nil)
 }
 
-func (rc *remoteClient) LSPCloseDocument(session, path string) error {
+func (rc *Client) LSPCloseDocument(session, path string) error {
 	return rc.conn.call("lsp_close_document", lspPathParams{Session: session, Path: path}, nil)
 }
 
-func (rc *remoteClient) LSPSave(session, path, text string) error {
+func (rc *Client) LSPSave(session, path, text string) error {
 	return rc.conn.call("lsp_save", lspSaveParams{Session: session, Path: path, Text: text}, nil)
 }
 
-func (rc *remoteClient) LSPCompletion(session, path string, offset, prefixLen int) (lspCompletionResult, error) {
-	var res lspCompletionResult
+func (rc *Client) LSPCompletion(session, path string, offset, prefixLen int) (LSPCompletionResult, error) {
+	var res LSPCompletionResult
 	err := rc.conn.call("lsp_completion", lspPositionParams{
 		Session: session, Path: path, Offset: offset, PrefixLen: prefixLen,
 	}, &res)
 	return res, err
 }
 
-func (rc *remoteClient) LSPHover(session, path string, offset int) (lspHoverResult, error) {
-	var res lspHoverResult
+func (rc *Client) LSPHover(session, path string, offset int) (LSPHoverResult, error) {
+	var res LSPHoverResult
 	err := rc.conn.call("lsp_hover", lspPositionParams{
 		Session: session, Path: path, Offset: offset,
 	}, &res)
 	return res, err
 }
 
-func (rc *remoteClient) LSPDefinition(session, path string, offset int) (lspDefinitionResult, error) {
-	var res lspDefinitionResult
+func (rc *Client) LSPDefinition(session, path string, offset int) (LSPDefinitionResult, error) {
+	var res LSPDefinitionResult
 	err := rc.conn.call("lsp_definition", lspPositionParams{
 		Session: session, Path: path, Offset: offset,
 	}, &res)
 	return res, err
 }
 
-func (rc *remoteClient) LSPReferences(session, path string, offset int) (lspReferencesResult, error) {
-	var res lspReferencesResult
+func (rc *Client) LSPReferences(session, path string, offset int) (LSPReferencesResult, error) {
+	var res LSPReferencesResult
 	err := rc.conn.call("lsp_references", lspPositionParams{
 		Session: session, Path: path, Offset: offset,
 	}, &res)
 	return res, err
 }
 
-func (rc *remoteClient) LSPClose(session string) {
+func (rc *Client) LSPClose(session string) {
 	_ = rc.conn.notify("lsp_close", lspSessionParams{Session: session})
 }
 
-// remoteLSPServer serializes a remote language server's operations, as the
+// LSPQueue serializes a remote language server's operations, as the
 // local languageServer's queue does, so a document opens before it is asked
 // about and changes after it opened.
-type remoteLSPServer struct {
-	rc      *remoteClient
+type LSPQueue struct {
+	rc      *Client
 	session string
 
 	mu    sync.Mutex
-	queue []func(*remoteClient, string)
+	queue []func(*Client, string)
 	wake  chan struct{}
 	stop  chan struct{}
 	once  sync.Once
 }
 
-func newRemoteLSPServer(rc *remoteClient, session string) *remoteLSPServer {
-	r := &remoteLSPServer{
+func NewLSPQueue(rc *Client, session string) *LSPQueue {
+	r := &LSPQueue{
 		rc:      rc,
 		session: session,
 		wake:    make(chan struct{}, 1),
@@ -88,7 +88,7 @@ func newRemoteLSPServer(rc *remoteClient, session string) *remoteLSPServer {
 	return r
 }
 
-func (r *remoteLSPServer) enqueue(op func(*remoteClient, string)) {
+func (r *LSPQueue) Enqueue(op func(*Client, string)) {
 	if r == nil || op == nil {
 		return
 	}
@@ -101,7 +101,7 @@ func (r *remoteLSPServer) enqueue(op func(*remoteClient, string)) {
 	}
 }
 
-func (r *remoteLSPServer) run() {
+func (r *LSPQueue) run() {
 	for {
 		select {
 		case <-r.stop:
@@ -122,7 +122,7 @@ func (r *remoteLSPServer) run() {
 	}
 }
 
-func (r *remoteLSPServer) close() {
+func (r *LSPQueue) Close() {
 	if r == nil {
 		return
 	}

@@ -14,8 +14,12 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/turnon/gt/backend"
 	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
+	"github.com/turnon/gt/remote"
+
+	"github.com/turnon/gt/git"
 )
 
 // config is everything the command line decides.
@@ -45,8 +49,8 @@ type app struct {
 	// backend reads files, git state and search results, locally or on the
 	// server this window is connected to. remote is the connection in remote
 	// mode, nil for a local window.
-	backend backend
-	remote  *remoteClient
+	backend backend.Backend
+	remote  *remote.Client
 
 	// defaultPath is the folder gt was started in, which the conversation
 	// falls back to when no tab is open.
@@ -98,7 +102,7 @@ type app struct {
 	// refresh's, which those would put back. heads is, per workspace root,
 	// the HEAD the editors open under it last read the base their gutter
 	// marks changes against: a commit moves it, and their base with it.
-	gitStatus *ui.Signal[map[string]fileChange]
+	gitStatus *ui.Signal[map[string]git.Change]
 	gitGen    int
 	heads     map[string]*headAt
 
@@ -213,7 +217,7 @@ func newApp(cfg config) *app {
 	configPath := cfg.configFile()
 	a := &app{
 		cfg:                   cfg,
-		backend:               localBackend{},
+		backend:               backend.Local{},
 		autoStart:             true,
 		md:                    markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
 		agents:                map[paneKey]*pi.Agent{},
@@ -251,7 +255,7 @@ func newApp(cfg config) *app {
 		workspaceRoots:        ui.NewSignalFunc[[]*fileNode](nil, nil),
 		filesExpanded:         ui.NewSet[string](),
 		fileSel:               ui.NewSignal(""),
-		gitStatus:             ui.NewSignalFunc[map[string]fileChange](map[string]fileChange{}, nil),
+		gitStatus:             ui.NewSignalFunc[map[string]git.Change](map[string]git.Change{}, nil),
 		watches:               map[string]*workspaceWatch{},
 		pending:               ui.NewSignal[*uiAsk](nil),
 	}
@@ -538,23 +542,6 @@ func (a *app) onPaneClosed(key paneKey, workspace string) {
 // the server, whose folders those are.
 func (a *app) resolveWorkspace(input string) (string, error) {
 	return a.backend.ResolveWorkspace(input)
-}
-
-// resolveWorkspace turns the folder typed in gt's new-tab panel into a
-// workspace ID: its normalized, existing folder path.
-func resolveWorkspace(input string) (string, error) {
-	path := normalizeWorkspacePath(input)
-	if path == "" {
-		return "", fmt.Errorf("Choose a folder for the workspace.")
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", fmt.Errorf("cannot use %s: %v", path, err)
-	}
-	if !info.IsDir() {
-		return "", fmt.Errorf("%s is not a folder", path)
-	}
-	return path, nil
 }
 
 // stopAgent forgets an agent and closes its pi process off the main thread.
