@@ -131,6 +131,59 @@ func TestStreamedEventsRender(t *testing.T) {
 	}
 }
 
+func TestHeaderStatsRefreshDuringTurn(t *testing.T) {
+	a := newTestApp()
+	g := testAgent(a)
+	calls := 0
+	g.Exec = func(cmdType string, fields map[string]any, done func(*pi.Response, error)) {
+		if cmdType != "get_session_stats" {
+			if done != nil {
+				done(okResponse(cmdType, nil), nil)
+			}
+			return
+		}
+		calls++
+		total := calls * 1000
+		done(okResponse(cmdType, map[string]any{
+			"tokens": map[string]any{"total": total},
+			"contextUsage": map[string]any{
+				"tokens": total, "contextWindow": 10000, "percent": calls * 10,
+			},
+		}), nil)
+	}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+
+	// A user message updates context usage before the assistant answers.
+	g.HandleEvent(pi.Event{Type: "message_end", Message: raw(map[string]any{
+		"role": "user", "content": "Hello",
+	})})
+	tt.Frame()
+	if !tt.HasText("1.0k · 10% ctx") {
+		t.Errorf("header did not show updated usage after user message: %q", tt.Texts())
+	}
+
+	// Each assistant message refreshes the stats while the turn is still running,
+	// without waiting for agent_settled.
+	g.HandleEvent(pi.Event{Type: "message_end", Message: raw(map[string]any{
+		"role":       "assistant",
+		"content":    []map[string]any{{"type": "text", "text": "Working"}},
+		"stopReason": "toolUse",
+		"usage": map[string]any{
+			"input": 10, "output": 2, "totalTokens": 12,
+			"cost": map[string]any{"total": 0.001},
+		},
+	})})
+	tt.Frame()
+	if !tt.HasText("2.0k · 20% ctx") {
+		t.Errorf("header did not show updated usage before run settled: %q", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
+
 func TestStatsCommandOpensDialog(t *testing.T) {
 	a := newTestApp()
 	testAgent(a).Exec = func(cmdType string, fields map[string]any, done func(*pi.Response, error)) {

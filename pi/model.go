@@ -165,6 +165,10 @@ func (g *Agent) HandleEvent(ev Event) {
 
 	case "message_end":
 		g.handleMessageEnd(ev)
+		// Each completed message (user, assistant, tool result) changes the
+		// session totals and context estimate, so refresh the header now rather
+		// than waiting for the whole run to settle.
+		g.refreshStats()
 
 	case "tool_execution_start":
 		e := g.toolEntry(ev.ToolCallID)
