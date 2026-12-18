@@ -21,9 +21,8 @@ picker.
 │                    │  ✓ read  rpc.go                0.8s     │
 │                    │  — 3.4s · 1.2k tokens · $0.0023         │
 │                    │ [                                ] [Send]│
-├────────────────────┴─────────────────────────────────────────┤
-│ Sonnet 4.5  thinking: high  Fix the…                12k      │
-└──────────────────────────────────────────────────────────────┘
+│                    │ Sonnet 4.5  thinking: high          12k  │
+└────────────────────┴─────────────────────────────────────────┘
 ```
 
 ## Requirements
@@ -272,24 +271,24 @@ a Windows server reports them as unsupported.
   the current run instead of rejecting the message. Each conversation pane
   has its own composer, history, session, and agent, started from the tab's
   workspace folder; `⌘M`, `⌘⇧M`, and `⌘N` act on the active
-  tab's first conversation, and a status-bar sheet speaks for the pane that
-  raised it.
-- **Model and thinking** are chips in the conversation pane's status bar,
-  below its prompt.
-  Either raises a sheet from the bottom, as wide as the status bar and
-  with square corners, listing the choices with the current one checked;
-  choosing an entry switches to it and closes the sheet. The model sheet
+  tab's first conversation, and a pane's menu speaks for the pane that
+  raised it. Model, thinking, and context stats sit under the input
+  box, outside the composer's border.
+- **Model and thinking** are chips under the input box, outside it.
+  Either raises a menu above the composer, as wide as the pane and with
+  square corners, listing the choices with the current one checked;
+  choosing an entry switches to it and closes the menu. The model menu
   has a field to filter by name (blank lists everything) and lists what
   pi reports through `get_available_models`, with the models declared in
   pi's `models.json` (`$PI_CODING_AGENT_DIR/models.json`, or
-  `~/.pi/agent/models.json`) first; the thinking sheet lists the levels
+  `~/.pi/agent/models.json`) first; the thinking menu lists the levels
   from `get_available_thinking_levels`, with no filter. `⌘M` and `⌘⇧M`
   open the full choosers from anywhere.
-- **Session** button (status bar): shows the first prompt of the current
-  session and raises a panel from the bottom, like the model and thinking
-  panels, listing this project's saved pi sessions, newest first, with the
-  current one checked and a row to start another. Choosing one switches pi
-  to it and redraws its history. Sessions come from pi's session directory
+- **Session** button (conversation header): shows the first prompt of the
+  current session and raises a menu below the header, listing this
+  project's saved pi sessions, newest first, with the current one checked
+  and a row to start another. Choosing one switches pi to it and redraws
+  its history. Sessions come from pi's session directory
   (`$PI_CODING_AGENT_SESSION_DIR`, or
   `$PI_CODING_AGENT_DIR/sessions/<cwd>` under `~/.pi/agent` by default), so
   `-no-session` leaves only the New session row. Rename and stats come from pi. `⌘N` starts a new session and
@@ -297,9 +296,10 @@ a Windows server reports them as unsupported.
 - **Transcript.** Assistant text is Markdown streamed as tokens arrive.
   Thinking blocks are collapsed by default; tool calls show their arguments,
   status, duration, and an expandable output. A summary line ends each run.
-- **Status bar.** Each conversation pane has its own, under the prompt: model
-  and thinking chips, the current session (its first prompt), working/queued
-  state, extension status entries, and token, cost, and context-window stats.
+- **Conversation header.** Each conversation pane's header shows the
+  current session (its first prompt), working/queued state, extension status
+  entries, and any fatal error. Model, thinking, and token, cost, and
+  context-window stats sit under the input box, outside its border.
 - **Notifications** from extensions appear as toasts. `select`, `confirm`,
   `input`, and `editor` requests open a modal dialog and are always answered,
   including when the window closes.

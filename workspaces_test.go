@@ -169,7 +169,7 @@ func TestTreePaneListsWorkspaceFiles(t *testing.T) {
 	}
 }
 
-func TestStatusBarOrdersModelThinkingSessionStats(t *testing.T) {
+func TestConversationControlsUnderComposerAndSessionInHeader(t *testing.T) {
 	a := newTestApp()
 	testAgent(a).ModelLabel.Set("Sonnet 4.5")
 	testAgent(a).Thinking.Set("high")
@@ -184,14 +184,16 @@ func TestStatusBarOrdersModelThinkingSessionStats(t *testing.T) {
 	for i, label := range []string{"Model", "Thinking", "Session", "1.2k tokens · 12% context"} {
 		r, ok := tt.Find(label)
 		if !ok {
-			t.Fatalf("status bar missing %q in %q", label, tt.Texts())
+			t.Fatalf("conversation controls missing %q in %q", label, tt.Texts())
 		}
 		at[i] = r
 	}
-	for i := 1; i < len(at); i++ {
-		if at[i].X < at[i-1].X {
-			t.Errorf("status bar out of order: %v", at)
-		}
+	model, thinking, session, stats := at[0], at[1], at[2], at[3]
+	if session.Y >= model.Y || session.Y >= thinking.Y || session.Y >= stats.Y {
+		t.Errorf("session stays in the header while model, thinking, and stats sit under the composer: %v", at)
+	}
+	if model.X >= thinking.X || thinking.X >= stats.X {
+		t.Errorf("composer controls out of order: %v", at)
 	}
 	if !tt.HasText("Fix the parser") {
 		t.Errorf("session button does not show its first prompt: %q", tt.Texts())

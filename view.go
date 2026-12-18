@@ -83,6 +83,7 @@ var (
 	composerWrap     = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
 	composerBox      = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Palette.Surface))
 	composerRow      = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill))
+	composerFooter   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Width(s.Fill), s.MinWidth(0), s.Padding(4, 10, 0, 2))
 	inputStyle       = s.Of(s.Grow(1), s.MinHeight(0), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
 	statusChip       = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(0), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
 	pickRow          = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
@@ -207,10 +208,9 @@ func (a *app) treeTags(key paneKey) {
 	})
 }
 
-// conversationHeader is the status bar of a conversation pane's agent, so
-// that the next turn is aimed from the top of the pane. The model,
-// thinking, and session menus open below it, from the top of the
-// sub-window.
+// conversationHeader is the header of a conversation pane: its session,
+// state, and the menu that switches sessions. The session menu opens below
+// it, from the top of the sub-window.
 func (a *app) conversationHeader(key paneKey) {
 	g := a.agentAt(key)
 	ui.Row().Style(statusRow).Children(func() {
@@ -220,9 +220,9 @@ func (a *app) conversationHeader(key paneKey) {
 
 // conversationBody makes one conversation sub-window. Each talks to its
 // own pi agent, started in the workspace folder of the tab that shows it.
-func (a *app) conversationBody(key paneKey) {
+func (a *app) conversationBody(key paneKey, pane ui.Element) {
 	g := a.agentAt(key)
-	a.paneBody(g)
+	a.paneBody(g, key, pane)
 	// Starting writes signals, so it goes through the main thread after the
 	// pane is made.
 	if a.autoStart {
@@ -599,47 +599,62 @@ func (a *app) widgetArea(g *pi.Agent) {
 	})
 }
 
-func (a *app) composerArea(g *pi.Agent) {
+func (a *app) composerArea(g *pi.Agent, key paneKey, pane ui.Element) {
+	var footer ui.Element
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(composerWrap).Children(func() {
-			ui.Column().Style(composerBox).Children(func() {
-				ui.Row().Style(composerRow).Children(func() {
-					area := ui.TextArea(g.Input).
-						Lines(1, 8).
-						OnSubmit(g.Submit)
-					area.Style(inputStyle)
-					area.Label("Message")
-					area.Focus()
-					a.composers[g] = area
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(860)).Children(func() {
+				ui.Column().Style(composerBox).Children(func() {
+					ui.Row().Style(composerRow).Children(func() {
+						area := ui.TextArea(g.Input).
+							Lines(1, 8).
+							OnSubmit(g.Submit)
+						area.Style(inputStyle)
+						area.Label("Message")
+						area.Focus()
+						a.composers[g] = area
 
-					ui.Show(g.Busy, func() {
-						ui.Button("Stop").Tooltip("Abort the running turn").OnClick(g.Abort)
+						ui.Show(g.Busy, func() {
+							ui.Button("Stop").Tooltip("Abort the running turn").OnClick(g.Abort)
+						})
+						ui.PrimaryButton("Send").
+							Disabled(func() bool { return strings.TrimSpace(g.Input.Get()) == "" }).
+							OnClick(g.Submit)
 					})
-					ui.PrimaryButton("Send").
-						Disabled(func() bool { return strings.TrimSpace(g.Input.Get()) == "" }).
-						OnClick(g.Submit)
+				})
+				// Model, thinking, and context stats sit outside the box,
+				// under the input, where the next turn is aimed.
+				footer = ui.Row().Style(composerFooter)
+				footer.Children(func() {
+					a.modelSelector(g)
+					a.thinkingSelector(g)
+					ui.Spacer()
+					ui.Text(func() string { return g.Stats.Get().Line() }).Style(small, s.NoShrink(true))
 				})
 			})
 		})
 	})
+	sh := a.sheetsAt(key)
+	a.modelSheet(g, footer, pane, sh.model, sh.query)
+	a.thinkingSheet(g, footer, pane, sh.thinking)
 }
 
 // paneBody draws the conversation: the transcript, the widgets, and the
-// composer of this pane's agent. Its status bar is in the pane's header.
-func (a *app) paneBody(g *pi.Agent) {
+// composer of this pane's agent. Its header holds the session and state.
+func (a *app) paneBody(g *pi.Agent, key paneKey, pane ui.Element) {
 	a.body(g)
 	a.widgetArea(g)
-	a.composerArea(g)
+	a.composerArea(g, key, pane)
 }
 
-// modelSelector is the status bar's model button: it raises the model
-// menu below the header.
+// modelSelector is the composer's model button: it raises the model menu
+// above the input.
 func (a *app) modelSelector(g *pi.Agent) {
 	ui.Button(g.ModelLabel).Style(statusChip).Label("Model").Tooltip("Switch model (⌘M)").OnClick(g.ShowModelSheet)
 }
 
-// thinkingSelector is the status bar's thinking button: it raises the
-// thinking menu below the header.
+// thinkingSelector is the composer's thinking button: it raises the
+// thinking menu above the input.
 func (a *app) thinkingSelector(g *pi.Agent) {
 	ui.Button(func() string {
 		if t := g.Thinking.Get(); t != "" {
@@ -649,8 +664,8 @@ func (a *app) thinkingSelector(g *pi.Agent) {
 	}).Style(statusChip).Label("Thinking").Tooltip("Thinking level (⌘⇧M)").OnClick(g.ShowThinkingSheet)
 }
 
-// sessionSelector is the status bar's session button: it names the session
-// in use and raises the session menu below the header.
+// sessionSelector is the header's session button: it names the session in
+// use and raises the session menu below the header.
 func (a *app) sessionSelector(g *pi.Agent) {
 	ui.Button(func() string { return g.CurrentSessionTitle() }).
 		Style(statusChip, s.MaxWidth(280)).
@@ -659,15 +674,10 @@ func (a *app) sessionSelector(g *pi.Agent) {
 		OnClick(g.ShowSessionSheet)
 }
 
-// statusArea fills a conversation pane's header: the status bar of its
-// agent, moved to the top of the sub-window so a turn is aimed there. The
-// agent's state takes the room left, and the stats keep their room.
+// statusArea fills a conversation pane's header: its session, and the
+// agent's state taking the room left. Model, thinking, and context stats
+// are under the composer instead.
 func (a *app) statusArea(g *pi.Agent) {
-	// Model and thinking lead the status bar, so a turn can be aimed
-	// without reaching back into the composer; the session follows, with
-	// its first prompt as its name.
-	a.modelSelector(g)
-	a.thinkingSelector(g)
 	a.sessionSelector(g)
 	ui.Text(func() string {
 		var parts []string
@@ -695,7 +705,6 @@ func (a *app) statusArea(g *pi.Agent) {
 	ui.Show(func() bool { return g.Fatal.Get() != "" }, func() {
 		ui.Text(g.Fatal).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.NoShrink(true), s.MaxLines(1))
 	})
-	ui.Text(func() string { return g.Stats.Get().Line() }).Style(small, s.NoShrink(true))
 }
 
 // sheetItem is one choice in a menu: its main label, some detail on the
@@ -708,7 +717,7 @@ type sheetItem struct {
 	choose  func()
 }
 
-// menuWidth is how wide a conversation header's menu is: as wide as the
+// menuWidth is how wide a conversation pane's menu is: as wide as the
 // sub-window lets it be, so a session's name and detail fit, and never past
 // the sub-window's edges.
 func menuWidth(pane ui.Element) float32 {
@@ -718,24 +727,27 @@ func menuWidth(pane ui.Element) float32 {
 	return 360
 }
 
-// menuRoom is the height a conversation header's menu has: from the header
-// down to the sub-window's bottom, less a margin, and never too short to
-// show anything.
-func menuRoom(pane, header ui.Element) float32 {
-	pr, hr := pane.LayoutBounds(), header.LayoutBounds()
-	if pr.H <= 0 || hr.H <= 0 {
+// menuRoom is the height a conversation pane's menu has on side: from the
+// anchor to that edge of the sub-window, less a margin, and never too short
+// to show anything.
+func menuRoom(pane, anchor ui.Element, side ui.Side) float32 {
+	pr, ar := pane.LayoutBounds(), anchor.LayoutBounds()
+	if pr.H <= 0 || ar.H <= 0 {
 		return 360
 	}
-	return max(pr.Y+pr.H-(hr.Y+hr.H)-12, 96)
+	if side == ui.SideTop {
+		return max(ar.Y-pr.Y-12, 96)
+	}
+	return max(pr.Y+pr.H-(ar.Y+ar.H)-12, 96)
 }
 
-// paneMenuPanel raises one of a conversation header's menus below the
-// header: the panel opens from the top of the sub-window, and no wider or
-// taller than the sub-window lets it be. A nil query leaves the filter out;
-// given one, a field over the list filters it by name.
-func (a *app) paneMenuPanel(anchor, pane ui.Element, open *ui.Signal[bool], query *ui.Signal[string], title, placeholder, filterLabel string, items func() []sheetItem) {
+// paneMenuPanel raises one of a conversation pane's menus on side of the
+// anchor: the panel stays inside the sub-window it is raised in, and no
+// wider or taller than the sub-window lets it be. A nil query leaves the
+// filter out; given one, a field over the list filters it by name.
+func (a *app) paneMenuPanel(anchor, pane ui.Element, side ui.Side, open *ui.Signal[bool], query *ui.Signal[string], title, placeholder, filterLabel string, items func() []sheetItem) {
 	ui.Popover(anchor, open, func(panel ui.Element) {
-		room := menuRoom(pane, anchor)
+		room := menuRoom(pane, anchor, side)
 		panel.Label(title)
 		panel.Style(menuPanel, s.Width(menuWidth(pane)), s.MaxHeight(room))
 
@@ -747,6 +759,12 @@ func (a *app) paneMenuPanel(anchor, pane ui.Element, open *ui.Signal[bool], quer
 			filter.Label(filterLabel)
 			filter.Focus()
 			listHeight = room - 130
+		}
+		// The list takes its content's height at most, and never more than
+		// 70% of the sub-window, so a long list leaves the panes around it
+		// in view.
+		if h := pane.LayoutBounds().H; h > 0 {
+			listHeight = min(listHeight, 0.7*h)
 		}
 
 		matches := ui.NewMemoFunc(func() []sheetItem {
@@ -775,7 +793,7 @@ func (a *app) paneMenuPanel(anchor, pane ui.Element, open *ui.Signal[bool], quer
 			hint = "Type to filter · " + hint
 		}
 		ui.Text(hint).Style(small)
-	}, ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4})
+	}, ui.Placement{Side: side, Align: s.Start, Offset: 4})
 }
 
 // choiceRow is one choice in a menu, marked when it is the current one.
@@ -819,10 +837,10 @@ func filterSheetItems(items []sheetItem, query string) []sheetItem {
 	return matches
 }
 
-// modelSheet raises the model menu below a conversation pane's header,
-// with the models models.json declares first.
+// modelSheet raises the model menu above the composer's model chip, with
+// the models models.json declares first.
 func (a *app) modelSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool], query *ui.Signal[string]) {
-	a.paneMenuPanel(anchor, pane, open, query, "Switch model", "Filter models…", "Filter models", func() []sheetItem {
+	a.paneMenuPanel(anchor, pane, ui.SideTop, open, query, "Switch model", "Filter models…", "Filter models", func() []sheetItem {
 		models := g.Models.Get()
 		current := g.ModelKey.Get()
 		items := make([]sheetItem, 0, len(models))
@@ -840,10 +858,11 @@ func (a *app) modelSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[b
 	})
 }
 
-// thinkingSheet raises the thinking-level menu below a conversation pane's
-// header for the current model: the levels are few, so it has no filter.
+// thinkingSheet raises the thinking-level menu above the composer's
+// thinking chip for the current model: the levels are few, so it has no
+// filter.
 func (a *app) thinkingSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
-	a.paneMenuPanel(anchor, pane, open, nil, "Thinking level", "", "", func() []sheetItem {
+	a.paneMenuPanel(anchor, pane, ui.SideTop, open, nil, "Thinking level", "", "", func() []sheetItem {
 		levels := g.ThinkingLevels.Get()
 		current := g.Thinking.Get()
 		items := make([]sheetItem, 0, len(levels))
@@ -864,7 +883,7 @@ func (a *app) thinkingSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signa
 // this project's saved sessions, newest first, with the one in use marked,
 // and a row to start another.
 func (a *app) sessionSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
-	a.paneMenuPanel(anchor, pane, open, nil, "Switch session", "", "", func() []sheetItem {
+	a.paneMenuPanel(anchor, pane, ui.SideBottom, open, nil, "Switch session", "", "", func() []sheetItem {
 		list := g.Sessions.Get()
 		id, path := g.SessionID.Get(), g.SessionPath.Get()
 		items := make([]sheetItem, 0, len(list)+1)

@@ -29,13 +29,13 @@ type PaneRef struct {
 // Kind describes one kind of pane an application can place in a layout. The
 // layout draws the pane's column and chrome, then calls Header while the
 // pane's header bar is current, Decorate after the bar is made, and Body
-// while the pane's column is current.
+// with the pane's column while it is current.
 type Kind struct {
 	Name     string
 	Label    string
 	Header   func(s *Layout, key Key)
 	Decorate func(s *Layout, key Key, bar, pane ui.Element)
-	Body     func(s *Layout, key Key)
+	Body     func(s *Layout, key Key, pane ui.Element)
 }
 
 // Options configures a Layout: where its configuration lives, the layouts it

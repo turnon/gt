@@ -190,7 +190,7 @@ func (s *Layout) Pane(tabID int, node Node) {
 		case node.Type == PaneNew:
 			s.choosePaneBody(key)
 		case ok && kind.Body != nil:
-			kind.Body(s, key)
+			kind.Body(s, key, el)
 		case !ok:
 			ui.Text("Unknown sub-window type.").Style(emptySub)
 		}

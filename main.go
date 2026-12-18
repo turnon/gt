@@ -410,7 +410,7 @@ func (a *app) paneOf(g *pi.Agent) (paneKey, bool) {
 	return paneKey{}, false
 }
 
-// sheetKind names one of a conversation header's menus.
+// sheetKind names one of a conversation pane's menus.
 type sheetKind int
 
 const (
@@ -419,7 +419,7 @@ const (
 	sheetSession
 )
 
-// openSheet raises one of a conversation header's menus, and closes the
+// openSheet raises one of a conversation pane's menus, and closes the
 // others, so that one shows at a time.
 func (a *app) openSheet(g *pi.Agent, kind sheetKind) {
 	key, ok := a.paneOf(g)
@@ -451,7 +451,7 @@ func (a *app) paneKinds() []layout.Kind {
 			Header: func(s *layout.Layout, key layout.Key) {
 				a.treeTags(key)
 			},
-			Body: func(s *layout.Layout, key layout.Key) {
+			Body: func(s *layout.Layout, key layout.Key, pane ui.Element) {
 				a.treePaneBody(key)
 			},
 		},
@@ -464,12 +464,10 @@ func (a *app) paneKinds() []layout.Kind {
 			Decorate: func(s *layout.Layout, key layout.Key, bar, paneEl ui.Element) {
 				g := a.agentAt(key)
 				sh := a.sheetsAt(key)
-				a.modelSheet(g, bar, paneEl, sh.model, sh.query)
-				a.thinkingSheet(g, bar, paneEl, sh.thinking)
 				a.sessionSheet(g, bar, paneEl, sh.session)
 			},
-			Body: func(s *layout.Layout, key layout.Key) {
-				a.conversationBody(key)
+			Body: func(s *layout.Layout, key layout.Key, pane ui.Element) {
+				a.conversationBody(key, pane)
 			},
 		},
 		{
@@ -478,7 +476,7 @@ func (a *app) paneKinds() []layout.Kind {
 			Header: func(s *layout.Layout, key layout.Key) {
 				a.editorTags(key)
 			},
-			Body: func(s *layout.Layout, key layout.Key) {
+			Body: func(s *layout.Layout, key layout.Key, pane ui.Element) {
 				a.editorBody(key)
 				a.editorDiffLayer(key)
 				a.editorReferencesLayer(key)
@@ -487,7 +485,7 @@ func (a *app) paneKinds() []layout.Kind {
 		{
 			Name:  paneTerminal,
 			Label: "Terminal",
-			Body: func(s *layout.Layout, key layout.Key) {
+			Body: func(s *layout.Layout, key layout.Key, pane ui.Element) {
 				a.terminalBody(key)
 			},
 		},

@@ -161,7 +161,7 @@ func TestHeaderStatsRefreshDuringTurn(t *testing.T) {
 	})})
 	tt.Frame()
 	if !tt.HasText("1.0k · 10% ctx") {
-		t.Errorf("header did not show updated usage after user message: %q", tt.Texts())
+		t.Errorf("composer did not show updated usage after user message: %q", tt.Texts())
 	}
 
 	// Each assistant message refreshes the stats while the turn is still running,
@@ -177,7 +177,7 @@ func TestHeaderStatsRefreshDuringTurn(t *testing.T) {
 	})})
 	tt.Frame()
 	if !tt.HasText("2.0k · 20% ctx") {
-		t.Errorf("header did not show updated usage before run settled: %q", tt.Texts())
+		t.Errorf("composer did not show updated usage before run settled: %q", tt.Texts())
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once at %v", u)
@@ -379,12 +379,12 @@ func TestStatusModelChipOpensMenuAndFilters(t *testing.T) {
 	}
 	chip, ok := tt.Find("Model")
 	if !ok {
-		t.Fatalf("no model chip in the header: %q", tt.Texts())
+		t.Fatalf("no model chip in the composer: %q", tt.Texts())
 	}
-	if r, ok := tt.Find("Filter models"); !ok || r.Y <= chip.Y || r.X < pane.Bounds.X || r.X+r.W > pane.Bounds.X+pane.Bounds.W {
-		t.Errorf("the model menu is not below the header inside the sub-window: %v in %v", r, pane.Bounds)
+	if r, ok := tt.Find("Filter models"); !ok || r.Y+r.H > chip.Y || r.X < pane.Bounds.X || r.X+r.W > pane.Bounds.X+pane.Bounds.W {
+		t.Errorf("the model menu is not above the composer chip inside the sub-window: %v in %v", r, pane.Bounds)
 	}
-	if r, ok := tt.Find("Type to filter · Esc to close"); !ok || r.Y+r.H > pane.Bounds.Y+pane.Bounds.H {
+	if r, ok := tt.Find("Type to filter · Esc to close"); !ok || r.Y < pane.Bounds.Y || r.Y+r.H > chip.Y {
 		t.Errorf("the model menu leaves its sub-window: %v in %v", r, pane.Bounds)
 	}
 
@@ -422,12 +422,12 @@ func TestStatusModelChipOpensMenuAndFilters(t *testing.T) {
 		t.Errorf("menu still open: %q", tt.Texts())
 	}
 	if !tt.HasText("Opus 4.1") {
-		t.Errorf("status bar does not show the model: %q", tt.Texts())
+		t.Errorf("composer does not show the model: %q", tt.Texts())
 	}
 }
 
-// settle runs frames until nothing animates, as a menu opening from a
-// header takes a moment to arrive and leave.
+// settle runs frames until nothing animates, as a menu takes a moment to
+// arrive and leave.
 func settle(tt *ui.Tester) {
 	for tt.Animating() {
 		tt.Frame()
@@ -461,10 +461,10 @@ func TestStatusThinkingChipOpensMenuAndPicks(t *testing.T) {
 	}
 	chip, ok := tt.Find("Thinking")
 	if !ok {
-		t.Fatalf("no thinking chip in the header: %q", tt.Texts())
+		t.Fatalf("no thinking chip in the composer: %q", tt.Texts())
 	}
-	if r, ok := tt.Find("Thinking level"); !ok || r.Y <= chip.Y || r.X < pane.Bounds.X || r.X+r.W > pane.Bounds.X+pane.Bounds.W || r.Y+r.H > pane.Bounds.Y+pane.Bounds.H {
-		t.Errorf("the thinking menu is not below the header inside the sub-window: %v in %v", r, pane.Bounds)
+	if r, ok := tt.Find("Thinking level"); !ok || r.Y+r.H > chip.Y || r.X < pane.Bounds.X || r.X+r.W > pane.Bounds.X+pane.Bounds.W || r.Y < pane.Bounds.Y {
+		t.Errorf("the thinking menu is not above the composer chip inside the sub-window: %v in %v", r, pane.Bounds)
 	}
 	if tt.HasText("Filter levels") {
 		t.Errorf("the thinking menu has a filter: %q", tt.Texts())
@@ -484,7 +484,7 @@ func TestStatusThinkingChipOpensMenuAndPicks(t *testing.T) {
 		t.Errorf("menu still open: %q", tt.Texts())
 	}
 	if !tt.HasText("thinking: high") {
-		t.Errorf("status bar does not show the level: %q", tt.Texts())
+		t.Errorf("composer does not show the level: %q", tt.Texts())
 	}
 }
 
@@ -519,7 +519,7 @@ func TestSessionPanelListsSessionsAndOpensOne(t *testing.T) {
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
 
-	// Sessions belong to the status bar panel, not the sidebar.
+	// Sessions belong to the header's menu, not the sidebar.
 	for _, unwanted := range []string{"Fix the parser", "Review the RPC client"} {
 		if tt.HasText(unwanted) {
 			t.Fatalf("sidebar lists session %q in %q", unwanted, tt.Texts())
