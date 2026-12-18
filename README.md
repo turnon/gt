@@ -290,7 +290,8 @@ a Windows server reports them as unsupported.
   Choosing one switches pi to it, redraws its history, and adds a tag to the
   header showing the session's last prompt, cut short with the whole prompt
   on hover, and a cross that closes the tag; clicking a tag switches back to
-  its session. Sessions come from
+  its session, and the tags scroll sideways with a horizontal scroll bar when
+  they outgrow the header. Sessions come from
   pi's session directory (`$PI_CODING_AGENT_SESSION_DIR`, or
   `$PI_CODING_AGENT_DIR/sessions/<cwd>` under `~/.pi/agent` by default), so
   `-no-session` leaves only the New session row. Rename and stats come from

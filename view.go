@@ -53,7 +53,7 @@ var (
 	treeTag          = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(32), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
 	treeTagFace      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Grow(1), s.MinWidth(0), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
 	sessionAddButton = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.AlignSelf(s.Center), s.Width(26), s.Height(26), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Accent)), s.Focused(s.BorderColor(s.Palette.Border)))
-	sessionTagList   = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.MinWidth(0))
+	sessionTagList   = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
 	sessionTagBar    = s.Of(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(s.Palette.Border))
 	sessionTag       = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.Padding(0), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
 	sessionTagFace   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(1, 6, 4, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
@@ -710,11 +710,14 @@ func (a *app) sessionSelector(g *pi.Agent) {
 
 // sessionTags are the tags of the sessions picked into the conversation
 // header: each shows its session's last prompt, cut to fit, with the whole
-// prompt on hover, and choosing one switches back to it.
+// prompt on hover, and choosing one switches back to it. The strip scrolls
+// sideways with a horizontal scroll bar when the tags outgrow the header.
 func (a *app) sessionTags(g *pi.Agent) {
 	tags := ui.NewMemoFunc(g.DisplaySessionTags, pi.SessionTagEqual)
 	ui.Show(func() bool { return len(tags.Get()) > 0 }, func() {
-		ui.Row().Style(sessionTagList).Children(func() {
+		ui.Row().Style(sessionTagList).KeepScrollbars(true).TrackScroll(g.SessionTagScroll).
+			ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 4, ThumbWidth: 4, MinLength: 24}).
+			ScrollbarAxes(true, false).Children(func() {
 			ui.Box().Style(sessionTagBar)
 			ui.For(tags, func(tag pi.SessionTag) string { return tag.Key }, func(tag pi.SessionTag) {
 				key := tag.Key

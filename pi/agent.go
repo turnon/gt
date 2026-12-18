@@ -103,6 +103,9 @@ type Agent struct {
 	Statuses      *ui.Signal[map[string]string]
 	Widgets       *ui.Signal[[]string]
 
+	// SessionTagScroll is where the header's session tags scroll sideways.
+	SessionTagScroll *ui.ScrollState
+
 	// Streaming state of the assistant message being received.
 	textEntries  map[int]*Entry
 	thinkEntries map[int]*Entry
@@ -145,6 +148,8 @@ func NewAgent(host Host, path string) *Agent {
 		textEntries:    map[int]*Entry{},
 		thinkEntries:   map[int]*Entry{},
 		toolEntries:    map[string]*Entry{},
+
+		SessionTagScroll: ui.NewScrollState(),
 	}
 	g.Exec = g.remoteCommand
 	g.StartClient = func(dir string) (RPCConn, error) {

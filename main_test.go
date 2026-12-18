@@ -743,3 +743,38 @@ func TestConversationSessionTagShowsLastPromptTruncatedWithFullTooltip(t *testin
 		t.Errorf("signals read once at %v", u)
 	}
 }
+
+func TestConversationSessionTagsScrollSidewaysWithScrollBar(t *testing.T) {
+	a := newTestApp()
+	g := testAgent(a)
+	tags := make([]pi.SessionTag, 0, 8)
+	for i := 0; i < 8; i++ {
+		prompt := fmt.Sprintf("Session %d with a prompt long enough to fill the header", i)
+		tags = append(tags, pi.SessionTag{
+			Key:  fmt.Sprintf("s%d", i),
+			Info: pi.SessionInfo{ID: fmt.Sprintf("s%d", i), LastMessage: prompt},
+		})
+	}
+	g.SessionTags.Set(tags)
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+
+	if g.SessionTagScroll.MaxX() <= 0 {
+		t.Fatalf("session tags do not overflow their strip: max x = %v", g.SessionTagScroll.MaxX())
+	}
+	if got := g.SessionTagScroll.X(); got != 0 {
+		t.Fatalf("session tags start scrolled to %v", got)
+	}
+	first, ok := tt.Find(sessionTagPromptLabel(tags[0].Info.LastMessage))
+	if !ok {
+		t.Fatal("first session tag missing")
+	}
+	tt.Scroll(ui.Point{X: first.X + 10, Y: first.Y + first.H/2}, 120, 0)
+	if got := g.SessionTagScroll.X(); got <= 0 || got > g.SessionTagScroll.MaxX() {
+		t.Fatalf("session tags scrolled to %v, want in (0, %v]", got, g.SessionTagScroll.MaxX())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
