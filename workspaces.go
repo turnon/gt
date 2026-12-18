@@ -98,7 +98,7 @@ func (n *fileNode) children() []*fileNode {
 }
 
 // readDirNodes lists dir, folders first then files, both by name and
-// case-insensitively. Hidden entries, as .git, stay out of the tree.
+// case-insensitively, hidden entries included.
 func readDirNodes(dir string) ([]*fileNode, error) {
 	entries, err := backend.ReadDirEntries(dir)
 	if err != nil {

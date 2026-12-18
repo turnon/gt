@@ -113,7 +113,7 @@ func TestReadDirNodesFoldsFoldersFirst(t *testing.T) {
 	for i, n := range nodes {
 		names[i] = n.Name
 	}
-	if want := []string{"Alpha", "beta", "A.md", "b.go"}; !slices.Equal(names, want) {
+	if want := []string{"Alpha", "beta", ".hidden", "A.md", "b.go"}; !slices.Equal(names, want) {
 		t.Fatalf("nodes = %v, want %v", names, want)
 	}
 	for i, n := range nodes {

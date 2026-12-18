@@ -104,7 +104,7 @@ started in when it is missing:
 
 The default layout is a tree beside the conversation. Folders in the tree open
 when clicked and their contents are read off the main thread; hidden entries
-(dotfiles and folders) are not listed. The tree, tab list, and workspaces are
+(dotfiles and folders) are listed too. The tree, tab list, and workspaces are
 saved back to the file when tabs or workspaces are added or closed, and when a
 pane is split or closed. Closing a pane re-arranges the panes left: a split
 that loses one of its two children closes up, and the remaining panes share
@@ -205,7 +205,7 @@ a Windows server reports them as unsupported.
 - **Tree pane.** Its header has two icon-only tags: a file tree and a
   magnifier for search and replace. The file tree opens and closes the
   workspace's folders when clicked, with their files indented below; hidden
-  entries are left out. Search finds the query in the workspace's files
+  entries, such as `.gitignore`, are listed too. Search finds the query in the workspace's files
   (skipping hidden entries, `node_modules`, binaries, and files over 2 MiB),
   with `Aa` to match case and `.*` to use a regular expression. It lists
   matches grouped by file, each group folding with the arrow beside its name

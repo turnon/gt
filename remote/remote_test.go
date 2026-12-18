@@ -73,7 +73,7 @@ func TestRemoteBackendFileGitSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 || !entries[0].Dir || entries[0].Name != "sub" || entries[1].Name != "a.txt" {
+	if len(entries) != 3 || !entries[0].Dir || entries[0].Name != "sub" || entries[1].Name != ".hidden" || entries[2].Name != "a.txt" {
 		t.Fatalf("ReadDir = %#v", entries)
 	}
 

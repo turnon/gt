@@ -97,7 +97,7 @@ func (Local) ReadReferenceFile(path string) (string, bool) {
 	return ReadReferenceFile(path)
 }
 
-// ReadDirEntries lists dir as the tree shows it: hidden entries left out,
+// ReadDirEntries lists dir as the tree shows it: hidden entries included,
 // folders first then files, both by name and case-insensitively, with a
 // symlink to a folder counted as a folder.
 func ReadDirEntries(dir string) ([]Entry, error) {
@@ -109,9 +109,6 @@ func ReadDirEntries(dir string) ([]Entry, error) {
 	files := make([]Entry, 0, len(entries))
 	for _, entry := range entries {
 		name := entry.Name()
-		if strings.HasPrefix(name, ".") {
-			continue
-		}
 		path := filepath.Join(dir, name)
 		isDir := entry.IsDir()
 		if !isDir && entry.Type()&os.ModeSymlink != 0 {
