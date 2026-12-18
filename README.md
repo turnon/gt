@@ -20,7 +20,7 @@ picker.
 │                    │  • responses correlate by id            │
 │                    │  ✓ read  rpc.go                0.8s     │
 │                    │  — 3.4s · 1.2k tokens · $0.0023         │
-│                    │ [ Message gt…                   ] [Send]│
+│                    │ [                                ] [Send]│
 ├────────────────────┴─────────────────────────────────────────┤
 │ Sonnet 4.5  thinking: high  Fix the…                12k      │
 └──────────────────────────────────────────────────────────────┘
@@ -271,7 +271,7 @@ a Windows server reports them as unsupported.
   **Send**. While pi works, **Stop** aborts the run, and sending again steers
   the current run instead of rejecting the message. Each conversation pane
   has its own composer, history, session, and agent, started from the tab's
-  workspace folder; `/model`, `/thinking`, `⌘M`, and `⌘N` act on the active
+  workspace folder; `⌘M`, `⌘⇧M`, and `⌘N` act on the active
   tab's first conversation, and a status-bar sheet speaks for the pane that
   raised it.
 - **Model and thinking** are chips in the conversation pane's status bar,
@@ -284,8 +284,7 @@ a Windows server reports them as unsupported.
   pi's `models.json` (`$PI_CODING_AGENT_DIR/models.json`, or
   `~/.pi/agent/models.json`) first; the thinking sheet lists the levels
   from `get_available_thinking_levels`, with no filter. `⌘M` and `⌘⇧M`
-  open the full choosers from anywhere, and `/model` and `/thinking` with
-  no argument do the same.
+  open the full choosers from anywhere.
 - **Session** button (status bar): shows the first prompt of the current
   session and raises a panel from the bottom, like the model and thinking
   panels, listing this project's saved pi sessions, newest first, with the
@@ -293,8 +292,7 @@ a Windows server reports them as unsupported.
   to it and redraws its history. Sessions come from pi's session directory
   (`$PI_CODING_AGENT_SESSION_DIR`, or
   `$PI_CODING_AGENT_DIR/sessions/<cwd>` under `~/.pi/agent` by default), so
-  `-no-session` leaves only the New session row. Rename, stats, messages,
-  help, and quit stay in the slash commands. `⌘N` starts a new session and
+  `-no-session` leaves only the New session row. Rename and stats come from pi. `⌘N` starts a new session and
   `⌘K` focuses the composer.
 - **Transcript.** Assistant text is Markdown streamed as tokens arrive.
   Thinking blocks are collapsed by default; tool calls show their arguments,
@@ -308,28 +306,9 @@ a Windows server reports them as unsupported.
 
 ## Commands
 
-Anything not starting with `/` is sent as a prompt. Unknown slash commands are
-forwarded to pi, so extension commands, skills (`/skill:name`) and prompt
-templates keep working.
-
-| Command | Action |
-|---|---|
-| `/help` | command list |
-| `/quit`, `/exit` | close the window |
-| `/abort`, `/stop` | abort the active run |
-| `/new` | start a fresh session |
-| `/clear` | clear the conversation on screen |
-| `/state` | model, thinking level, streaming state, session |
-| `/stats` | token, cost, and context-window usage |
-| `/models` | list configured models (current marked `←`) |
-| `/model [provider/id]` | open the model chooser, or switch to it (also fuzzy-matches ids) |
-| `/thinking [level]` | open the thinking chooser, or set one |
-| `/compact [instructions]` | compact the conversation |
-| `/bash <command>` | run a shell command through pi (output streams live) |
-| `/name <name>` | set the session display name |
-| `/messages` | list conversation messages |
-| `/last` | show the last assistant text |
-| `/json {"type":"..."}` | send a raw RPC command and show its data |
+The composer sends everything to pi as a prompt, including input starting
+with `/`. Slash commands, extension commands, skills (`/skill:name`) and
+prompt templates are handled by pi itself.
 
 ## Behavior notes
 
@@ -374,7 +353,7 @@ templates keep working.
 | `pi/agent.go` | one pi child per conversation pane: RPC lifecycle and event routing |
 | `pi/rpc.go` | RPC child process client: framing, command/response correlation, events |
 | `pi/model.go` | conversation model: message/tool/thinking/compaction events → rows |
-| `pi/commands.go` | slash commands, model/state/stats requests |
+| `pi/commands.go` | prompts and model/state/stats requests |
 | `pi/extension.go` | `extension_ui_request` handling |
 | `pi/sessions.go` | sessions on disk, switching, and history |
 | `pi/modelsconfig.go` | `models.json` providers and their order |

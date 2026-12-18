@@ -184,42 +184,6 @@ func TestHeaderStatsRefreshDuringTurn(t *testing.T) {
 	}
 }
 
-func TestStatsCommandOpensDialog(t *testing.T) {
-	a := newTestApp()
-	testAgent(a).Exec = func(cmdType string, fields map[string]any, done func(*pi.Response, error)) {
-		if cmdType == "get_session_stats" && done != nil {
-			done(okResponse(cmdType, map[string]any{
-				"userMessages": 1, "assistantMessages": 1, "toolCalls": 2,
-				"tokens": map[string]any{"input": 100, "output": 20, "total": 120},
-				"cost":   0.1234,
-				"contextUsage": map[string]any{
-					"tokens": 120, "contextWindow": 200000, "percent": 12,
-				},
-			}), nil)
-		}
-	}
-
-	tt := ui.NewTester(a.view, 980, 760)
-	tt.Type("/stats")
-	if err := tt.Click("Send"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-
-	for _, want := range []string{"Session stats", "120", "$0.1234", "12%"} {
-		if !tt.HasText(want) {
-			t.Errorf("missing %q in %q", want, tt.Texts())
-		}
-	}
-	if err := tt.Click("Close"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if tt.HasText("Session stats") {
-		t.Errorf("dialog still shows: %q", tt.Texts())
-	}
-}
-
 func TestExtensionSelectAnswers(t *testing.T) {
 	a := newTestApp()
 	var replies []map[string]any
@@ -521,94 +485,6 @@ func TestStatusThinkingChipOpensMenuAndPicks(t *testing.T) {
 	}
 	if !tt.HasText("thinking: high") {
 		t.Errorf("status bar does not show the level: %q", tt.Texts())
-	}
-}
-
-func TestSlashModelOpensPicker(t *testing.T) {
-	a := newTestApp()
-	var setFields map[string]any
-	testAgent(a).Exec = func(cmdType string, fields map[string]any, done func(*pi.Response, error)) {
-		if done == nil {
-			return
-		}
-		switch cmdType {
-		case "get_available_models":
-			done(okResponse(cmdType, map[string]any{"models": []any{
-				map[string]any{"provider": "anthropic", "id": "claude-opus-4-1", "name": "Opus 4.1", "contextWindow": 200000},
-				map[string]any{"provider": "anthropic", "id": "claude-sonnet-4-5", "name": "Sonnet 4.5", "contextWindow": 200000},
-			}}), nil)
-		case "set_model":
-			setFields = fields
-			done(okResponse(cmdType, map[string]any{"provider": "anthropic", "id": "claude-opus-4-1", "name": "Opus 4.1"}), nil)
-		default:
-			done(okResponse(cmdType, nil), nil)
-		}
-	}
-
-	tt := ui.NewTester(a.view, 980, 760)
-	tt.Type("/model")
-	if err := tt.Click("Send"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-
-	if !tt.HasText("Sonnet 4.5") || !tt.HasText("Opus 4.1") {
-		t.Fatalf("picker missing models: %q", tt.Texts())
-	}
-	if err := tt.Click("Opus 4.1"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-
-	if setFields["modelId"] != "claude-opus-4-1" {
-		t.Errorf("set_model fields = %v", setFields)
-	}
-	if tt.HasText("Sonnet 4.5") {
-		t.Errorf("picker still open: %q", tt.Texts())
-	}
-	if testAgent(a).ModelLabel.Peek() != "Opus 4.1" {
-		t.Errorf("model label = %q", testAgent(a).ModelLabel.Peek())
-	}
-}
-
-func TestSlashThinkingOpensPicker(t *testing.T) {
-	a := newTestApp()
-	var fields map[string]any
-	testAgent(a).Exec = func(cmdType string, cmdFields map[string]any, done func(*pi.Response, error)) {
-		if done == nil {
-			return
-		}
-		switch cmdType {
-		case "get_available_thinking_levels":
-			done(okResponse(cmdType, map[string]any{"levels": []any{"off", "medium", "high"}}), nil)
-		case "set_thinking_level":
-			fields = cmdFields
-			done(okResponse(cmdType, nil), nil)
-		default:
-			done(okResponse(cmdType, nil), nil)
-		}
-	}
-
-	tt := ui.NewTester(a.view, 980, 760)
-	tt.Type("/thinking")
-	if err := tt.Click("Send"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-
-	if !tt.HasText("medium") || !tt.HasText("off") {
-		t.Fatalf("picker missing levels: %q", tt.Texts())
-	}
-	if err := tt.Click("medium"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-
-	if fields["level"] != "medium" {
-		t.Errorf("fields = %v", fields)
-	}
-	if got := testAgent(a).Thinking.Peek(); got != "medium" {
-		t.Errorf("thinking = %q", got)
 	}
 }
 

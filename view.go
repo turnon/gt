@@ -482,7 +482,7 @@ func (a *app) welcome(g *pi.Agent) {
 				})
 			}
 		})
-		ui.Text("⌘K focuses the composer · /help lists commands").Style(small)
+		ui.Text("⌘K focuses the composer").Style(small)
 	})
 }
 
@@ -605,7 +605,6 @@ func (a *app) composerArea(g *pi.Agent) {
 			ui.Column().Style(composerBox).Children(func() {
 				ui.Row().Style(composerRow).Children(func() {
 					area := ui.TextArea(g.Input).
-						Placeholder("Message gt…  (/help for commands)").
 						Lines(1, 8).
 						OnSubmit(g.Submit)
 					area.Style(inputStyle)
@@ -995,7 +994,7 @@ func (a *app) infoDialog() {
 	})
 }
 
-// pickerDialog is the chooser that /model, /thinking and the ⌘M and ⌘⇧M
+// pickerDialog is the chooser that the ⌘M and ⌘⇧M
 // shortcuts open: a scrollable list of choices, the current one marked.
 func (a *app) pickerDialog() {
 	ui.Dialog(a.pickOpen, func(panel ui.Element) {
