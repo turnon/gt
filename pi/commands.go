@@ -14,6 +14,7 @@ func (g *Agent) Submit() {
 	}
 	g.Input.Set("")
 	g.pushUser(text)
+	g.touchCurrentSessionTag()
 	g.sendPrompt(text)
 	if g.ScrollToEnd != nil {
 		g.ScrollToEnd()
@@ -66,6 +67,7 @@ func (g *Agent) NewSession() {
 		g.Busy.Set(false)
 		g.runStart = time.Time{}
 		g.pushNotice("Started a new session")
+		g.touchCurrentSessionTag()
 		g.refreshState()
 		g.refreshStats()
 		g.refreshSessions()
@@ -262,6 +264,7 @@ func (g *Agent) applyState(data map[string]any) {
 	if name, _ := data["sessionName"].(string); name != "" {
 		g.SessionName.Set(name)
 	}
+	g.touchCurrentSessionTag()
 	g.Sessions.Set(g.withCurrentSession(g.Sessions.Peek()))
 	// A run's start and settle events own this signal; refresh only
 	// catches a run that was already going.

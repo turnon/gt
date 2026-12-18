@@ -284,22 +284,25 @@ a Windows server reports them as unsupported.
   `~/.pi/agent/models.json`) first; the thinking menu lists the levels
   from `get_available_thinking_levels`, with no filter. `⌘M` and `⌘⇧M`
   open the full choosers from anywhere.
-- **Session** button (conversation header): shows the first prompt of the
-  current session and raises a menu below the header, listing this
-  project's saved pi sessions, newest first, with the current one checked
-  and a row to start another. Choosing one switches pi to it and redraws
-  its history. Sessions come from pi's session directory
-  (`$PI_CODING_AGENT_SESSION_DIR`, or
+- **Session selector** (conversation header): the `+` at the header's left
+  raises a menu below the header, listing this project's saved pi sessions,
+  newest first, with the current one checked and a row to start another.
+  Choosing one switches pi to it, redraws its history, and adds a tag to the
+  header showing the session's last prompt, cut short with the whole prompt
+  on hover, and a cross that closes the tag; clicking a tag switches back to
+  its session. Sessions come from
+  pi's session directory (`$PI_CODING_AGENT_SESSION_DIR`, or
   `$PI_CODING_AGENT_DIR/sessions/<cwd>` under `~/.pi/agent` by default), so
-  `-no-session` leaves only the New session row. Rename and stats come from pi. `⌘N` starts a new session and
-  `⌘K` focuses the composer.
+  `-no-session` leaves only the New session row. Rename and stats come from
+  pi. `⌘N` starts a new session and `⌘K` focuses the composer.
 - **Transcript.** Assistant text is Markdown streamed as tokens arrive.
   Thinking blocks are collapsed by default; tool calls show their arguments,
   status, duration, and an expandable output. A summary line ends each run.
-- **Conversation header.** Each conversation pane's header shows the
-  current session (its first prompt), working/queued state, extension status
-  entries, and any fatal error. Model, thinking, and token, cost, and
-  context-window stats sit under the input box, outside its border.
+- **Conversation header.** Each conversation pane's header has the session
+  selector `+` and tags of picked sessions showing their last prompts,
+  followed by working/queued state, extension status entries, and any fatal
+  error. Model, thinking, and token, cost, and context-window stats sit under
+  the input box, outside its border.
 - **Notifications** from extensions appear as toasts. `select`, `confirm`,
   `input`, and `editor` requests open a modal dialog and are always answered,
   including when the window closes.

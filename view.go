@@ -26,6 +26,9 @@ var suggestions = []string{
 // tags close with: under the pointer it turns red.
 var closeIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`))
 
+// plusIcon is the session selector's plus, centered by its square button.
+var plusIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>`))
+
 // fileTreeIcon and searchIcon are the tree pane header's tags: the file
 // system tree and search and replace.
 var (
@@ -49,6 +52,12 @@ var (
 	treeTagList      = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false))
 	treeTag          = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(32), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
 	treeTagFace      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Grow(1), s.MinWidth(0), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
+	sessionAddButton = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.AlignSelf(s.Center), s.Width(26), s.Height(26), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Accent)), s.Focused(s.BorderColor(s.Palette.Border)))
+	sessionTagList   = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.MinWidth(0))
+	sessionTagBar    = s.Of(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(s.Palette.Border))
+	sessionTag       = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.Padding(0), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	sessionTagFace   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(1, 6, 4, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
+	sessionTagText   = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
 	treeGroupToggle  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(18), s.Height(18), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
 	searchToggle     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(24), s.Height(24), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)), s.Checked(s.TextColor(s.Palette.Accent)))
 	replaceAllButton = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(28), s.Height(28), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
@@ -208,12 +217,12 @@ func (a *app) treeTags(key paneKey) {
 	})
 }
 
-// conversationHeader is the header of a conversation pane: its session,
-// state, and the menu that switches sessions. The session menu opens below
-// it, from the top of the sub-window.
+// conversationHeader is the header of a conversation pane: the plus that
+// picks sessions, the tags of the sessions picked, and its state. The session
+// menu opens below it, from the top of the sub-window.
 func (a *app) conversationHeader(key paneKey) {
 	g := a.agentAt(key)
-	ui.Row().Style(statusRow).Children(func() {
+	ui.Row().Style(statusRow, s.Align(s.Stretch), s.PaddingLeft(6)).Children(func() {
 		a.statusArea(g)
 	})
 }
@@ -668,21 +677,73 @@ func (a *app) thinkingSelector(g *pi.Agent) {
 	}).Style(statusChip).Label("Thinking").Tooltip("Thinking level (⌘⇧M)").OnClick(g.ShowThinkingSheet)
 }
 
-// sessionSelector is the header's session button: it names the session in
-// use and raises the session menu below the header.
+// sessionTagPromptLimit is how many characters a session tag shows of its
+// last prompt before it cuts it, keeping the whole prompt for its tip.
+const sessionTagPromptLimit = 40
+
+// sessionTagPromptLabel cuts a session tag's prompt to one line and a short
+// label, with an ellipsis where it is cut.
+func sessionTagPromptLabel(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if text == "" {
+		return "Session"
+	}
+	runes := []rune(text)
+	if len(runes) <= sessionTagPromptLimit {
+		return text
+	}
+	return string(runes[:sessionTagPromptLimit-1]) + "…"
+}
+
+// sessionSelector is the plus at the left of the conversation header: it
+// raises the session menu below the header.
 func (a *app) sessionSelector(g *pi.Agent) {
-	ui.Button(func() string { return g.CurrentSessionTitle() }).
-		Style(statusChip, s.MaxWidth(280)).
+	el := ui.Button("").
+		Style(sessionAddButton).
 		Label("Session").
 		Tooltip("Switch session").
 		OnClick(g.ShowSessionSheet)
+	el.Children(func() {
+		ui.Icon(plusIcon).Style(s.Width(14), s.Height(14))
+	})
 }
 
-// statusArea fills a conversation pane's header: its session, and the
-// agent's state taking the room left. Model, thinking, and context stats
-// are under the composer instead.
+// sessionTags are the tags of the sessions picked into the conversation
+// header: each shows its session's last prompt, cut to fit, with the whole
+// prompt on hover, and choosing one switches back to it.
+func (a *app) sessionTags(g *pi.Agent) {
+	tags := ui.NewMemoFunc(g.DisplaySessionTags, pi.SessionTagEqual)
+	ui.Show(func() bool { return len(tags.Get()) > 0 }, func() {
+		ui.Row().Style(sessionTagList).Children(func() {
+			ui.Box().Style(sessionTagBar)
+			ui.For(tags, func(tag pi.SessionTag) string { return tag.Key }, func(tag pi.SessionTag) {
+				key := tag.Key
+				el := ui.Button("").
+					Style(sessionTag, s.When(func() bool { return g.TagActive(key) }, s.Background(s.Palette.Background), s.TextColor(s.Palette.Text))).
+					Label(func() string { return sessionTagPromptLabel(g.TagPrompt(key)) }).
+					Tooltip(func() string { return g.TagPrompt(key) }).
+					OnClick(func() { g.ActivateSessionTag(key) })
+				el.Children(func() {
+					ui.Row().Style(s.Of(sessionTagFace, s.When(func() bool { return g.TagActive(key) }, s.BorderColor(s.Palette.Accent)))).Children(func() {
+						ui.Text(func() string { return sessionTagPromptLabel(g.TagPrompt(key)) }).Style(sessionTagText)
+						ui.Button("").Style(editorTagClose).Label("Close session").
+							OnClick(func() { g.CloseSessionTag(key) }).
+							Children(func() {
+								ui.Icon(closeIcon).Style(s.Width(10), s.Height(10))
+							})
+					})
+				})
+			})
+		})
+	})
+}
+
+// statusArea fills a conversation pane's header: its session picker and
+// tags, and the agent's state taking the room left. Model, thinking, and
+// context stats are under the composer instead.
 func (a *app) statusArea(g *pi.Agent) {
 	a.sessionSelector(g)
+	a.sessionTags(g)
 	ui.Text(func() string {
 		var parts []string
 		if !g.Connected.Get() && a.autoStart {
@@ -705,9 +766,9 @@ func (a *app) statusArea(g *pi.Agent) {
 			}
 		}
 		return strings.Join(parts, " · ")
-	}).Style(small, s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
+	}).Style(small, s.Grow(1), s.MinWidth(0.01), s.MaxLines(1), s.AlignSelf(s.Center))
 	ui.Show(func() bool { return g.Fatal.Get() != "" }, func() {
-		ui.Text(g.Fatal).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.NoShrink(true), s.MaxLines(1))
+		ui.Text(g.Fatal).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.NoShrink(true), s.MaxLines(1), s.AlignSelf(s.Center))
 	})
 }
 
@@ -883,9 +944,10 @@ func (a *app) thinkingSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signa
 	})
 }
 
-// sessionSheet raises the session menu below a conversation pane's header:
-// this project's saved sessions, newest first, with the one in use marked,
-// and a row to start another.
+// sessionSheet raises the session menu below a conversation pane's header
+// plus: this project's saved sessions, newest first, with the one in use
+// marked, and a row to start another. Choosing one adds its tag to the
+// header.
 func (a *app) sessionSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
 	a.paneMenuPanel(anchor, pane, ui.SideBottom, open, nil, "Switch session", "", "", func() []sheetItem {
 		list := g.Sessions.Get()

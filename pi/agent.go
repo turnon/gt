@@ -93,10 +93,15 @@ type Agent struct {
 	SessionPath *ui.Signal[string]
 	SessionName *ui.Signal[string]
 	Sessions    *ui.Signal[[]SessionInfo]
-	Stats       *ui.Signal[StatsInfo]
-	QueueLine   *ui.Signal[string]
-	Statuses    *ui.Signal[map[string]string]
-	Widgets     *ui.Signal[[]string]
+	// SessionTags are the sessions picked into the conversation header,
+	// and dismissedTags the tags the user closed so the active session does
+	// not put its tag back before it is picked again.
+	SessionTags   *ui.Signal[[]SessionTag]
+	dismissedTags map[string]bool
+	Stats         *ui.Signal[StatsInfo]
+	QueueLine     *ui.Signal[string]
+	Statuses      *ui.Signal[map[string]string]
+	Widgets       *ui.Signal[[]string]
 
 	// Streaming state of the assistant message being received.
 	textEntries  map[int]*Entry
@@ -129,6 +134,8 @@ func NewAgent(host Host, path string) *Agent {
 		SessionPath:    ui.NewSignal(""),
 		SessionName:    ui.NewSignal(""),
 		Sessions:       ui.NewSignalFunc[[]SessionInfo](nil, nil),
+		SessionTags:    ui.NewSignalFunc[[]SessionTag](nil, SessionTagEqual),
+		dismissedTags:  map[string]bool{},
 		Stats:          ui.NewSignal(StatsInfo{}),
 		QueueLine:      ui.NewSignal(""),
 		Statuses:       ui.NewSignalFunc(map[string]string{}, nil),

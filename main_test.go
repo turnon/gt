@@ -680,3 +680,66 @@ func TestSwitchedSessionScrollsAndKeepsComposer(t *testing.T) {
 		t.Fatalf("transcript did not scroll up: rows %d..%d", first, last)
 	}
 }
+
+func TestConversationSessionTagShowsLastPromptTruncatedWithFullTooltip(t *testing.T) {
+	a := newTestApp()
+	first := "First prompt"
+	last := "Explain how the session tag shows the last prompt and reveals the whole thing on hover"
+	testAgent(a).Sessions.Set([]pi.SessionInfo{
+		{Path: "/tmp/s.jsonl", ID: "s1", FirstMessage: first, LastMessage: last, Modified: time.Now(), Messages: 5},
+	})
+	testAgent(a).Exec = func(cmdType string, fields map[string]any, done func(*pi.Response, error)) {
+		if done == nil {
+			return
+		}
+		switch cmdType {
+		case "switch_session":
+			done(okResponse(cmdType, map[string]any{"cancelled": false}), nil)
+		default:
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if err := tt.Click("Session"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click(pi.SessionTitle(pi.SessionInfo{FirstMessage: first})); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	short := sessionTagPromptLabel(last)
+	if short == last {
+		t.Fatalf("tag label is not truncated: %q", short)
+	}
+	if !tt.HasText(short) {
+		t.Fatalf("tag missing %q in %q", short, tt.Texts())
+	}
+	if tt.HasText(last) {
+		t.Fatalf("tag shows the whole prompt before hover: %q", tt.Texts())
+	}
+	plus, ok := tt.Find("Session")
+	if !ok {
+		t.Fatal("plus missing")
+	}
+	tag, ok := tt.Find(short)
+	if !ok {
+		t.Fatal("tag missing")
+	}
+	if plus.X >= tag.X {
+		t.Errorf("plus is not left of the tag: plus %v, tag %v", plus, tag)
+	}
+	if err := tt.Hover(short); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if !tt.HasText(last) {
+		t.Fatalf("tooltip does not show the whole prompt: %q", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}

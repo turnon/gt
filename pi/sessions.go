@@ -17,10 +17,20 @@ type SessionInfo struct {
 	ID           string
 	Name         string
 	FirstMessage string
-	Cwd          string
-	Created      time.Time
-	Modified     time.Time
-	Messages     int
+	// LastMessage is the whole text of the last user prompt in the session.
+	LastMessage string
+	Cwd         string
+	Created     time.Time
+	Modified    time.Time
+	Messages    int
+}
+
+// SessionTag is a session picked from the session menu: the tag in the
+// conversation header that shows its last prompt. Key identifies the tag
+// across updates, including a new session that has no id or path yet.
+type SessionTag struct {
+	Key  string
+	Info SessionInfo
 }
 
 // sessionsDirForCwd returns the pi session directory whose files belong to
@@ -151,8 +161,15 @@ func readSessionInfo(path string) (SessionInfo, bool) {
 			if activity := messageTime(msg, entry.Timestamp); activity.After(lastActivity) {
 				lastActivity = activity
 			}
-			if msg.Role == "user" && info.FirstMessage == "" {
-				info.FirstMessage = firstLine(msg.Text())
+			if msg.Role == "user" {
+				text := strings.TrimSpace(msg.Text())
+				if text == "" {
+					continue
+				}
+				if info.FirstMessage == "" {
+					info.FirstMessage = firstLine(text)
+				}
+				info.LastMessage = text
 			}
 		}
 	}
@@ -198,6 +215,21 @@ func firstLine(text string) string {
 	return truncate(strings.TrimSpace(text), 120)
 }
 
+// SessionPrompt is the full prompt a session tag shows: the session's last
+// prompt, falling back to its first prompt, then its name.
+func SessionPrompt(s SessionInfo) string {
+	if s.LastMessage != "" {
+		return s.LastMessage
+	}
+	if s.FirstMessage != "" {
+		return s.FirstMessage
+	}
+	if s.Name != "" {
+		return s.Name
+	}
+	return SessionTitle(s)
+}
+
 // SessionTitle is the heading of a session row: the name pi knows, else what
 // the conversation started with, whole, so the row shows as much as its room
 // lets it.
@@ -234,19 +266,331 @@ func SessionMeta(s SessionInfo) string {
 	return strings.Join(parts, " · ")
 }
 
-// CurrentSessionTitle is the status bar's session button: the title of
-// the session in use, its first prompt while pi has not written a session
-// file yet, and "New session" when nothing has been said.
+// newSessionTagKey is the tag key of a session that has no id or path yet.
+const newSessionTagKey = "\x00new"
+
+func sessionTagKey(id, path string) string {
+	if id != "" {
+		return id
+	}
+	if path != "" {
+		return path
+	}
+	return newSessionTagKey
+}
+
+func sessionTagKeyOf(s SessionInfo) string { return sessionTagKey(s.ID, s.Path) }
+
+// SessionTagEqual compares two tag lists for the view's memo.
+func SessionTagEqual(a, b []SessionTag) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func mergeSessionInfo(old, next SessionInfo) SessionInfo {
+	if next.ID != "" {
+		old.ID = next.ID
+	}
+	if next.Path != "" {
+		old.Path = next.Path
+	}
+	if next.Name != "" {
+		old.Name = next.Name
+	}
+	if next.FirstMessage != "" {
+		old.FirstMessage = next.FirstMessage
+	}
+	if next.LastMessage != "" {
+		old.LastMessage = next.LastMessage
+	}
+	if next.Cwd != "" {
+		old.Cwd = next.Cwd
+	}
+	if !next.Created.IsZero() {
+		old.Created = next.Created
+	}
+	if !next.Modified.IsZero() {
+		old.Modified = next.Modified
+	}
+	if next.Messages > old.Messages {
+		old.Messages = next.Messages
+	}
+	return old
+}
+
+// addSessionTag adds or updates the header tag of a session picked from the
+// session menu.
+func (g *Agent) addSessionTag(s SessionInfo) {
+	key := sessionTagKeyOf(s)
+	if g.dismissedTags != nil {
+		delete(g.dismissedTags, key)
+		delete(g.dismissedTags, newSessionTagKey)
+	}
+	tags := append([]SessionTag(nil), g.SessionTags.Peek()...)
+	idx := -1
+	for i := range tags {
+		if tags[i].Key == key {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 && key != newSessionTagKey {
+		for i := range tags {
+			if tags[i].Key == newSessionTagKey {
+				idx = i
+				break
+			}
+		}
+	}
+	if idx >= 0 {
+		tags[idx].Key = key
+		tags[idx].Info = mergeSessionInfo(tags[idx].Info, s)
+	} else {
+		tags = append(tags, SessionTag{Key: key, Info: s})
+	}
+	g.SessionTags.Set(tags)
+}
+
+// touchCurrentSessionTag updates the tag of the session in use with the
+// state pi reports, without adding a tag for a session still unknown.
+func (g *Agent) touchCurrentSessionTag() {
+	info := g.currentTagInfoPeek()
+	if info.ID == "" && info.Path == "" && info.Name == "" &&
+		info.FirstMessage == "" && info.LastMessage == "" {
+		return
+	}
+	g.addSessionTag(info)
+}
+
+// syncSessionTags refreshes the tags whose sessions changed on disk.
+func (g *Agent) syncSessionTags(list []SessionInfo) {
+	tags := append([]SessionTag(nil), g.SessionTags.Peek()...)
+	changed := false
+	for i := range tags {
+		for _, s := range list {
+			if s.ID != "" && s.ID == tags[i].Info.ID || s.Path != "" && s.Path == tags[i].Info.Path {
+				merged := mergeSessionInfo(tags[i].Info, s)
+				if merged != tags[i].Info {
+					tags[i].Info = merged
+					changed = true
+				}
+				break
+			}
+		}
+	}
+	if changed {
+		g.SessionTags.Set(tags)
+	}
+}
+
+func (g *Agent) lastUserPromptPeek() string {
+	entries := g.Entries.Peek()
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		if e.Kind != EntryUser {
+			continue
+		}
+		if text := strings.TrimSpace(e.Text.Peek()); text != "" {
+			return text
+		}
+	}
+	return ""
+}
+
+func (g *Agent) lastUserPromptGet() string {
+	entries := g.Entries.Get()
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		if e.Kind != EntryUser {
+			continue
+		}
+		if text := strings.TrimSpace(e.Text.Get()); text != "" {
+			return text
+		}
+	}
+	return ""
+}
+
+func (g *Agent) currentTagInfoPeek() SessionInfo {
+	id, path, name := g.SessionID.Peek(), g.SessionPath.Peek(), g.SessionName.Peek()
+	var info SessionInfo
+	for _, s := range g.Sessions.Peek() {
+		if id != "" && s.ID == id || path != "" && s.Path == path {
+			info = s
+			break
+		}
+	}
+	if info.ID == "" {
+		info.ID = id
+	}
+	if info.Path == "" {
+		info.Path = path
+	}
+	if info.Name == "" {
+		info.Name = name
+	}
+	if prompt := g.lastUserPromptPeek(); prompt != "" {
+		info.LastMessage = prompt
+		if info.FirstMessage == "" {
+			info.FirstMessage = firstLine(prompt)
+		}
+	}
+	return info
+}
+
+func (g *Agent) currentTagInfoGet() SessionInfo {
+	id, path, name := g.SessionID.Get(), g.SessionPath.Get(), g.SessionName.Get()
+	var info SessionInfo
+	for _, s := range g.Sessions.Get() {
+		if id != "" && s.ID == id || path != "" && s.Path == path {
+			info = s
+			break
+		}
+	}
+	if info.ID == "" {
+		info.ID = id
+	}
+	if info.Path == "" {
+		info.Path = path
+	}
+	if info.Name == "" {
+		info.Name = name
+	}
+	if prompt := g.lastUserPromptGet(); prompt != "" {
+		info.LastMessage = prompt
+		if info.FirstMessage == "" {
+			info.FirstMessage = firstLine(prompt)
+		}
+	}
+	return info
+}
+
+// DisplaySessionTags is the conversation header's tags: the sessions picked
+// and the session in use, with its latest prompt from the live conversation,
+// or from disk when it has no rows yet.
+func (g *Agent) DisplaySessionTags() []SessionTag {
+	tags := append([]SessionTag(nil), g.SessionTags.Get()...)
+	list := g.Sessions.Get()
+	for i := range tags {
+		for _, s := range list {
+			if s.ID != "" && s.ID == tags[i].Info.ID || s.Path != "" && s.Path == tags[i].Info.Path {
+				tags[i].Info = mergeSessionInfo(tags[i].Info, s)
+				break
+			}
+		}
+	}
+	info := g.currentTagInfoGet()
+	currentKey := sessionTagKeyOf(info)
+	hasContent := info.LastMessage != "" || info.FirstMessage != "" || info.Name != ""
+	idx := -1
+	for i := range tags {
+		if tags[i].Key == currentKey {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 && currentKey != newSessionTagKey {
+		for i := range tags {
+			if tags[i].Key == newSessionTagKey {
+				idx = i
+				tags[i].Key = currentKey
+				break
+			}
+		}
+	}
+	if idx >= 0 {
+		merged := mergeSessionInfo(tags[idx].Info, info)
+		if prompt := g.lastUserPromptGet(); prompt != "" {
+			merged.LastMessage = prompt
+		}
+		tags[idx].Info = merged
+	} else if hasContent && !g.dismissedTags[currentKey] {
+		tags = append(tags, SessionTag{Key: currentKey, Info: info})
+	}
+	return tags
+}
+
+// CloseSessionTag removes a session tag from the conversation header.
+func (g *Agent) CloseSessionTag(key string) {
+	tags := append([]SessionTag(nil), g.SessionTags.Peek()...)
+	next := make([]SessionTag, 0, len(tags))
+	found := false
+	for _, tag := range tags {
+		if tag.Key == key {
+			found = true
+			continue
+		}
+		next = append(next, tag)
+	}
+	if g.dismissedTags == nil {
+		g.dismissedTags = map[string]bool{}
+	}
+	g.dismissedTags[key] = true
+	if !found {
+		// The active session's tag may not have been stored yet: let the
+		// signal change so the dismissed tag goes from the header now.
+		if info := g.currentTagInfoPeek(); sessionTagKeyOf(info) == key {
+			tags = append(tags, SessionTag{Key: key, Info: info})
+			g.SessionTags.Set(tags)
+			next = next[:0]
+			for _, tag := range tags {
+				if tag.Key != key {
+					next = append(next, tag)
+				}
+			}
+		}
+	}
+	g.SessionTags.Set(next)
+}
+
+// TagPrompt is the full text a session tag shows on hover: the last prompt
+// of the session it names.
+func (g *Agent) TagPrompt(key string) string {
+	for _, tag := range g.DisplaySessionTags() {
+		if tag.Key == key {
+			return SessionPrompt(tag.Info)
+		}
+	}
+	if key == sessionTagKey(g.SessionID.Get(), g.SessionPath.Get()) {
+		return SessionPrompt(g.currentTagInfoGet())
+	}
+	return ""
+}
+
+// TagActive reports whether the tag is the session in use.
+func (g *Agent) TagActive(key string) bool {
+	return key == sessionTagKey(g.SessionID.Get(), g.SessionPath.Get())
+}
+
+// ActivateSessionTag switches to the session a header tag names.
+func (g *Agent) ActivateSessionTag(key string) {
+	for _, tag := range g.SessionTags.Peek() {
+		if tag.Key == key {
+			g.SwitchSession(tag.Info)
+			return
+		}
+	}
+	if info := g.currentTagInfoPeek(); sessionTagKeyOf(info) == key {
+		g.SwitchSession(info)
+	}
+}
+
+// CurrentSessionTitle is the title of the session in use: its last prompt
+// while pi knows one, and "New session" when nothing has been said.
 func (g *Agent) CurrentSessionTitle() string {
 	id := g.SessionID.Get()
 	path := g.SessionPath.Get()
 	for _, s := range g.Sessions.Get() {
 		if id != "" && s.ID == id || path != "" && s.Path == path {
-			if s.FirstMessage != "" {
-				return truncate(s.FirstMessage, 60)
-			}
-			if s.Name != "" {
-				return truncate(s.Name, 60)
+			if prompt := SessionPrompt(s); prompt != "" {
+				return truncate(firstLine(prompt), 60)
 			}
 			break
 		}
@@ -274,6 +618,7 @@ func (g *Agent) refreshSessions() {
 	go func() {
 		list := g.host.ListSessions(cwd)
 		g.host.Post(func() {
+			g.syncSessionTags(list)
 			g.Sessions.Set(g.withCurrentSession(list))
 		})
 	}()
@@ -308,6 +653,7 @@ func (g *Agent) withCurrentSession(list []SessionInfo) []SessionInfo {
 // SwitchSession opens a session from the session panel, then draws its
 // history, which RPC does not replay as events.
 func (g *Agent) SwitchSession(s SessionInfo) {
+	g.addSessionTag(s)
 	if s.Path == "" || s.Path == g.SessionPath.Peek() {
 		return
 	}
@@ -327,6 +673,8 @@ func (g *Agent) SwitchSession(s SessionInfo) {
 		g.SessionID.Set(s.ID)
 		g.SessionPath.Set(s.Path)
 		g.SessionName.Set(s.Name)
+		g.addSessionTag(s)
+		g.touchCurrentSessionTag()
 		g.pushNotice("Opened session %s", SessionTitle(s))
 		g.loadHistory()
 		g.refreshState()
@@ -452,4 +800,5 @@ func (g *Agent) renderHistory(items []any) {
 			}
 		}
 	}
+	g.touchCurrentSessionTag()
 }
