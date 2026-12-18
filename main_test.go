@@ -79,9 +79,7 @@ func TestComposerSendsPrompt(t *testing.T) {
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Type("Hello gt")
-	if err := tt.Click("Send"); err != nil {
-		t.Fatal(err)
-	}
+	tt.Key(ui.Shift, ui.KeyEnter)
 	tt.Frame()
 
 	if !tt.HasText("Hello gt") {
@@ -92,6 +90,30 @@ func TestComposerSendsPrompt(t *testing.T) {
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once at %v", u)
+	}
+}
+
+func TestComposerEnterAddsNewline(t *testing.T) {
+	a := newTestApp()
+	sent := 0
+	testAgent(a).Exec = func(cmdType string, fields map[string]any, done func(*pi.Response, error)) {
+		sent++
+		if done != nil {
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Type("first line")
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("second line")
+	tt.Frame()
+
+	if got := testAgent(a).Input.Peek(); got != "first line\nsecond line" {
+		t.Errorf("input after Enter = %q, want a newline", got)
+	}
+	if sent != 0 {
+		t.Errorf("Enter submitted %d times", sent)
 	}
 }
 
@@ -644,7 +666,7 @@ func TestSwitchedSessionScrollsAndKeepsComposer(t *testing.T) {
 	}
 	settle(tt)
 
-	if _, ok := tt.Find("Send"); !ok {
+	if _, ok := tt.Find("Message"); !ok {
 		t.Fatalf("composer is not visible after switching: %q", tt.Texts())
 	}
 	rect, ok := tt.Find("Conversation")

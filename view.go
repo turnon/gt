@@ -608,7 +608,14 @@ func (a *app) composerArea(g *pi.Agent, key paneKey, pane ui.Element) {
 					ui.Row().Style(composerRow).Children(func() {
 						area := ui.TextArea(g.Input).
 							Lines(1, 8).
-							OnSubmit(g.Submit)
+							OnSubmit(g.Submit).
+							OnTextKey(func(k ui.TextKey) bool {
+								if k.Key == ui.KeyEnter && k.Mods == ui.Shift {
+									g.Submit()
+									return true
+								}
+								return false
+							})
 						area.Style(inputStyle)
 						area.Label("Message")
 						area.Focus()
@@ -617,9 +624,6 @@ func (a *app) composerArea(g *pi.Agent, key paneKey, pane ui.Element) {
 						ui.Show(g.Busy, func() {
 							ui.Button("Stop").Tooltip("Abort the running turn").OnClick(g.Abort)
 						})
-						ui.PrimaryButton("Send").
-							Disabled(func() bool { return strings.TrimSpace(g.Input.Get()) == "" }).
-							OnClick(g.Submit)
 					})
 				})
 				// Model, thinking, and context stats sit outside the box,

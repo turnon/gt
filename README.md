@@ -20,7 +20,7 @@ picker.
 │                    │  • responses correlate by id            │
 │                    │  ✓ read  rpc.go                0.8s     │
 │                    │  — 3.4s · 1.2k tokens · $0.0023         │
-│                    │ [                                ] [Send]│
+│                    │ [                                   ]│
 │                    │ Sonnet 4.5  thinking: high          12k  │
 └────────────────────┴─────────────────────────────────────────┘
 ```
@@ -266,9 +266,9 @@ a Windows server reports them as unsupported.
   Files without a server, and copies cut short at
   512 KiB, stay with the editor alone. The client is package
   `github.com/turnon/gt/lsp`.
-- **Composer.** Type a prompt and press `⌘↩` (Ctrl+Enter elsewhere) or click
-  **Send**. While pi works, **Stop** aborts the run, and sending again steers
-  the current run instead of rejecting the message. Each conversation pane
+- **Composer.** Type a prompt and press `⇧⏎` (Shift+Enter) to send; `⏎`
+  (Enter) adds a newline. While pi works, **Stop** aborts the run, and sending
+  again steers the current run instead of rejecting the message. Each conversation pane
   has its own composer, history, session, and agent, started from the tab's
   workspace folder; `⌘M`, `⌘⇧M`, and `⌘N` act on the active
   tab's first conversation, and a pane's menu speaks for the pane that
