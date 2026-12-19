@@ -198,8 +198,9 @@ func (s *Layout) Pane(tabID int, node Node) {
 }
 
 // paneHeader is a pane's bar: the tags a pane kind draws, and the menu
-// button that splits or closes the pane, on the face the header has with the
-// line along its bottom. A pane with neither shows no bar.
+// button that splits or closes the pane, on the face the header has with a
+// line along its top for an active tag's accent to cover, and one along its
+// bottom. A pane with neither shows no bar.
 func (s *Layout) paneHeader(node Node, key Key, paneEl ui.Element) {
 	kind, ok := s.Kind(node.Type)
 	hasMenu := key.Tab != 0 && key.Cell != ""
@@ -208,6 +209,11 @@ func (s *Layout) paneHeader(node Node, key Key, paneEl ui.Element) {
 		return
 	}
 	bar := ui.Row().Style(paneHeaderBar)
+	// The top line is drawn under the tags, so the active tag's accent
+	// covers it.
+	bar.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, st.Palette.Border, 0)
+	})
 	bar.Children(func() {
 		ui.Box().Style(paneHeaderLine).IgnoreInput(true)
 		if ok && kind.Header != nil {

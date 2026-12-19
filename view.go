@@ -254,7 +254,9 @@ func (a *app) editorTags(key paneKey) {
 	tabs := ui.TabsBase(p.Active)
 	tabs.List.Style(editorTagList).KeepScrollbars(true).TrackScroll(p.TagScroll).
 		ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 4, ThumbWidth: 4, MinLength: 24}).
-		ScrollbarAxes(true, false).Children(func() {
+		ScrollbarAxes(true, false).OnScroll(func(ev ui.ScrollEvent) bool {
+		return horizontalWheel(ev, p.TagScroll)
+	}).Children(func() {
 		ui.For(p.Tabs, func(f *editorTab) string { return f.Path }, func(f *editorTab) {
 			el := tabs.Tab().Style(editorTag).Label("Open " + f.Name).Tooltip(func() string {
 				if f.Deleted.Get() {
@@ -692,6 +694,16 @@ func (a *app) thinkingSelector(g *pi.Agent) {
 	}).Style(statusChip).Label("Thinking").Tooltip("Thinking level (⌘⇧M)").OnClick(g.ShowThinkingSheet)
 }
 
+// horizontalWheel lets a vertical wheel scroll a horizontal tag strip
+// sideways, while leaving a sideways wheel or swipe to the container.
+func horizontalWheel(ev ui.ScrollEvent, scroll *ui.ScrollState) bool {
+	if ev.DX != 0 || ev.DY == 0 {
+		return false
+	}
+	scroll.ScrollTo(scroll.X()+ev.DY, scroll.Y())
+	return true
+}
+
 // sessionTagPromptLimit is how many characters a session tag shows of its
 // last prompt before it cuts it, keeping the whole prompt for its tip.
 const sessionTagPromptLimit = 40
@@ -732,7 +744,9 @@ func (a *app) sessionTags(c *conversation) {
 	ui.Show(func() bool { return len(tags.Get()) > 0 }, func() {
 		ui.Row().Style(sessionTagList).KeepScrollbars(true).TrackScroll(c.Scroll).
 			ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 4, ThumbWidth: 4, MinLength: 24}).
-			ScrollbarAxes(true, false).Children(func() {
+			ScrollbarAxes(true, false).OnScroll(func(ev ui.ScrollEvent) bool {
+			return horizontalWheel(ev, c.Scroll)
+		}).Children(func() {
 			ui.Box().Style(sessionTagBar)
 			ui.For(tags, func(tag pi.SessionTag) string { return tag.Key }, func(tag pi.SessionTag) {
 				key := tag.Key
