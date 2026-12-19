@@ -137,6 +137,7 @@ func (g *Agent) HandleEvent(ev Event) {
 	switch ev.Type {
 	case "agent_start":
 		g.Busy.Set(true)
+		g.Done.Set(false)
 		g.runStart = time.Now()
 		g.runUsage = Usage{}
 		g.haveUse = false
@@ -149,6 +150,7 @@ func (g *Agent) HandleEvent(ev Event) {
 
 	case "agent_settled":
 		g.Busy.Set(false)
+		g.Done.Set(true)
 		g.finishStreams()
 		g.printRunSummary()
 		g.refreshStats()

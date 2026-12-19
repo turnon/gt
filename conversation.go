@@ -125,7 +125,12 @@ func (c *conversation) DisplayTags() []pi.SessionTag {
 	c.version.Get()
 	tags := make([]pi.SessionTag, 0, len(c.order))
 	for _, t := range c.order {
-		tags = append(tags, pi.SessionTag{Key: t.key, Info: c.tagInfo(t)})
+		tags = append(tags, pi.SessionTag{
+			Key:       t.key,
+			Info:      c.tagInfo(t),
+			Streaming: t.agent.Busy.Get(),
+			Done:      t.agent.Done.Get(),
+		})
 	}
 	return tags
 }

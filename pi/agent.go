@@ -85,6 +85,9 @@ type Agent struct {
 	Entries *ui.Signal[[]*Entry]
 	Input   *ui.Signal[string]
 	Busy    *ui.Signal[bool]
+	// Done says a live run has settled since this agent's session was opened,
+	// so its tag shows as completed rather than new or resumed.
+	Done *ui.Signal[bool]
 
 	ModelKey   *ui.Signal[string]
 	ModelLabel *ui.Signal[string]
@@ -132,6 +135,7 @@ func NewAgent(host Host, path string) *Agent {
 		Entries:        ui.NewSignalFunc[[]*Entry](nil, nil),
 		Input:          ui.NewSignal(""),
 		Busy:           ui.NewSignal(false),
+		Done:           ui.NewSignal(false),
 		ModelKey:       ui.NewSignal(""),
 		ModelLabel:     ui.NewSignal("model"),
 		Models:         ui.NewSignalFunc[[]ModelInfo](nil, nil),

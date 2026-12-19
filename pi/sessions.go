@@ -31,6 +31,10 @@ type SessionInfo struct {
 type SessionTag struct {
 	Key  string
 	Info SessionInfo
+	// Streaming says the tag's agent is in the middle of a run.
+	Streaming bool
+	// Done says a live run has settled since the tag's session was opened.
+	Done bool
 }
 
 // sessionsDirForCwd returns the pi session directory whose files belong to
@@ -588,6 +592,8 @@ func (g *Agent) DisplaySessionTags() []SessionTag {
 	}
 	if idx >= 0 {
 		tags[idx].Key = currentKey
+		tags[idx].Streaming = g.Busy.Get()
+		tags[idx].Done = g.Done.Get()
 		merged := mergeSessionInfo(tags[idx].Info, info)
 		if prompt := g.lastUserPromptGet(); prompt != "" {
 			merged.LastMessage = prompt

@@ -99,6 +99,92 @@ func TestConversationNewSessionAddsTagWithNewAgent(t *testing.T) {
 	}
 }
 
+func TestConversationTagReportsStreamingState(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	first := c.CurrentAgent()
+	mockSessionAgent(first)
+	one := pi.SessionInfo{Path: "/tmp/one.jsonl", ID: "s1", FirstMessage: "First conversation", Modified: time.Now(), Messages: 1}
+	two := pi.SessionInfo{Path: "/tmp/two.jsonl", ID: "s2", FirstMessage: "Second conversation", Modified: time.Now(), Messages: 1}
+	c.OpenSession(one)
+	c.OpenSession(two)
+	second := c.CurrentAgent()
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+
+	for _, tag := range c.DisplayTags() {
+		if tag.Streaming {
+			t.Fatalf("tag %q is streaming before its agent started", tag.Key)
+		}
+	}
+
+	first.Busy.Set(true)
+	tt.Frame()
+	tags := c.DisplayTags()
+	if !tags[0].Streaming || c.order[0].key != tags[0].Key {
+		t.Fatalf("first tag is not marked streaming: %+v", tags)
+	}
+	if tags[1].Streaming || c.order[1].key != tags[1].Key || second == first {
+		t.Fatalf("second tag should not be streaming: %+v", tags)
+	}
+
+	first.Busy.Set(false)
+	tt.Frame()
+	for _, tag := range c.DisplayTags() {
+		if tag.Streaming {
+			t.Fatalf("tag %q is still streaming after its agent settled", tag.Key)
+		}
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
+
+func TestConversationTagDoneState(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	g := c.CurrentAgent()
+	mockSessionAgent(g)
+
+	tags := c.DisplayTags()
+	if len(tags) != 1 || tags[0].Done || tags[0].Streaming {
+		t.Fatalf("initial tag should be idle: %+v", tags)
+	}
+
+	// pi reports its session id and connection notice before any run.
+	g.SessionID.Set("s-new")
+	g.Entries.Set([]*pi.Entry{{Kind: pi.EntryNotice, Text: ui.NewSignal("Connected")}})
+	tags = c.DisplayTags()
+	if tags[0].Done {
+		t.Fatalf("new tag is done after session id: %+v", tags)
+	}
+
+	g.HandleEvent(pi.Event{Type: "agent_start"})
+	tags = c.DisplayTags()
+	if !tags[0].Streaming || tags[0].Done {
+		t.Fatalf("tag while streaming should be streaming only: %+v", tags)
+	}
+
+	g.HandleEvent(pi.Event{Type: "agent_settled"})
+	tags = c.DisplayTags()
+	if tags[0].Streaming || !tags[0].Done {
+		t.Fatalf("settled tag is not done: %+v", tags)
+	}
+
+	// Resuming a saved session with history is idle, not done.
+	old := pi.SessionInfo{Path: "/tmp/old.jsonl", ID: "s1", FirstMessage: "Old", LastMessage: "Old", Modified: time.Now(), Messages: 2}
+	c.OpenSession(old)
+	g.Entries.Set([]*pi.Entry{
+		{Kind: pi.EntryUser, Text: ui.NewSignal("Old")},
+		{Kind: pi.EntryAssistant, Text: ui.NewSignal("Reply")},
+	})
+	tags = c.DisplayTags()
+	if tags[0].Done || tags[0].Streaming {
+		t.Fatalf("resumed tag should be idle: %+v", tags)
+	}
+}
+
 func TestConversationTagClickSwitchesShownAgent(t *testing.T) {
 	a := newTestApp()
 	c := a.primaryConversation()

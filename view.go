@@ -57,6 +57,7 @@ var (
 	sessionTagBar    = s.Of(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(s.Palette.Border))
 	sessionTag       = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.Padding(0), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
 	sessionTagFace   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(1, 6, 4, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
+	sessionTagDot    = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(s.Palette.TextMuted), s.Margin(0, 3, 0, 0), s.Translate(0, 2))
 	sessionTagText   = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
 	treeGroupToggle  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(18), s.Height(18), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
 	searchToggle     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(24), s.Height(24), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)), s.Checked(s.TextColor(s.Palette.Accent)))
@@ -730,6 +731,9 @@ func (a *app) sessionTags(c *conversation) {
 					OnClick(func() { c.ActivateSessionTag(key) })
 				el.Children(func() {
 					ui.Row().Style(s.Of(sessionTagFace, s.When(func() bool { return c.TagActive(key) }, s.BorderColor(s.Palette.Accent)))).Children(func() {
+						ui.Box().Style(s.Of(sessionTagDot,
+							s.When(tag.Done, s.Background(s.Palette.Accent)),
+							s.When(tag.Streaming, s.Background(s.Palette.Warning))))
 						ui.Text(func() string { return sessionTagPromptLabel(c.TagPrompt(key)) }).Style(sessionTagText)
 						ui.Button("").Style(editorTagClose).Label("Close session").
 							OnClick(func() { c.CloseSessionTag(key) }).
