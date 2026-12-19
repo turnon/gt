@@ -1,8 +1,8 @@
 # gt
 
 A native desktop window for [pi](../../pi)'s RPC mode. `gt` starts a
-long-lived pi child process for each conversation pane, in the workspace
-folder the pane shows, and speaks the JSONL RPC protocol over its
+long-lived pi child process for each tag in each conversation pane, in the
+workspace folder the pane shows, and speaks the JSONL RPC protocol over its
 stdin/stdout. It then draws the conversation with MyGo's native UI: tabs of
 workspaces and their files, saved sessions, streamed Markdown replies,
 thinking blocks, live tool calls, extension dialogs, and a model/thinking
@@ -30,8 +30,8 @@ picker.
 - Go 1.27+ and MyGo 1.0.0-beta.10 (the `go.mod` pins them)
 - `pi2` on `PATH` (override with `-pi <path>` or `GT_PI`)
 
-Each conversation pane starts its own RPC child, with the pane's workspace
-folder as its working directory:
+Each tag in a conversation pane starts its own RPC child, with the pane's
+workspace folder as its working directory:
 
 ```bash
 cd /path/to/workspace && pi2 --mode rpc
@@ -51,7 +51,7 @@ become, so the first thing it shows is the choice of what to open.
 Closing a tab with its `×` asks for confirmation; the workspace stays in the
 configuration, only the tab goes. Each sub-window has a `⋯` button in its top
 right corner whose menu splits or closes it.
-A closed `conversation` pane stops its pi agent; the other tabs and panes
+A closed `conversation` pane stops its pi agents; the other tabs and panes
 keep their own.
 
 On startup gt reads `~/.gt97.json`, creating it with the directory gt was
@@ -99,8 +99,9 @@ started in when it is missing:
   the file. A split first makes a pane of type `new`, which lists the other
   types in its center; choosing one gives the pane that type. A newly created
   workspace starts as a single pane of type `new` for the same reason. Each
-  `conversation` pane is a separate conversation with its own pi agent, so a
-  workspace can hold two panes talking to two agents.
+  tag in a `conversation` pane is a separate conversation with its own pi
+  agent, so one pane can keep several agents running and a workspace can hold
+  several panes, each with its own tags and agents.
 
 The default layout is a tree beside the conversation. Folders in the tree open
 when clicked and their contents are read off the main thread; hidden entries
@@ -199,9 +200,9 @@ a Windows server reports them as unsupported.
   `Conversation`, `Editor`, `Terminal`) in its center; choosing one fills the
   sub-window. A focused sub-window's menu only has **Restore**, which puts it
   back in its place. **Close** asks for confirmation before removing the pane and
-  saving the change. Closing a conversation pane stops its pi agent and closing
-  a terminal pane hangs up its shell; closing a tab stops all of that tab's
-  agents and shells.
+  saving the change. Closing a conversation pane stops every tag's pi agent,
+  closing a tag stops that tag's agent, and closing a terminal pane hangs up
+  its shell; closing a tab stops all of that tab's agents and shells.
 - **Tree pane.** Its header has two icon-only tags: a file tree and a
   magnifier for search and replace. The file tree opens and closes the
   workspace's folders when clicked, with their files indented below; hidden
@@ -268,8 +269,8 @@ a Windows server reports them as unsupported.
   `github.com/turnon/gt/lsp`.
 - **Composer.** Type a prompt and press `⇧⏎` (Shift+Enter) to send; `⏎`
   (Enter) adds a newline. While pi works, **Stop** aborts the run, and sending
-  again steers the current run instead of rejecting the message. Each conversation pane
-  has its own composer, history, session, and agent, started from the tab's
+  again steers the current run instead of rejecting the message. Each conversation tag
+  has its own composer, history, session, and pi agent, started from the tab's
   workspace folder; `⌘M`, `⌘⇧M`, and `⌘N` act on the active
   tab's first conversation, and a pane's menu speaks for the pane that
   raised it. Model, thinking, and context stats sit under the input
@@ -287,11 +288,12 @@ a Windows server reports them as unsupported.
 - **Session selector** (conversation header): the `+` at the header's left
   raises a menu below the header, listing this project's saved pi sessions,
   newest first, with the current one checked and a row to start another.
-  Choosing one switches pi to it, redraws its history, and adds a tag to the
-  header showing the session's last prompt, cut short with the whole prompt
-  on hover, and a cross that closes the tag; clicking a tag switches back to
-  its session, and the tags scroll sideways with a horizontal scroll bar when
-  they outgrow the header. Sessions come from
+  Choosing one adds a tag to the header showing the session's last prompt, cut
+  short with the whole prompt on hover, and a cross that closes the tag and
+  stops its pi agent; the tag gets its own pi process, which is pointed at
+  that session and redraws its history. Clicking a tag switches to its agent,
+  and the tags scroll sideways with a horizontal scroll bar when they outgrow
+  the header. Sessions come from
   pi's session directory (`$PI_CODING_AGENT_SESSION_DIR`, or
   `$PI_CODING_AGENT_DIR/sessions/<cwd>` under `~/.pi/agent` by default), so
   `-no-session` leaves only the New session row. Rename and stats come from
@@ -319,10 +321,10 @@ prompt templates are handled by pi itself.
 - **Streaming**: `message_update` deltas append to a signal per content block;
   Markdown is parsed once per block and only the last block updates. Tool calls
   are correlated by `toolCallId`, so start/update/end replace one row.
-- **Agents**: one pi child per conversation pane, keyed by tab and layout
-  node id, started in the tab's workspace folder. Agents are made when their
-  pane is first drawn and stopped when the pane or its tab closes; a tab
-  reopened later starts a fresh agent.
+- **Agents**: one pi child per conversation tag, grouped by conversation pane
+  and keyed by tab and layout node id, started in the tab's workspace folder.
+  Agents are made when their pane is first drawn and stopped when their tag,
+  pane, or tab closes; a tab reopened later starts fresh agents.
 - **Ordering**: each agent's commands run one at a time on its own worker
   goroutine. The main thread stays free to answer extension dialogs, which
   avoids the classic "extension asks a question while the client waits for
@@ -354,7 +356,7 @@ prompt templates are handled by pi itself.
 | `layout.go` | layout tree: splits, ids, normalization, and removing a pane |
 | `view.go` | native UI: tabs, panes, transcript, composer, bars, dialogs |
 | `extension.go` | extension dialogs and their queue |
-| `pi/agent.go` | one pi child per conversation pane: RPC lifecycle and event routing |
+| `pi/agent.go` | one pi child per conversation tag: RPC lifecycle and event routing |
 | `pi/rpc.go` | RPC child process client: framing, command/response correlation, events |
 | `pi/model.go` | conversation model: message/tool/thinking/compaction events → rows |
 | `pi/commands.go` | prompts and model/state/stats requests |

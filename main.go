@@ -56,9 +56,12 @@ type app struct {
 	// falls back to when no tab is open.
 	defaultPath string
 
-	// agents are the conversation panes' pi processes, made when a pane is
-	// first drawn and stopped when the pane or its tab closes.
+	// agents are the active pi agents of the conversation panes, made when
+	// a pane is first drawn and stopped when the pane or its tab closes.
 	agents map[paneKey]*pi.Agent
+	// convs are the conversation panes' tags: each tag owns one of the
+	// agents, and switching a tag switches which agent its pane shows.
+	convs map[paneKey]*conversation
 
 	// lists and composers are the conversation views of each agent: the
 	// transcript list commands scroll, and the field shortcuts focus.
@@ -221,6 +224,7 @@ func newApp(cfg config) *app {
 		autoStart:             true,
 		md:                    markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
 		agents:                map[paneKey]*pi.Agent{},
+		convs:                 map[paneKey]*conversation{},
 		lists:                 map[*pi.Agent]*ui.ListElement[*pi.Entry, int]{},
 		composers:             map[*pi.Agent]*ui.TextAreaElement{},
 		infoOpen:              ui.NewSignal(false),
@@ -331,12 +335,12 @@ func (a *app) startPi(dir string) (pi.RPCConn, error) {
 	return pi.StartRPC(a.cfg.piBin, a.cfg.piArgs, dir)
 }
 
-// agentAt returns the agent of one conversation pane, making it on first
-// use. A tab of 0 is the window without tabs, which talks in the folder gt
-// was started in.
-func (a *app) agentAt(key paneKey) *pi.Agent {
-	if g := a.agents[key]; g != nil {
-		return g
+// convAt returns the conversation of one conversation pane, making it on
+// first use. A tab of 0 is the window without tabs, which talks in the folder
+// gt was started in.
+func (a *app) convAt(key paneKey) *conversation {
+	if c := a.convs[key]; c != nil {
+		return c
 	}
 	path := a.defaultPath
 	if key.Tab != 0 {
@@ -344,22 +348,28 @@ func (a *app) agentAt(key paneKey) *pi.Agent {
 			path = t.Workspace
 		}
 	}
-	g := pi.NewAgent(a, path)
-	g.StartClient = a.startPi
-	a.agents[key] = g
-	return g
+	c := newConversation(a, key, path)
+	a.convs[key] = c
+	a.agents[key] = c.CurrentAgent()
+	return c
 }
 
-// primaryAgent returns the conversation the window's shortcuts act on: the
-// active tab's first conversation pane, or the folder gt was started in
+// agentAt returns the active agent of one conversation pane, making the pane
+// and its first tag on first use.
+func (a *app) agentAt(key paneKey) *pi.Agent {
+	return a.convAt(key).CurrentAgent()
+}
+
+// primaryConversation returns the conversation the window shortcuts act on:
+// the active tab's first conversation pane, or the folder gt was started in
 // when no tab is open. There is none while a configured window has no tabs.
-func (a *app) primaryAgent() *pi.Agent {
+func (a *app) primaryConversation() *conversation {
 	tabs := a.Tabs.Peek()
 	if len(tabs) == 0 {
 		if a.Configured {
 			return nil
 		}
-		return a.agentAt(defaultPaneKey)
+		return a.convAt(defaultPaneKey)
 	}
 	i := a.ActiveTab.Peek()
 	if i < 0 || i >= len(tabs) {
@@ -370,7 +380,17 @@ func (a *app) primaryAgent() *pi.Agent {
 		if node.ID == "" {
 			continue
 		}
-		return a.agentAt(paneKey{Tab: t.ID, Cell: node.ID})
+		return a.convAt(paneKey{Tab: t.ID, Cell: node.ID})
+	}
+	return nil
+}
+
+// primaryAgent returns the conversation the window's shortcuts act on: the
+// active tab's first conversation pane, or the folder gt was started in
+// when no tab is open. There is none while a configured window has no tabs.
+func (a *app) primaryAgent() *pi.Agent {
+	if c := a.primaryConversation(); c != nil {
+		return c.CurrentAgent()
 	}
 	return nil
 }
@@ -400,8 +420,14 @@ func (a *app) sheetsAt(key paneKey) *paneSheets {
 	return sh
 }
 
-// paneOf finds the conversation pane an agent speaks for.
+// paneOf finds the conversation pane an agent speaks for, whether or not its
+// tag is the one currently shown.
 func (a *app) paneOf(g *pi.Agent) (paneKey, bool) {
+	for key, c := range a.convs {
+		if c.hasAgent(g) {
+			return key, true
+		}
+	}
 	for key, ag := range a.agents {
 		if ag == g {
 			return key, true
@@ -442,6 +468,13 @@ func (a *app) withAgent(fn func(*pi.Agent)) {
 	}
 }
 
+// withConversation runs fn on the primary conversation, if there is one.
+func (a *app) withConversation(fn func(*conversation)) {
+	if c := a.primaryConversation(); c != nil {
+		fn(c)
+	}
+}
+
 // paneKinds lists the pane kinds gt places in a layout.
 func (a *app) paneKinds() []layout.Kind {
 	return []layout.Kind{
@@ -462,9 +495,10 @@ func (a *app) paneKinds() []layout.Kind {
 				a.conversationHeader(key)
 			},
 			Decorate: func(s *layout.Layout, key layout.Key, bar, paneEl ui.Element) {
-				g := a.agentAt(key)
+				c := a.convAt(key)
+				g := c.ShownAgent()
 				sh := a.sheetsAt(key)
-				a.sessionSheet(g, bar, paneEl, sh.session)
+				a.sessionSheet(c, g, bar, paneEl, sh.session)
 			},
 			Body: func(s *layout.Layout, key layout.Key, pane ui.Element) {
 				a.conversationBody(key, pane)
@@ -499,7 +533,7 @@ func (a *app) paneCloseMessage(key paneKey, kind, workspace string) string {
 	message := workspace + "\nThe sub-window is removed from the workspace layout."
 	switch kind {
 	case paneConversation:
-		message = workspace + "\nThe sub-window is removed, and its pi agent stops."
+		message = workspace + "\nThe sub-window is removed, and its pi agents stop."
 	case paneTerminal:
 		message = workspace + "\nThe sub-window is removed, and its shell hangs up."
 	}
@@ -519,11 +553,11 @@ func (a *app) onPaneClosed(key paneKey, workspace string) {
 	// The pane is gone from the layout: it is no editor pane of the
 	// workspace any more, so the files it showed go with it.
 	a.syncEditors()
-	for k, g := range a.agents {
+	for k := range a.agents {
 		if k.Cell != key.Cell || a.PaneWorkspace(k) != workspace {
 			continue
 		}
-		a.stopAgent(k, g)
+		a.stopAgent(k)
 	}
 	a.stopTerminals(func(k paneKey) bool {
 		return k.Cell == key.Cell && a.PaneWorkspace(k) == workspace
@@ -542,12 +576,30 @@ func (a *app) resolveWorkspace(input string) (string, error) {
 	return a.backend.ResolveWorkspace(input)
 }
 
-// stopAgent forgets an agent and closes its pi process off the main thread.
-func (a *app) stopAgent(key paneKey, g *pi.Agent) {
+// stopAgent forgets a conversation pane and closes every tag's pi process
+// off the main thread.
+func (a *app) stopAgent(key paneKey) {
+	c := a.convs[key]
+	g := a.agents[key]
+	delete(a.convs, key)
 	delete(a.agents, key)
+	delete(a.sheets, key)
+	if c != nil {
+		for _, t := range c.order {
+			a.releaseAgent(t.agent)
+		}
+		return
+	}
+	if g != nil {
+		a.releaseAgent(g)
+	}
+}
+
+// releaseAgent forgets one tag's agent and closes its pi process off the
+// main thread, leaving the pane and its other tags running.
+func (a *app) releaseAgent(g *pi.Agent) {
 	delete(a.lists, g)
 	delete(a.composers, g)
-	delete(a.sheets, key)
 	if a.sheetAgent == g {
 		a.sheetAgent = nil
 	}
@@ -558,11 +610,11 @@ func (a *app) stopAgent(key paneKey, g *pi.Agent) {
 // closeTabProcesses stops the agents, terminals, and tree panes of a tab
 // that is closing.
 func (a *app) closeTabProcesses(id int) {
-	for k, g := range a.agents {
+	for k := range a.agents {
 		if k.Tab != id {
 			continue
 		}
-		a.stopAgent(k, g)
+		a.stopAgent(k)
 	}
 	a.stopTerminals(func(k paneKey) bool { return k.Tab == id })
 	for k := range a.treePanes {
@@ -810,9 +862,22 @@ func (a *app) shutdown() {
 	a.languageServers.closeAll()
 	a.stopTerminals(func(paneKey) bool { return true })
 	list := make([]*pi.Agent, 0, len(a.agents))
+	seen := map[*pi.Agent]bool{}
 	for _, g := range a.agents {
-		g.Closing = true
-		list = append(list, g)
+		if g != nil && !seen[g] {
+			seen[g] = true
+			g.Closing = true
+			list = append(list, g)
+		}
+	}
+	for _, c := range a.convs {
+		for _, t := range c.order {
+			if t.agent != nil && !seen[t.agent] {
+				seen[t.agent] = true
+				t.agent.Closing = true
+				list = append(list, t.agent)
+			}
+		}
 	}
 	var wg sync.WaitGroup
 	for _, g := range list {

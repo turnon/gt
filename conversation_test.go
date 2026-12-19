@@ -1,0 +1,133 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/turnon/gt/pi"
+)
+
+func mockSessionAgent(g *pi.Agent) {
+	g.Exec = func(cmdType string, fields map[string]any, done func(*pi.Response, error)) {
+		if done == nil {
+			return
+		}
+		switch cmdType {
+		case "switch_session":
+			done(okResponse(cmdType, map[string]any{"cancelled": false}), nil)
+		case "get_messages":
+			done(okResponse(cmdType, map[string]any{"messages": []any{}}), nil)
+		case "get_state":
+			path, _ := fields["sessionPath"].(string)
+			done(okResponse(cmdType, map[string]any{"sessionPath": path}), nil)
+		default:
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+}
+
+func TestConversationTagsOwnSeparateAgents(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	first := c.CurrentAgent()
+	mockSessionAgent(first)
+
+	one := pi.SessionInfo{Path: "/tmp/one.jsonl", ID: "s1", FirstMessage: "First", Modified: time.Now(), Messages: 2}
+	two := pi.SessionInfo{Path: "/tmp/two.jsonl", ID: "s2", FirstMessage: "Second", Modified: time.Now(), Messages: 3}
+
+	// The initial empty new-session tag takes the first opened session.
+	c.OpenSession(one)
+	if got := c.CurrentAgent(); got != first {
+		t.Fatalf("opening the first session replaced the pane's first agent")
+	}
+
+	// A second saved session gets its own tag and pi agent.
+	c.OpenSession(two)
+	second := c.CurrentAgent()
+	if second == first {
+		t.Fatal("two session tags share one pi agent")
+	}
+	if got := len(c.order); got != 2 {
+		t.Fatalf("tags = %d, want 2", got)
+	}
+	if a.agents[paneKey{Tab: 0, Cell: "conversation"}] != second {
+		t.Fatal("the pane's active agent did not follow the active tag")
+	}
+
+	// Activating the first tag switches back to its own agent.
+	c.ActivateSessionTag(c.order[0].key)
+	if got := c.CurrentAgent(); got != first {
+		t.Fatal("activating a tag did not switch to its own agent")
+	}
+	if a.primaryAgent() != first {
+		t.Fatal("the primary agent did not follow the active tag")
+	}
+
+	// Closing a tag stops its pi process.
+	c.CloseSessionTag(c.order[1].key)
+	if !second.Closing {
+		t.Error("closing a tag did not shut down its pi agent")
+	}
+	if len(c.order) != 1 || c.order[0].agent != first {
+		t.Fatalf("tags after closing = %d, active %v", len(c.order), c.CurrentAgent() == first)
+	}
+}
+
+func TestConversationNewSessionAddsTagWithNewAgent(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	first := c.CurrentAgent()
+	mockSessionAgent(first)
+	old := pi.SessionInfo{Path: "/tmp/old.jsonl", ID: "old", FirstMessage: "Old", Modified: time.Now(), Messages: 1}
+	c.OpenSession(old)
+	if len(c.order) != 1 || c.order[0].createdAsNew {
+		t.Fatalf("opening a saved session did not bind the first tag: %+v", c.order)
+	}
+
+	c.NewSession()
+	if len(c.order) != 2 {
+		t.Fatalf("tags after New session = %d, want 2", len(c.order))
+	}
+	fresh := c.CurrentAgent()
+	if fresh == first {
+		t.Fatal("New session reused the previous tag's pi agent")
+	}
+	if !c.order[1].createdAsNew {
+		t.Fatal("the new session tag is not marked as new")
+	}
+}
+
+func TestConversationTagClickSwitchesShownAgent(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	first := c.CurrentAgent()
+	mockSessionAgent(first)
+	old1 := pi.SessionInfo{Path: "/tmp/old1.jsonl", ID: "old1", FirstMessage: "First conversation", Modified: time.Now(), Messages: 1}
+	old2 := pi.SessionInfo{Path: "/tmp/old2.jsonl", ID: "old2", FirstMessage: "Second conversation", Modified: time.Now(), Messages: 1}
+	c.OpenSession(old1)
+	c.OpenSession(old2)
+	second := c.CurrentAgent()
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+
+	if err := tt.Click("First conversation"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if c.CurrentAgent() != first {
+		t.Fatal("clicking the first tag did not show its agent")
+	}
+	if err := tt.Click("Second conversation"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if c.CurrentAgent() != second {
+		t.Fatal("clicking the second tag did not show its agent")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}

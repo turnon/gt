@@ -290,6 +290,13 @@ func sameSession(a, b SessionInfo) bool {
 	return a.Path != "" && a.Path == b.Path
 }
 
+// SameSession reports whether two session infos name the same session, by id
+// or by file path when one has no id yet.
+func SameSession(a, b SessionInfo) bool { return sameSession(a, b) }
+
+// MergeSessionInfo fills the fields one session info lacks from another.
+func MergeSessionInfo(old, next SessionInfo) SessionInfo { return mergeSessionInfo(old, next) }
+
 // SessionTagEqual compares two tag lists for the view's memo.
 func SessionTagEqual(a, b []SessionTag) bool {
 	if len(a) != len(b) {
@@ -496,6 +503,25 @@ func (g *Agent) currentTagInfoPeek() SessionInfo {
 	}
 	return info
 }
+
+// HasConversation reports whether anything has been said or run in this
+// agent's conversation yet, ignoring connection notices.
+func (g *Agent) HasConversation() bool {
+	for _, e := range g.Entries.Peek() {
+		switch e.Kind {
+		case EntryUser, EntryAssistant, EntryThinking, EntryTool, EntryCommand:
+			return true
+		}
+	}
+	return false
+}
+
+// TagInfo is this agent's current session as the conversation's tag shows it,
+// including the live last prompt and its saved session metadata.
+func (g *Agent) TagInfo() SessionInfo { return g.currentTagInfoGet() }
+
+// TagInfoPeek is TagInfo without subscribing to the agent's signals.
+func (g *Agent) TagInfoPeek() SessionInfo { return g.currentTagInfoPeek() }
 
 func (g *Agent) currentTagInfoGet() SessionInfo {
 	id, path, name := g.SessionID.Get(), g.SessionPath.Get(), g.SessionName.Get()

@@ -144,7 +144,7 @@ func (a *app) view() {
 	a.c = ui.Current()
 	a.squareCorners()
 
-	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.withAgent((*pi.Agent).NewSession) })
+	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.withConversation((*conversation).NewSession) })
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
 		a.withAgent(func(g *pi.Agent) {
 			if c := a.composers[g]; c != nil {
@@ -221,16 +221,18 @@ func (a *app) treeTags(key paneKey) {
 // picks sessions, the tags of the sessions picked, and its state. The session
 // menu opens below it, from the top of the sub-window.
 func (a *app) conversationHeader(key paneKey) {
-	g := a.agentAt(key)
+	c := a.convAt(key)
+	g := c.ShownAgent()
 	ui.Row().Style(statusRow, s.Align(s.Stretch), s.PaddingLeft(6)).Children(func() {
-		a.statusArea(g)
+		a.statusArea(c, g)
 	})
 }
 
-// conversationBody makes one conversation sub-window. Each talks to its
+// conversationBody makes one conversation sub-window. Each tag talks to its
 // own pi agent, started in the workspace folder of the tab that shows it.
 func (a *app) conversationBody(key paneKey, pane ui.Element) {
-	g := a.agentAt(key)
+	c := a.convAt(key)
+	g := c.ShownAgent()
 	a.paneBody(g, key, pane)
 	// Starting writes signals, so it goes through the main thread after the
 	// pane is made.
@@ -686,7 +688,7 @@ const sessionTagPromptLimit = 40
 func sessionTagPromptLabel(text string) string {
 	text = strings.Join(strings.Fields(text), " ")
 	if text == "" {
-		return "Session"
+		return "New session"
 	}
 	runes := []rune(text)
 	if len(runes) <= sessionTagPromptLimit {
@@ -712,25 +714,25 @@ func (a *app) sessionSelector(g *pi.Agent) {
 // header: each shows its session's last prompt, cut to fit, with the whole
 // prompt on hover, and choosing one switches back to it. The strip scrolls
 // sideways with a horizontal scroll bar when the tags outgrow the header.
-func (a *app) sessionTags(g *pi.Agent) {
-	tags := ui.NewMemoFunc(g.DisplaySessionTags, pi.SessionTagEqual)
+func (a *app) sessionTags(c *conversation) {
+	tags := ui.NewMemoFunc(c.DisplayTags, pi.SessionTagEqual)
 	ui.Show(func() bool { return len(tags.Get()) > 0 }, func() {
-		ui.Row().Style(sessionTagList).KeepScrollbars(true).TrackScroll(g.SessionTagScroll).
+		ui.Row().Style(sessionTagList).KeepScrollbars(true).TrackScroll(c.Scroll).
 			ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 4, ThumbWidth: 4, MinLength: 24}).
 			ScrollbarAxes(true, false).Children(func() {
 			ui.Box().Style(sessionTagBar)
 			ui.For(tags, func(tag pi.SessionTag) string { return tag.Key }, func(tag pi.SessionTag) {
 				key := tag.Key
 				el := ui.Button("").
-					Style(sessionTag, s.When(func() bool { return g.TagActive(key) }, s.Background(s.Palette.Background), s.TextColor(s.Palette.Text))).
-					Label(func() string { return sessionTagPromptLabel(g.TagPrompt(key)) }).
-					Tooltip(func() string { return g.TagPrompt(key) }).
-					OnClick(func() { g.ActivateSessionTag(key) })
+					Style(sessionTag, s.When(func() bool { return c.TagActive(key) }, s.Background(s.Palette.Background), s.TextColor(s.Palette.Text))).
+					Label(func() string { return sessionTagPromptLabel(c.TagPrompt(key)) }).
+					Tooltip(func() string { return c.TagPrompt(key) }).
+					OnClick(func() { c.ActivateSessionTag(key) })
 				el.Children(func() {
-					ui.Row().Style(s.Of(sessionTagFace, s.When(func() bool { return g.TagActive(key) }, s.BorderColor(s.Palette.Accent)))).Children(func() {
-						ui.Text(func() string { return sessionTagPromptLabel(g.TagPrompt(key)) }).Style(sessionTagText)
+					ui.Row().Style(s.Of(sessionTagFace, s.When(func() bool { return c.TagActive(key) }, s.BorderColor(s.Palette.Accent)))).Children(func() {
+						ui.Text(func() string { return sessionTagPromptLabel(c.TagPrompt(key)) }).Style(sessionTagText)
 						ui.Button("").Style(editorTagClose).Label("Close session").
-							OnClick(func() { g.CloseSessionTag(key) }).
+							OnClick(func() { c.CloseSessionTag(key) }).
 							Children(func() {
 								ui.Icon(closeIcon).Style(s.Width(10), s.Height(10))
 							})
@@ -744,9 +746,9 @@ func (a *app) sessionTags(g *pi.Agent) {
 // statusArea fills a conversation pane's header: its session picker and
 // tags, and the agent's state taking the room left. Model, thinking, and
 // context stats are under the composer instead.
-func (a *app) statusArea(g *pi.Agent) {
+func (a *app) statusArea(c *conversation, g *pi.Agent) {
 	a.sessionSelector(g)
-	a.sessionTags(g)
+	a.sessionTags(c)
 	ui.Text(func() string {
 		var parts []string
 		if !g.Connected.Get() && a.autoStart {
@@ -951,7 +953,7 @@ func (a *app) thinkingSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signa
 // plus: this project's saved sessions, newest first, with the one in use
 // marked, and a row to start another. Choosing one adds its tag to the
 // header.
-func (a *app) sessionSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
+func (a *app) sessionSheet(c *conversation, g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
 	a.paneMenuPanel(anchor, pane, ui.SideBottom, open, nil, "Switch session", "", "", func() []sheetItem {
 		list := g.Sessions.Get()
 		id, path := g.SessionID.Get(), g.SessionPath.Get()
@@ -960,7 +962,7 @@ func (a *app) sessionSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal
 			key:    "\x00new",
 			label:  "New session",
 			detail: "⌘N",
-			choose: g.NewSession,
+			choose: c.NewSession,
 		})
 		for _, s := range list {
 			s := s
@@ -973,7 +975,7 @@ func (a *app) sessionSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal
 				label:   pi.SessionTitle(s),
 				detail:  pi.SessionMeta(s),
 				current: id != "" && s.ID == id || path != "" && s.Path == path,
-				choose:  func() { g.SwitchSession(s) },
+				choose:  func() { c.OpenSession(s) },
 			})
 		}
 		return items

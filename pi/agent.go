@@ -39,8 +39,8 @@ type Host interface {
 }
 
 // Agent is one pi child process, started in a workspace folder, and the
-// conversation state its events make. Every conversation pane has its own,
-// so two panes can talk to two agents even in one workspace.
+// conversation state its events make. Every conversation tag has its own, so
+// one pane's tags and different panes can all talk to separate agents.
 type Agent struct {
 	host Host
 	Path string
@@ -50,6 +50,10 @@ type Agent struct {
 	started bool
 	Closing bool
 	client  RPCConn
+
+	// InitialSession, when set before Start, binds this pi process to a saved
+	// session once it is running instead of using the default new session.
+	InitialSession *SessionInfo
 
 	// StartClient opens the connection to pi in a workspace folder. The app
 	// sets it to a local child process or to a server's agent.
@@ -117,8 +121,8 @@ type Agent struct {
 	haveUse  bool
 }
 
-// NewAgent makes the state of one workspace's conversation. The pi process
-// itself starts when the workspace's conversation pane is shown.
+// NewAgent makes the state of one conversation tag. The pi process itself
+// starts when the tag's conversation pane is shown.
 func NewAgent(host Host, path string) *Agent {
 	g := &Agent{
 		host:           host,
@@ -188,9 +192,13 @@ func (g *Agent) Start() {
 	g.pushNotice("Connected in %s", g.Path)
 
 	go g.readEvents()
-	g.refreshState()
 	g.refreshModels()
 	g.refreshThinkingLevels()
+	if s := g.InitialSession; s != nil && s.Path != "" {
+		g.SwitchSession(*s)
+		return
+	}
+	g.refreshState()
 	g.refreshStats()
 	g.refreshSessions()
 }
