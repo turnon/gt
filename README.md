@@ -222,7 +222,8 @@ a Windows server reports them as unsupported.
   working in rather than to every editor. Files up to 512 KiB open for
   editing; larger files show a read-only copy. Every file opened there gets a
   tag in the pane's header: choosing a tag shows that file again, its `×`
-  closes it, and the tags scroll sideways with a horizontal scroll bar when they
+  closes it, its context menu offers **Close**, **Close Others**,
+  **Close to the Right**, and **Close All**, and the tags scroll sideways with a horizontal scroll bar when they
   outgrow the pane. Each tag keeps its own carets, folds, and scroll, and a dot
   marks unsaved changes. `⌘S` saves the file showing in the remembered editor;
   closing an edited tag asks whether to save, discard, or cancel. The gutter
@@ -290,7 +291,8 @@ a Windows server reports them as unsupported.
   newest first, with the current one checked and a row to start another.
   Choosing one adds a tag to the header showing the session's last prompt, cut
   short with the whole prompt on hover, and a cross that closes the tag and
-  stops its pi agent; the tag gets its own pi process, which is pointed at
+  stops its pi agent; its context menu offers **Close**, **Close Others**,
+  **Close to the Right**, and **Close All**. The tag gets its own pi process, which is pointed at
   that session and redraws its history. Clicking a tag switches to its agent,
   and the tags scroll sideways with a horizontal scroll bar when they outgrow
   the header. Sessions come from

@@ -266,6 +266,17 @@ func (a *app) editorTags(key paneKey) {
 				}
 				return f.Path
 			})
+			el = el.PopoverMenu(func(m *ui.Menu) {
+				m.Style(s.Radius(0))
+				m.Item("Close").OnClick(func() {
+					if i := a.editorTabIndex(ek, f); i >= 0 {
+						a.askCloseEditorFile(ek, i)
+					}
+				})
+				m.Item("Close Others").OnClick(func() { a.askCloseOtherEditorFiles(ek, f) })
+				m.Item("Close to the Right").OnClick(func() { a.askCloseEditorFilesToRight(ek, f) })
+				m.Item("Close All").OnClick(func() { a.askCloseAllEditorFiles(ek) })
+			})
 			el.OnPress(func(down bool) {
 				if down {
 					a.editors.remember(ek)
@@ -813,7 +824,14 @@ func (a *app) sessionTags(c *conversation) {
 					Style(sessionTag, s.When(func() bool { return c.TagActive(key) }, s.Background(s.Palette.Background), s.TextColor(s.Palette.Text))).
 					Label(func() string { return sessionTagPromptLabel(c.TagPrompt(key)) }).
 					Tooltip(func() string { return c.TagPrompt(key) }).
-					OnClick(func() { c.ActivateSessionTag(key) })
+					OnClick(func() { c.ActivateSessionTag(key) }).
+					PopoverMenu(func(m *ui.Menu) {
+						m.Style(s.Radius(0))
+						m.Item("Close").OnClick(func() { c.CloseSessionTag(key) })
+						m.Item("Close Others").OnClick(func() { c.CloseOtherSessionTags(key) })
+						m.Item("Close to the Right").OnClick(func() { c.CloseSessionTagsToRight(key) })
+						m.Item("Close All").OnClick(func() { c.CloseAllSessionTags() })
+					})
 				el.Children(func() {
 					ui.Row().Style(s.Of(sessionTagFace, s.When(func() bool { return c.TagActive(key) }, s.BorderColor(s.Palette.Accent)))).Children(func() {
 						ui.Box().Style(s.Of(sessionTagDot,
@@ -1057,7 +1075,7 @@ func (a *app) alertDialog(open *ui.Signal[bool], title, message *ui.Signal[strin
 // closeFileDialog confirms closing a file tag with unsaved changes.
 func (a *app) closeFileDialog() {
 	a.alertDialog(a.closeFileOpen, a.closeFileTitle, a.closeFileMessage,
-		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: "Cancel", OnClick: a.cancelPendingEditorClose},
 		ui.AlertButton{Label: "Discard", Destructive: true, OnClick: a.discardPendingEditorFile},
 		ui.AlertButton{Label: "Save", OnClick: a.savePendingEditorFile},
 	)

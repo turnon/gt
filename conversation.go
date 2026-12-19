@@ -207,6 +207,21 @@ func (c *conversation) NewSession() {
 // CloseSessionTag removes a tag and stops its pi process. Closing the active
 // tag activates a neighbor, or a fresh new-session tag when it was the last.
 func (c *conversation) CloseSessionTag(key string) {
+	c.closeSessionTags(func(k string) bool { return k == key })
+}
+
+// CloseOtherSessionTags removes every tag but key, stopping their pi
+// processes.
+func (c *conversation) CloseOtherSessionTags(key string) {
+	if c.tagByKey(key) == nil {
+		return
+	}
+	c.closeSessionTags(func(k string) bool { return k != key })
+}
+
+// CloseSessionTagsToRight removes the tags after key, stopping their pi
+// processes.
+func (c *conversation) CloseSessionTagsToRight(key string) {
 	idx := -1
 	for i, t := range c.order {
 		if t.key == key {
@@ -217,17 +232,57 @@ func (c *conversation) CloseSessionTag(key string) {
 	if idx < 0 {
 		return
 	}
-	t := c.order[idx]
-	c.order = append(c.order[:idx], c.order[idx+1:]...)
-	delete(c.agents, key)
-	if c.Active.Peek() == key {
+	right := make(map[string]bool, len(c.order)-idx-1)
+	for _, t := range c.order[idx+1:] {
+		right[t.key] = true
+	}
+	c.closeSessionTags(func(k string) bool { return right[k] })
+}
+
+// CloseAllSessionTags removes every tag, stopping their pi processes.
+func (c *conversation) CloseAllSessionTags() {
+	c.closeSessionTags(func(string) bool { return true })
+}
+
+// closeSessionTags removes the tags remove matches and stops their pi
+// processes. Closing the active tag activates a neighbor, or a fresh
+// new-session tag when none remains.
+func (c *conversation) closeSessionTags(remove func(key string) bool) {
+	first := -1
+	kept := make([]*convTag, 0, len(c.order))
+	var removed []*convTag
+	for i, t := range c.order {
+		if remove(t.key) {
+			if first < 0 {
+				first = i
+			}
+			removed = append(removed, t)
+			continue
+		}
+		kept = append(kept, t)
+	}
+	if len(removed) == 0 {
+		return
+	}
+	activeKey := c.Active.Peek()
+	activeRemoved := false
+	for _, t := range removed {
+		if t.key == activeKey {
+			activeRemoved = true
+		}
+		delete(c.agents, t.key)
+	}
+	c.order = kept
+	for _, t := range removed {
+		c.app.releaseAgent(t.agent)
+	}
+	if activeRemoved {
 		if len(c.order) == 0 {
 			c.addTag(c.newAgent(), pi.SessionInfo{}, true, true)
-		} else {
-			next := c.order[min(idx, len(c.order)-1)]
-			c.activateTag(next.key)
+			return
 		}
+		next := c.order[min(first, len(c.order)-1)]
+		c.activateTag(next.key)
 	}
-	c.app.releaseAgent(t.agent)
 	c.bump()
 }

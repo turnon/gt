@@ -405,20 +405,95 @@ func (a *app) askCloseEditorFile(key editorKey, i int) {
 	if i < 0 || i >= len(tabs) {
 		return
 	}
-	f := tabs[i]
-	if !f.State.Buffer.Modified() {
-		a.closeEditorFile(key, i)
+	a.askCloseEditorFiles(key, []*editorTab{tabs[i]})
+}
+
+// askCloseOtherEditorFiles closes every tag of an editor pane except f.
+func (a *app) askCloseOtherEditorFiles(key editorKey, f *editorTab) {
+	tabs := a.editors.tags(key)
+	targets := make([]*editorTab, 0, len(tabs))
+	for _, t := range tabs {
+		if t != f {
+			targets = append(targets, t)
+		}
+	}
+	a.askCloseEditorFiles(key, targets)
+}
+
+// askCloseEditorFilesToRight closes the tags of an editor pane after f.
+func (a *app) askCloseEditorFilesToRight(key editorKey, f *editorTab) {
+	i := a.editorTabIndex(key, f)
+	if i < 0 {
 		return
 	}
-	a.pendingCloseFile = f
+	tabs := a.editors.tags(key)
+	a.askCloseEditorFiles(key, append([]*editorTab(nil), tabs[i+1:]...))
+}
+
+// askCloseAllEditorFiles closes every tag of an editor pane.
+func (a *app) askCloseAllEditorFiles(key editorKey) {
+	tabs := a.editors.tags(key)
+	a.askCloseEditorFiles(key, append([]*editorTab(nil), tabs...))
+}
+
+// askCloseEditorFiles closes the files of an editor pane, asking first about
+// each one with unsaved changes and closing none of them until those are
+// answered. The clean files go last, so canceling a confirmation leaves them
+// open.
+func (a *app) askCloseEditorFiles(key editorKey, targets []*editorTab) {
+	if len(targets) == 0 {
+		return
+	}
 	a.pendingCloseKey = key
-	a.closeFileTitle.Set("Close " + f.Name + "?")
-	a.closeFileMessage.Set(f.Path + "\nIt has unsaved changes.")
-	a.closeFileOpen.Set(true)
+	a.pendingCloseFile = nil
+	a.pendingCloseTargets = append([]*editorTab(nil), targets...)
+	a.pendingCloseDirty = nil
+	for _, f := range targets {
+		if a.editorTabIndex(key, f) >= 0 && f.State.Buffer.Modified() {
+			a.pendingCloseDirty = append(a.pendingCloseDirty, f)
+		}
+	}
+	a.continueCloseEditorFiles()
+}
+
+// continueCloseEditorFiles asks about the next edited file, or closes the
+// pane's requested files once every edited one is answered.
+func (a *app) continueCloseEditorFiles() {
+	key := a.pendingCloseKey
+	for len(a.pendingCloseDirty) > 0 {
+		f := a.pendingCloseDirty[0]
+		a.pendingCloseDirty = a.pendingCloseDirty[1:]
+		if a.editorTabIndex(key, f) < 0 || !f.State.Buffer.Modified() {
+			continue
+		}
+		a.pendingCloseFile = f
+		a.closeFileTitle.Set("Close " + f.Name + "?")
+		a.closeFileMessage.Set(f.Path + "\nIt has unsaved changes.")
+		a.closeFileOpen.Set(true)
+		return
+	}
+	a.pendingCloseFile = nil
+	targets := a.pendingCloseTargets
+	a.pendingCloseTargets = nil
+	for _, f := range targets {
+		if i := a.editorTabIndex(key, f); i >= 0 {
+			a.closeEditorFile(key, i)
+		}
+	}
+	a.pendingCloseKey = editorKey{}
+}
+
+// cancelPendingEditorClose forgets the files a close confirmation would have
+// closed, keeping every one of them open.
+func (a *app) cancelPendingEditorClose() {
+	a.pendingCloseFile = nil
+	a.pendingCloseDirty = nil
+	a.pendingCloseTargets = nil
+	a.pendingCloseKey = editorKey{}
 }
 
 // discardPendingEditorFile closes the tag whose file has unsaved changes,
-// throwing them away.
+// throwing them away, and continues closing the files that asked for it.
 func (a *app) discardPendingEditorFile() {
 	f := a.pendingCloseFile
 	key := a.pendingCloseKey
@@ -429,10 +504,11 @@ func (a *app) discardPendingEditorFile() {
 	if i := a.editorTabIndex(key, f); i >= 0 {
 		a.closeEditorFile(key, i)
 	}
+	a.continueCloseEditorFiles()
 }
 
 // savePendingEditorFile saves the file of the close confirmation, then
-// closes its tag.
+// closes its tag and continues closing the files that asked for it.
 func (a *app) savePendingEditorFile() {
 	f := a.pendingCloseFile
 	key := a.pendingCloseKey
@@ -442,9 +518,13 @@ func (a *app) savePendingEditorFile() {
 	}
 	if err := a.saveEditorFile(f); err != nil {
 		a.toast(fmt.Sprintf("Cannot save %s: %v", f.Name, err))
+		a.pendingCloseDirty = nil
+		a.pendingCloseTargets = nil
+		a.pendingCloseKey = editorKey{}
 		return
 	}
 	if i := a.editorTabIndex(key, f); i >= 0 {
 		a.closeEditorFile(key, i)
 	}
+	a.continueCloseEditorFiles()
 }

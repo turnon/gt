@@ -2042,3 +2042,191 @@ func TestEmptyLayoutLetsUserOpenPane(t *testing.T) {
 		t.Errorf("saved layout = %+v", got)
 	}
 }
+
+func TestEditorTagContextMenu(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	for _, name := range []string{"one.go", "two.go", "three.go"} {
+		body := "package " + strings.TrimSuffix(name, ".go") + "\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.setConfig(workspaceConfig{
+		Active: []string{dir},
+		Workspaces: []workspace{{
+			ID: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	open := func(name string) {
+		t.Helper()
+		a.openEditorFile(filepath.Join(dir, name))
+		waitForAccessText(t, tt, "package "+strings.TrimSuffix(name, ".go"))
+	}
+	open("one.go")
+	open("two.go")
+	open("three.go")
+
+	if err := tt.RightClick("Open two.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.SystemMenu() != nil || tt.Menu() != nil {
+		t.Fatal("editor tag menu is the system's, want one drawn in the window")
+	}
+	wantMenu := []string{"Close", "Close Others", "Close to the Right", "Close All"}
+	for _, label := range wantMenu {
+		if !tt.HasExactText(label) {
+			t.Fatalf("editor tag menu missing %q: %q", label, tt.Texts())
+		}
+	}
+	if err := tt.Click("Close Others"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Open one.go"); ok {
+		t.Error("Close Others kept one.go")
+	}
+	if _, ok := tt.Find("Open two.go"); !ok {
+		t.Error("Close Others closed the clicked tag")
+	}
+	if _, ok := tt.Find("Open three.go"); ok {
+		t.Error("Close Others kept three.go")
+	}
+
+	open("one.go")
+	open("three.go")
+	if err := tt.RightClick("Open one.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Close to the Right"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Open three.go"); ok {
+		t.Error("Close to the Right kept the tag after one.go")
+	}
+	if _, ok := tt.Find("Open one.go"); !ok {
+		t.Error("Close to the Right closed the clicked tag")
+	}
+
+	if err := tt.RightClick("Open two.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("Open two.go"); ok {
+		t.Error("Close kept the clicked tag")
+	}
+	if _, ok := tt.Find("Open one.go"); !ok {
+		t.Error("Close closed another tag")
+	}
+
+	open("two.go")
+	if err := tt.RightClick("Open one.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Close All"); err != nil {
+		t.Fatal(err)
+	}
+	waitForText(t, tt, "Select a file in the tree.")
+	if p := a.editors.pane(a.editorKeyAt(paneKey{Tab: a.Tabs.Peek()[0].ID, Cell: editorPanes(a.workspaceLayout(dir))[0].ID})); p != nil && len(p.Tabs.Peek()) != 0 {
+		t.Fatalf("Close All left %d tags open", len(p.Tabs.Peek()))
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
+
+func TestEditorTagContextMenuCloseAllAsksAboutUnsavedChanges(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	one, two := filepath.Join(dir, "one.go"), filepath.Join(dir, "two.go")
+	if err := os.WriteFile(one, []byte("package one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(two, []byte("package two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.setConfig(workspaceConfig{
+		Active: []string{dir},
+		Workspaces: []workspace{{
+			ID: dir,
+			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	a.openEditorFile(one)
+	waitForAccessText(t, tt, "package one")
+	a.openEditorFile(two)
+	waitForAccessText(t, tt, "package two")
+	a.openEditorFile(one)
+	tab := a.activeEditorTab()
+	if tab == nil || tab.Path != one {
+		t.Fatal("one.go did not become the active tag")
+	}
+	tab.State.Buffer.Set("package changed\n")
+	for i := 0; i < 200 && !tab.Modified.Peek(); i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if !tab.Modified.Peek() {
+		t.Fatal("the edit did not mark one.go modified")
+	}
+
+	if err := tt.RightClick("Open one.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Close All"); err != nil {
+		t.Fatal(err)
+	}
+	waitForText(t, tt, "It has unsaved changes.")
+	for _, name := range []string{"Open one.go", "Open two.go"} {
+		if _, ok := tt.Find(name); !ok {
+			t.Fatalf("%s closed before its close was confirmed", name)
+		}
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, name := range []string{"Open one.go", "Open two.go"} {
+		if _, ok := tt.Find(name); !ok {
+			t.Fatalf("Cancel closed %s", name)
+		}
+	}
+
+	if err := tt.RightClick("Open one.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Close All"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Discard"); err != nil {
+		t.Fatal(err)
+	}
+	waitForText(t, tt, "Select a file in the tree.")
+	if _, ok := tt.Find("Open two.go"); ok {
+		t.Error("Close All kept the clean tag after Discard")
+	}
+}

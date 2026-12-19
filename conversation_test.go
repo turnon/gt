@@ -270,3 +270,67 @@ func TestClickingStatsListsPromptsAndJumps(t *testing.T) {
 		t.Errorf("static effects at %v", fx)
 	}
 }
+
+func TestConversationTagContextMenu(t *testing.T) {
+	menu := []string{"Close", "Close Others", "Close to the Right", "Close All"}
+	for _, tc := range []struct {
+		name   string
+		choose string
+		want   []string
+	}{
+		{"Close", "Close", []string{"First", "Third"}},
+		{"Close Others", "Close Others", []string{"Second"}},
+		{"Close to the Right", "Close to the Right", []string{"First", "Second"}},
+		{"Close All", "Close All", []string{"New session"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestApp()
+			c := a.primaryConversation()
+			c.order = nil
+			c.agents = map[string]*pi.Agent{}
+			for i, prompt := range []string{"First", "Second", "Third"} {
+				info := pi.SessionInfo{
+					Path:         fmt.Sprintf("/tmp/s%d.jsonl", i),
+					ID:           fmt.Sprintf("s%d", i),
+					FirstMessage: prompt,
+					LastMessage:  prompt,
+				}
+				c.addTag(c.newAgent(), info, false, i == 0)
+			}
+
+			tt := ui.NewTester(a.view, 980, 760)
+			tt.Frame()
+			if err := tt.RightClick("Second"); err != nil {
+				t.Fatal(err)
+			}
+			settle(tt)
+			if tt.SystemMenu() != nil || tt.Menu() != nil {
+				t.Fatal("session tag menu is the system's, want one drawn in the window")
+			}
+			for _, label := range menu {
+				if !tt.HasExactText(label) {
+					t.Fatalf("session tag menu missing %q: %q", label, tt.Texts())
+				}
+			}
+			if err := tt.Click(tc.choose); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			var got []string
+			for _, tag := range c.order {
+				got = append(got, sessionTagPromptLabel(c.TagPrompt(tag.key)))
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("tags after %s = %q, want %q", tc.name, got, tc.want)
+			}
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Fatalf("tags after %s = %q, want %q", tc.name, got, tc.want)
+				}
+			}
+			if u := tt.Untracked(); len(u) > 0 {
+				t.Errorf("signals read once at %v", u)
+			}
+		})
+	}
+}

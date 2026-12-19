@@ -145,14 +145,17 @@ type app struct {
 	pickTitle *ui.Signal[string]
 	pickItems *ui.Signal[[]pi.PickItem]
 
-	// closeFile* is the confirmation closing an edited file raises;
-	// pendingCloseFile is the file it closes, in the editor pane pendingCloseKey
-	// names.
-	closeFileOpen    *ui.Signal[bool]
-	closeFileTitle   *ui.Signal[string]
-	closeFileMessage *ui.Signal[string]
-	pendingCloseFile *editorTab
-	pendingCloseKey  editorKey
+	// closeFile* is the confirmation closing edited files raises;
+	// pendingCloseFile is the file it confirms, pendingCloseDirty the edited
+	// files still to confirm, and pendingCloseTargets every file to close once
+	// they are answered, in the editor pane pendingCloseKey names.
+	closeFileOpen       *ui.Signal[bool]
+	closeFileTitle      *ui.Signal[string]
+	closeFileMessage    *ui.Signal[string]
+	pendingCloseFile    *editorTab
+	pendingCloseDirty   []*editorTab
+	pendingCloseTargets []*editorTab
+	pendingCloseKey     editorKey
 
 	// diffOpen shows the diff of an editor's file against HEAD, raised by a
 	// click on a line's change in its gutter; diffState is the diff it shows,
