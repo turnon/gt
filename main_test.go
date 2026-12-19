@@ -409,6 +409,9 @@ func TestStatusModelChipOpensMenuAndFilters(t *testing.T) {
 	if r, ok := tt.Find("Type to filter · Esc to close"); !ok || r.Y < pane.Bounds.Y || r.Y+r.H > chip.Y {
 		t.Errorf("the model menu leaves its sub-window: %v in %v", r, pane.Bounds)
 	}
+	if r, ok := tt.Find("Switch model"); !ok || !centered(r, pane.Bounds) {
+		t.Errorf("the model menu is not horizontally centered in its sub-window: %v in %v", r, pane.Bounds)
+	}
 
 	tt.Type("opus")
 	tt.Frame()
@@ -446,6 +449,13 @@ func TestStatusModelChipOpensMenuAndFilters(t *testing.T) {
 	if !tt.HasText("Opus 4.1") {
 		t.Errorf("composer does not show the model: %q", tt.Texts())
 	}
+}
+
+// centered reports whether r is horizontally centered in within, give or
+// take a pixel of rounding.
+func centered(r, within ui.Rect) bool {
+	d := (r.X - within.X) - (within.X + within.W - r.X - r.W)
+	return d >= -1 && d <= 1
 }
 
 // settle runs frames until nothing animates, as a menu takes a moment to
@@ -487,6 +497,9 @@ func TestStatusThinkingChipOpensMenuAndPicks(t *testing.T) {
 	}
 	if r, ok := tt.Find("Thinking level"); !ok || r.Y+r.H > chip.Y || r.X < pane.Bounds.X || r.X+r.W > pane.Bounds.X+pane.Bounds.W || r.Y < pane.Bounds.Y {
 		t.Errorf("the thinking menu is not above the composer chip inside the sub-window: %v in %v", r, pane.Bounds)
+	}
+	if r, ok := tt.Find("Thinking level"); !ok || !centered(r, pane.Bounds) {
+		t.Errorf("the thinking menu is not horizontally centered in its sub-window: %v in %v", r, pane.Bounds)
 	}
 	if tt.HasText("Filter levels") {
 		t.Errorf("the thinking menu has a filter: %q", tt.Texts())
@@ -590,6 +603,13 @@ func TestSessionMenuShowsWholePrompt(t *testing.T) {
 	settle(tt)
 	if !tt.HasText(prompt) {
 		t.Fatalf("the session menu cuts its prompt: %q", tt.Texts())
+	}
+	pane, ok := tt.AccessByRole(ui.RoleGroup, "conversation")
+	if !ok {
+		t.Fatalf("no conversation sub-window in %q", tt.Texts())
+	}
+	if r, ok := tt.Find("Switch session"); !ok || !centered(r, pane.Bounds) {
+		t.Errorf("the session menu is not horizontally centered in its sub-window: %v in %v", r, pane.Bounds)
 	}
 }
 

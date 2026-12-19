@@ -870,7 +870,7 @@ func (a *app) paneMenuPanel(anchor, pane ui.Element, side ui.Side, open *ui.Sign
 			hint = "Type to filter · " + hint
 		}
 		ui.Text(hint).Style(small)
-	}, ui.Placement{Side: side, Align: s.Start, Offset: 4})
+	}, ui.Placement{Side: side, Align: s.Center, Offset: 4})
 }
 
 // choiceRow is one choice in a menu, marked when it is the current one.
