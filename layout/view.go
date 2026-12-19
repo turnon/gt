@@ -33,29 +33,31 @@ func (s *Layout) Header() {
 // Body draws the active tab's panes, or the empty state when there is no
 // tab yet.
 func (s *Layout) Body() {
-	tabs := s.Tabs.Get()
-	if len(tabs) == 0 {
-		if s.opts.EmptyTabs != nil {
-			s.opts.EmptyTabs(s)
+	ui.Dynamic(func() {
+		tabs := s.Tabs.Get()
+		if len(tabs) == 0 {
+			if s.opts.EmptyTabs != nil {
+				s.opts.EmptyTabs(s)
+				return
+			}
+			ui.Column().Style(mainEmpty).Children(func() {
+				ui.Text("No tabs open").Style(emptyHead)
+				ui.Text("Press + to open a workspace in a tab.").Style(emptySub)
+			})
 			return
 		}
-		ui.Column().Style(mainEmpty).Children(func() {
-			ui.Text("No tabs open").Style(emptyHead)
-			ui.Text("Press + to open a workspace in a tab.").Style(emptySub)
-		})
-		return
-	}
 
-	i := s.ActiveTab.Get()
-	if i < 0 || i >= len(tabs) {
-		i = 0
-	}
-	ws := WorkspaceByID(s.Workspaces.Get(), tabs[i].Workspace)
-	root := *s.defaultLayout()
-	if ws != nil && ws.Layout != nil {
-		root = *ws.Layout
-	}
-	s.renderLayout(root, tabs[i].ID)
+		i := s.ActiveTab.Get()
+		if i < 0 || i >= len(tabs) {
+			i = 0
+		}
+		ws := WorkspaceByID(s.Workspaces.Get(), tabs[i].Workspace)
+		root := *s.defaultLayout()
+		if ws != nil && ws.Layout != nil {
+			root = *ws.Layout
+		}
+		s.renderLayout(root, tabs[i].ID)
+	})
 }
 
 // renderLayout lays the panes out as the layout tree says: a split divides
@@ -68,26 +70,28 @@ func (s *Layout) renderLayout(root Node, tabID int) {
 		})
 		return
 	}
-	var focused Node
-	focusedCell := ""
-	if key := s.FocusedPane.Get(); key != (Key{}) && key.Tab == tabID && key.Cell != "" {
-		if node, ok := Find(root, key.Cell); ok && node.IsLeaf() {
-			focused = node
-			focusedCell = key.Cell
+	ui.Dynamic(func() {
+		var focused Node
+		focusedCell := ""
+		if key := s.FocusedPane.Get(); key != (Key{}) && key.Tab == tabID && key.Cell != "" {
+			if node, ok := Find(root, key.Cell); ok && node.IsLeaf() {
+				focused = node
+				focusedCell = key.Cell
+			}
 		}
-	}
-	ui.Box().Style(layoutHost).Children(func() {
-		if focusedCell == "" {
-			s.renderLayoutNode(root, tabID, "")
-			return
-		}
-		base := ui.Box().Style(layoutHost).IgnoreInput(true).AccessHidden(true)
-		base.Blur(focusBlur)
-		base.Children(func() {
-			s.renderLayoutNode(root, tabID, focusedCell)
-		})
-		ui.Box().Style(focusedPaneStyle).Children(func() {
-			s.Pane(tabID, focused)
+		ui.Box().Style(layoutHost).Children(func() {
+			if focusedCell == "" {
+				s.renderLayoutNode(root, tabID, "")
+				return
+			}
+			base := ui.Box().Style(layoutHost).IgnoreInput(true).AccessHidden(true)
+			base.Blur(focusBlur)
+			base.Children(func() {
+				s.renderLayoutNode(root, tabID, focusedCell)
+			})
+			ui.Box().Style(focusedPaneStyle).Children(func() {
+				s.Pane(tabID, focused)
+			})
 		})
 	})
 }
@@ -346,10 +350,11 @@ func AlertDialog(open *ui.Signal[bool], title, message *ui.Signal[string], butto
 			def = i
 		}
 	}
+	c := ui.Current()
 	ui.Dialog(open, func(panel ui.Element) {
 		panel.Label(title)
 		panel.Style(st.MinWidth(280), st.MaxWidth(420), st.Radius(0))
-		ui.Text(title).Style(st.FontWeight(st.Bold), st.FontSize(ui.Current().Theme().FontSize+2))
+		ui.Text(title).Style(st.FontWeight(st.Bold), st.FontSize(func() float32 { return c.Theme().FontSize + 2 }))
 		ui.Text(message).Style(st.TextColor(st.Palette.TextMuted))
 		ui.Row().Style(st.Gap(8), st.Wrap(true), st.Justify(st.End), st.Padding(8, 0, 0, 0)).Children(func() {
 			for i, b := range buttons {

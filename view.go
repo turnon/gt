@@ -176,7 +176,7 @@ func (a *app) view() {
 		a.Header()
 		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(mainColumn).Children(func() {
-				ui.Dynamic(a.Body)
+				a.Body()
 			})
 		})
 		a.infoDialog()
