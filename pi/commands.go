@@ -13,7 +13,10 @@ func (g *Agent) Submit() {
 		return
 	}
 	g.Input.Set("")
-	g.pushUser(text)
+	if !g.Busy.Peek() {
+		g.pushUser(text)
+		g.localEchoes = append(g.localEchoes, text)
+	}
 	g.touchCurrentSessionTag()
 	g.sendPrompt(text)
 	if g.ScrollToEnd != nil {
@@ -52,6 +55,7 @@ func (g *Agent) clearConversation() {
 	g.toolEntries = map[string]*Entry{}
 	g.liveBash = nil
 	g.QueueLine.Set("")
+	g.localEchoes = nil
 }
 
 func (g *Agent) NewSession() {

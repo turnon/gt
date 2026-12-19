@@ -157,9 +157,22 @@ func (g *Agent) HandleEvent(ev Event) {
 		g.refreshSessions()
 
 	case "message_start":
-		if msg := decodeMessage(ev.Message); msg != nil && msg.Role == "assistant" {
-			g.textEntries = map[int]*Entry{}
-			g.thinkEntries = map[int]*Entry{}
+		// A prompt joins the conversation only when pi delivers it, so
+		// queued prompts (steering or follow-up) stay in the queue line
+		// above the composer until then.
+		if msg := decodeMessage(ev.Message); msg != nil {
+			switch msg.Role {
+			case "user":
+				text := msg.Text()
+				if len(g.localEchoes) > 0 && g.localEchoes[0] == text {
+					g.localEchoes = g.localEchoes[1:]
+				} else {
+					g.pushUser(text)
+				}
+			case "assistant":
+				g.textEntries = map[int]*Entry{}
+				g.thinkEntries = map[int]*Entry{}
+			}
 		}
 
 	case "message_update":

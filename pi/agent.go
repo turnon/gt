@@ -107,7 +107,6 @@ type Agent struct {
 	dismissedTags map[string]bool
 	Stats         *ui.Signal[StatsInfo]
 	QueueLine     *ui.Signal[string]
-	Statuses      *ui.Signal[map[string]string]
 	Widgets       *ui.Signal[[]string]
 
 	// SessionTagScroll is where the header's session tags scroll sideways.
@@ -117,7 +116,13 @@ type Agent struct {
 	textEntries  map[int]*Entry
 	thinkEntries map[int]*Entry
 	toolEntries  map[string]*Entry
-	liveBash     *Entry
+
+	// localEchoes are prompts this app already showed in the transcript
+	// when it sent them idle, so pi's message_start for them adds no
+	// duplicate. Prompts sent while busy are not echoed: they show in the
+	// queue line and join the transcript when pi delivers them.
+	localEchoes []string
+	liveBash    *Entry
 
 	runStart time.Time
 	runUsage Usage
@@ -149,7 +154,6 @@ func NewAgent(host Host, path string) *Agent {
 		dismissedTags:  map[string]bool{},
 		Stats:          ui.NewSignal(StatsInfo{}),
 		QueueLine:      ui.NewSignal(""),
-		Statuses:       ui.NewSignalFunc(map[string]string{}, nil),
 		Widgets:        ui.NewSignalFunc[[]string](nil, nil),
 		queue:          make(chan func(), 64),
 		drained:        make(chan struct{}),

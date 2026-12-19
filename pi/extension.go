@@ -15,9 +15,6 @@ type ExtensionUIRequest struct {
 
 	NotifyType string `json:"notifyType"`
 
-	StatusKey  string `json:"statusKey"`
-	StatusText string `json:"statusText"`
-
 	WidgetKey       string   `json:"widgetKey"`
 	WidgetLines     []string `json:"widgetLines"`
 	WidgetPlacement string   `json:"widgetPlacement"`
@@ -47,16 +44,8 @@ func (g *Agent) HandleUI(req ExtensionUIRequest) {
 		g.host.Notify(kind, req.Message)
 
 	case "setStatus":
-		m := map[string]string{}
-		for k, v := range g.Statuses.Peek() {
-			m[k] = v
-		}
-		if req.StatusText == "" {
-			delete(m, req.StatusKey)
-		} else {
-			m[req.StatusKey] = req.StatusText
-		}
-		g.Statuses.Set(m)
+		// Statuses are shown nowhere in this app; accept and ignore them
+		// so extensions keep running quietly.
 
 	case "setWidget":
 		g.Widgets.Set(req.WidgetLines)

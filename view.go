@@ -2,7 +2,6 @@ package main
 
 import (
 	"slices"
-	"sort"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -616,6 +615,11 @@ func (a *app) composerArea(g *pi.Agent, key paneKey, pane ui.Element) {
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(composerWrap).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(860)).Children(func() {
+				// The queue line sits above the input, where the queued
+				// turns will land.
+				ui.Show(func() bool { return g.QueueLine.Get() != "" }, func() {
+					ui.Text(g.QueueLine).Style(small, s.MaxLines(1))
+				})
 				ui.Column().Style(composerBox).Children(func() {
 					ui.Row().Style(composerRow).Children(func() {
 						area := ui.TextArea(g.Input).
@@ -748,34 +752,11 @@ func (a *app) sessionTags(c *conversation) {
 }
 
 // statusArea fills a conversation pane's header: its session picker and
-// tags, and the agent's state taking the room left. Model, thinking, and
-// context stats are under the composer instead.
+// tags, and a fatal error when the agent has one. Model, thinking, context
+// stats, and the queue line live by the composer instead.
 func (a *app) statusArea(c *conversation, g *pi.Agent) {
 	a.sessionSelector(g)
 	a.sessionTags(c)
-	ui.Text(func() string {
-		var parts []string
-		if !g.Connected.Get() && a.autoStart {
-			parts = append(parts, "offline")
-		}
-		if g.Busy.Get() {
-			parts = append(parts, "working…")
-		}
-		if q := g.QueueLine.Get(); q != "" {
-			parts = append(parts, q)
-		}
-		if st := g.Statuses.Get(); len(st) > 0 {
-			keys := make([]string, 0, len(st))
-			for k := range st {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for _, k := range keys {
-				parts = append(parts, k+": "+st[k])
-			}
-		}
-		return strings.Join(parts, " · ")
-	}).Style(small, s.Grow(1), s.MinWidth(0.01), s.MaxLines(1), s.AlignSelf(s.Center))
 	ui.Show(func() bool { return g.Fatal.Get() != "" }, func() {
 		ui.Text(g.Fatal).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.NoShrink(true), s.MaxLines(1), s.AlignSelf(s.Center))
 	})
