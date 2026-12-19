@@ -358,7 +358,7 @@ func (g *Agent) applyStatsData(data map[string]any) {
 	}
 	if usage, ok := data["contextUsage"].(map[string]any); ok {
 		pct := asFloat(usage["percent"])
-		st.Context = fmt.Sprintf("%.0f%% ctx", pct)
+		st.Context = fmt.Sprintf("%.0f%%", pct)
 	}
 	g.Stats.Set(st)
 }

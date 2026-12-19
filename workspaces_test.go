@@ -181,7 +181,7 @@ func TestConversationControlsUnderComposerAndSessionInHeader(t *testing.T) {
 	tt.Frame()
 
 	var at [4]ui.Rect
-	for i, label := range []string{"Model", "Thinking", "Session", "1.2k tokens · 12% context"} {
+	for i, label := range []string{"Model", "Thinking", "Session", "1.2k tokens 12% context"} {
 		r, ok := tt.Find(label)
 		if !ok {
 			t.Fatalf("conversation controls missing %q in %q", label, tt.Texts())

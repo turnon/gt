@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -95,6 +96,7 @@ var (
 	composerFooter   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Width(s.Fill), s.MinWidth(0), s.Padding(4, 10, 0, 2))
 	inputStyle       = s.Of(s.Grow(1), s.MinHeight(0), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
 	statusChip       = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(0), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	statsChip        = s.Of(statusChip, s.Underline(false), s.Hover(s.Background(s.Palette.SurfaceHover), s.Underline(false)))
 	pickRow          = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
 	menuPanel        = s.Of(s.Padding(12), s.Gap(8), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip), ui.Animate(&ui.Transition{Animation: ui.Snappy, Flip: true}), s.Enter(s.Opacity(0), s.Y(-6)), s.Exit(s.Opacity(0), s.Y(-6)))
 	sheetInput       = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
@@ -621,7 +623,8 @@ func (a *app) widgetArea(g *pi.Agent) {
 }
 
 func (a *app) composerArea(g *pi.Agent, key paneKey, pane ui.Element) {
-	var footer ui.Element
+	sh := a.sheetsAt(key)
+	var footer, statsLink ui.Element
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(composerWrap).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(860)).Children(func() {
@@ -659,14 +662,70 @@ func (a *app) composerArea(g *pi.Agent, key paneKey, pane ui.Element) {
 					a.modelSelector(g)
 					a.thinkingSelector(g)
 					ui.Spacer()
-					ui.Text(func() string { return g.Stats.Get().Line() }).Style(small, s.NoShrink(true))
+					statsLink = a.statsLine(g, sh)
 				})
 			})
 		})
 	})
-	sh := a.sheetsAt(key)
 	a.modelSheet(g, footer, pane, sh.model, sh.query)
 	a.thinkingSheet(g, footer, pane, sh.thinking)
+	a.promptSheet(g, statsLink, pane, sh.prompts)
+}
+
+// statsLine is the composer's usage line, which opens the session's prompts
+// when clicked.
+func (a *app) statsLine(g *pi.Agent, sh *paneSheets) ui.Element {
+	return ui.Link(func() string { return g.Stats.Get().Line() }, "").Style(statsChip).OnClick(func() {
+		if sh.prompts.Peek() {
+			sh.prompts.Set(false)
+			return
+		}
+		a.openSheet(g, sheetPrompts)
+	})
+}
+
+// promptSheet raises the menu of a session's prompts above the composer's
+// stats: every user prompt in the conversation, oldest first, and choosing
+// one scrolls the transcript to it.
+func (a *app) promptSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
+	a.paneMenuPanel(anchor, pane, ui.SideTop, open, nil, "Jump to prompt", "", "", func() []sheetItem {
+		entries := g.Entries.Get()
+		items := make([]sheetItem, 0)
+		for _, e := range entries {
+			if e.Kind != pi.EntryUser {
+				continue
+			}
+			text := strings.TrimSpace(e.Text.Peek())
+			if text == "" {
+				continue
+			}
+			id := e.ID
+			items = append(items, sheetItem{
+				key:    strconv.Itoa(id),
+				label:  text,
+				choose: func() { a.jumpToEntry(g, id) },
+			})
+		}
+		return items
+	})
+}
+
+// jumpToEntry scrolls the conversation of g to the entry with id.
+func (a *app) jumpToEntry(g *pi.Agent, id int) {
+	entries := g.Entries.Peek()
+	index := -1
+	for i, e := range entries {
+		if e.ID == id {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return
+	}
+	if list := a.lists[g]; list != nil {
+		list.ScrollTo(index, s.Start)
+	}
 }
 
 // paneBody draws the conversation: the transcript, the widgets, and the

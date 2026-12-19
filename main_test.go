@@ -143,7 +143,7 @@ func TestStreamedEventsRender(t *testing.T) {
 	testAgent(a).HandleEvent(pi.Event{Type: "agent_settled"})
 	tt.Advance(time.Second)
 
-	for _, want := range []string{"Hello world", "bash", "echo hi", "hi", "↑10", "↓2", "R 1"} {
+	for _, want := range []string{"Hello world", "bash", "echo hi", "hi", "↑10", "↓2", "R1"} {
 		if !tt.HasText(want) {
 			t.Errorf("missing %q in %q", want, tt.Texts())
 		}
@@ -185,7 +185,7 @@ func TestHeaderStatsRefreshDuringTurn(t *testing.T) {
 		"role": "user", "content": "Hello",
 	})})
 	tt.Frame()
-	if !tt.HasText("↑600 · ↓300 · R 100 · 10% ctx") {
+	if !tt.HasText("↑600 ↓300 R100 10%") {
 		t.Errorf("composer did not show updated usage after user message: %q", tt.Texts())
 	}
 
@@ -201,7 +201,7 @@ func TestHeaderStatsRefreshDuringTurn(t *testing.T) {
 		},
 	})})
 	tt.Frame()
-	if !tt.HasText("↑1.2k · ↓600 · R 200 · 20% ctx") {
+	if !tt.HasText("↑1.2k ↓600 R200 20%") {
 		t.Errorf("composer did not show updated usage before run settled: %q", tt.Texts())
 	}
 	if u := tt.Untracked(); len(u) > 0 {

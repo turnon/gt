@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -215,5 +216,57 @@ func TestConversationTagClickSwitchesShownAgent(t *testing.T) {
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once at %v", u)
+	}
+}
+
+func TestClickingStatsListsPromptsAndJumps(t *testing.T) {
+	a := newTestApp()
+	g := testAgent(a)
+	entries := make([]*pi.Entry, 0, 40)
+	for i := 0; i < 40; i++ {
+		entries = append(entries, &pi.Entry{
+			ID:   i + 1,
+			Kind: pi.EntryUser,
+			Text: ui.NewSignal(fmt.Sprintf("prompt %02d", i)),
+			Done: ui.NewSignal(true),
+		})
+	}
+	g.Entries.Set(entries)
+	g.Stats.Set(pi.StatsInfo{Tokens: "1k tokens", Context: "10%"})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if first, _ := a.lists[g].Visible(); first == 0 {
+		t.Fatalf("transcript starts at the top; cannot tell a jump from no jump")
+	}
+	if err := tt.Click("1k tokens 10%"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("Jump to prompt") {
+		t.Fatalf("clicking stats did not open the prompt menu: %q", tt.Texts())
+	}
+	if !tt.HasText("prompt 00") {
+		t.Fatalf("prompt menu does not list the session's prompts: %q", tt.Texts())
+	}
+	if err := tt.Click("prompt 00"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if tt.HasText("Jump to prompt") {
+		t.Error("choosing a prompt left the menu open")
+	}
+	first, _ := a.lists[g].Visible()
+	if first != 0 {
+		t.Fatalf("jumping to the first prompt left row %d at the top", first)
+	}
+	if !tt.HasText("prompt 00") {
+		t.Fatalf("jumped-to prompt is not shown: %q", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+	if fx := tt.StaticEffects(); len(fx) > 0 {
+		t.Errorf("static effects at %v", fx)
 	}
 }

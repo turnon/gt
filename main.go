@@ -203,6 +203,7 @@ type paneSheets struct {
 	query    *ui.Signal[string]
 	thinking *ui.Signal[bool]
 	session  *ui.Signal[bool]
+	prompts  *ui.Signal[bool]
 }
 
 // defaultPaneKey is the conversation of a window with no tabs: the folder
@@ -415,6 +416,7 @@ func (a *app) sheetsAt(key paneKey) *paneSheets {
 		query:    ui.NewSignal(""),
 		thinking: ui.NewSignal(false),
 		session:  ui.NewSignal(false),
+		prompts:  ui.NewSignal(false),
 	}
 	a.sheets[key] = sh
 	return sh
@@ -443,6 +445,7 @@ const (
 	sheetModel sheetKind = iota
 	sheetThinking
 	sheetSession
+	sheetPrompts
 )
 
 // openSheet raises one of a conversation pane's menus, and closes the
@@ -456,6 +459,7 @@ func (a *app) openSheet(g *pi.Agent, kind sheetKind) {
 	sh.model.Set(kind == sheetModel)
 	sh.thinking.Set(kind == sheetThinking)
 	sh.session.Set(kind == sheetSession)
+	sh.prompts.Set(kind == sheetPrompts)
 	if kind == sheetModel {
 		sh.query.Set("")
 	}
