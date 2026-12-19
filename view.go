@@ -88,7 +88,7 @@ var (
 	toolName         = s.Of(s.FontSize(13), s.FontWeight(s.Bold))
 	outputTxt        = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(0))
 	editorBox        = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Background), s.Radius(0))
-	linkButton       = s.Of(s.FontSize(12), s.Padding(2, 6), s.Radius(0))
+	entryToggle      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(18), s.Height(18), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
 	composerWrap     = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
 	composerBox      = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Palette.Surface))
 	composerRow      = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill))
@@ -547,18 +547,31 @@ func (a *app) thinkingRow(g *pi.Agent, e *pi.Entry) {
 				return "Thinking…"
 			}).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
 			ui.Spacer()
-			ui.Button(func() string {
-				if e.Expanded.Get() {
-					return "Hide"
-				}
-				return "Show"
-			}).Style(linkButton).OnClick(func() { e.Expanded.Set(!e.Expanded.Get()) })
+			a.entryToggle(e, "thinking")
 		})
 		ui.Show(e.Expanded, func() {
 			ui.ScrollView().Style(s.MaxHeight(280), s.Width(s.Fill)).Children(func() {
 				ui.Text(e.Text).Selectable().Style(thinkingTxt)
 			})
 		})
+	})
+}
+
+// entryToggle is a thinking or tool row's expand button: a right chevron
+// while the row is hidden and a down one while it is shown.
+func (a *app) entryToggle(e *pi.Entry, label string) {
+	ui.ButtonBase().Style(entryToggle).Label(func() string {
+		if e.Expanded.Get() {
+			return "Hide " + label
+		}
+		return "Show " + label
+	}).OnClick(func() { e.Expanded.Set(!e.Expanded.Get()) }).Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if e.Expanded.Get() {
+				return chevronDownIcon
+			}
+			return chevronRightIcon
+		}).Style(s.Width(12), s.Height(12))
 	})
 }
 
@@ -586,12 +599,7 @@ func (a *app) toolRow(g *pi.Agent, e *pi.Entry, icon string) {
 			ui.Text(e.Status).Style(small)
 
 			ui.Show(func() bool { return strings.TrimSpace(e.Text.Get()) != "" }, func() {
-				ui.Button(func() string {
-					if e.Expanded.Get() {
-						return "Hide output"
-					}
-					return "Output"
-				}).Style(linkButton).OnClick(func() { e.Expanded.Set(!e.Expanded.Get()) })
+				a.entryToggle(e, "output")
 			})
 		})
 		ui.Show(e.Expanded, func() {

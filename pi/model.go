@@ -214,10 +214,6 @@ func (g *Agent) HandleEvent(ev Event) {
 		g.host.RefreshGitStatus()
 		if ev.DurationMs > 0 {
 			e.Status.Set(formatDuration(time.Duration(ev.DurationMs) * time.Millisecond))
-		} else if ev.IsError {
-			e.Status.Set("failed")
-		} else {
-			e.Status.Set("done")
 		}
 		if ev.IsError {
 			e.Expanded.Set(true)

@@ -143,7 +143,7 @@ func TestStreamedEventsRender(t *testing.T) {
 	testAgent(a).HandleEvent(pi.Event{Type: "agent_settled"})
 	tt.Advance(time.Second)
 
-	for _, want := range []string{"Hello world", "bash", "echo hi", "hi", "Output", "12 tokens"} {
+	for _, want := range []string{"Hello world", "bash", "echo hi", "hi", "12 tokens"} {
 		if !tt.HasText(want) {
 			t.Errorf("missing %q in %q", want, tt.Texts())
 		}

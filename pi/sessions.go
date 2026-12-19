@@ -872,7 +872,6 @@ func (g *Agent) renderHistory(items []any) {
 					e := g.toolEntry(block.ID)
 					e.Name = block.Name
 					e.Args = strings.TrimSpace(formatArgs(block.Arguments))
-					e.Status.Set("done")
 					e.Done.Set(true)
 					g.appendEntry(e)
 				}
@@ -889,11 +888,6 @@ func (g *Agent) renderHistory(items []any) {
 				e.Text.Set(truncateLines(text, 200))
 			}
 			e.Failed.Set(msg.IsError)
-			if msg.IsError {
-				e.Status.Set("failed")
-			} else {
-				e.Status.Set("done")
-			}
 			e.Done.Set(true)
 
 		case "bashExecution":
@@ -911,8 +905,6 @@ func (g *Agent) renderHistory(items []any) {
 				e.Status.Set(fmt.Sprintf("exit %d", *msg.ExitCode))
 			case msg.ExitCode != nil:
 				e.Status.Set("exit 0")
-			default:
-				e.Status.Set("done")
 			}
 			e.Done.Set(true)
 			g.appendEntry(e)
