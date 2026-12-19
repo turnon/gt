@@ -56,6 +56,7 @@ func (g *Agent) clearConversation() {
 	g.liveBash = nil
 	g.QueueLine.Set("")
 	g.localEchoes = nil
+	g.sessionReasoning = 0
 }
 
 func (g *Agent) NewSession() {
@@ -343,7 +344,14 @@ func (g *Agent) refreshStats() {
 func (g *Agent) applyStatsData(data map[string]any) {
 	var st StatsInfo
 	if tokens, ok := data["tokens"].(map[string]any); ok {
-		st.Tokens = humanTokens(asInt(tokens["total"]))
+		input := asInt(tokens["input"])
+		output := asInt(tokens["output"])
+		total := asInt(tokens["total"])
+		reasoning := g.sessionReasoning
+		if r, ok := tokens["reasoning"]; ok {
+			reasoning = asInt(r)
+		}
+		st.Tokens = formatTokenStats(input, output, reasoning, total)
 	}
 	if cost := asFloat(data["cost"]); cost > 0 {
 		st.Cost = fmt.Sprintf("$%.4f", cost)

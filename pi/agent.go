@@ -127,6 +127,11 @@ type Agent struct {
 	runStart time.Time
 	runUsage Usage
 	haveUse  bool
+
+	// sessionReasoning is the session's reported reasoning tokens, tracked
+	// from loaded history and live assistant messages because
+	// get_session_stats does not include the reasoning split.
+	sessionReasoning int
 }
 
 // NewAgent makes the state of one conversation tag. The pi process itself

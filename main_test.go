@@ -136,14 +136,14 @@ func TestStreamedEventsRender(t *testing.T) {
 		"content":    []map[string]any{{"type": "text", "text": "Hello world"}},
 		"stopReason": "stop",
 		"usage": map[string]any{
-			"input": 10, "output": 2, "totalTokens": 12,
+			"input": 10, "output": 2, "reasoning": 1, "totalTokens": 12,
 			"cost": map[string]any{"total": 0.001},
 		},
 	})})
 	testAgent(a).HandleEvent(pi.Event{Type: "agent_settled"})
 	tt.Advance(time.Second)
 
-	for _, want := range []string{"Hello world", "bash", "echo hi", "hi", "12 tokens"} {
+	for _, want := range []string{"Hello world", "bash", "echo hi", "hi", "↑10", "↓2", "R 1"} {
 		if !tt.HasText(want) {
 			t.Errorf("missing %q in %q", want, tt.Texts())
 		}
@@ -166,8 +166,11 @@ func TestHeaderStatsRefreshDuringTurn(t *testing.T) {
 		}
 		calls++
 		total := calls * 1000
+		input, output, reasoning := calls*600, calls*300, calls*100
 		done(okResponse(cmdType, map[string]any{
-			"tokens": map[string]any{"total": total},
+			"tokens": map[string]any{
+				"input": input, "output": output, "reasoning": reasoning, "total": total,
+			},
 			"contextUsage": map[string]any{
 				"tokens": total, "contextWindow": 10000, "percent": calls * 10,
 			},
@@ -182,7 +185,7 @@ func TestHeaderStatsRefreshDuringTurn(t *testing.T) {
 		"role": "user", "content": "Hello",
 	})})
 	tt.Frame()
-	if !tt.HasText("1.0k · 10% ctx") {
+	if !tt.HasText("↑600 · ↓300 · R 100 · 10% ctx") {
 		t.Errorf("composer did not show updated usage after user message: %q", tt.Texts())
 	}
 
@@ -193,12 +196,12 @@ func TestHeaderStatsRefreshDuringTurn(t *testing.T) {
 		"content":    []map[string]any{{"type": "text", "text": "Working"}},
 		"stopReason": "toolUse",
 		"usage": map[string]any{
-			"input": 10, "output": 2, "totalTokens": 12,
+			"input": 10, "output": 2, "reasoning": 1, "totalTokens": 12,
 			"cost": map[string]any{"total": 0.001},
 		},
 	})})
 	tt.Frame()
-	if !tt.HasText("2.0k · 20% ctx") {
+	if !tt.HasText("↑1.2k · ↓600 · R 200 · 20% ctx") {
 		t.Errorf("composer did not show updated usage before run settled: %q", tt.Texts())
 	}
 	if u := tt.Untracked(); len(u) > 0 {

@@ -39,6 +39,25 @@ func humanTokens(n int) string {
 	}
 }
 
+// formatTokenStats renders input, output, and reasoning tokens separately,
+// falling back to the total when the provider only reports that.
+func formatTokenStats(input, output, reasoning, total int) string {
+	var parts []string
+	if input > 0 {
+		parts = append(parts, "↑"+humanTokens(input))
+	}
+	if output > 0 {
+		parts = append(parts, "↓"+humanTokens(output))
+	}
+	if reasoning > 0 {
+		parts = append(parts, "R"+humanTokens(reasoning))
+	}
+	if len(parts) == 0 && total > 0 {
+		parts = append(parts, humanTokens(total)+" tokens")
+	}
+	return strings.Join(parts, " ")
+}
+
 func formatDuration(d time.Duration) string {
 	if d < time.Second {
 		return fmt.Sprintf("%dms", d.Milliseconds())

@@ -90,7 +90,7 @@ func (s StatsInfo) Line() string {
 			parts = append(parts, p)
 		}
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, " ")
 }
 
 func (g *Agent) newEntry(kind EntryKind) *Entry {
@@ -387,6 +387,7 @@ func (g *Agent) handleMessageEnd(ev Event) {
 
 	if msg.Usage != nil {
 		g.addUsage(*msg.Usage)
+		g.sessionReasoning += msg.Usage.Reasoning
 	}
 	switch msg.StopReason {
 	case "error":
@@ -421,6 +422,7 @@ func (g *Agent) addUsage(u Usage) {
 	g.haveUse = true
 	g.runUsage.Input += u.Input
 	g.runUsage.Output += u.Output
+	g.runUsage.Reasoning += u.Reasoning
 	g.runUsage.CacheRead += u.CacheRead
 	g.runUsage.CacheWrite += u.CacheWrite
 	g.runUsage.TotalTokens += u.TotalTokens
@@ -437,7 +439,7 @@ func (g *Agent) printRunSummary() {
 	var parts []string
 	parts = append(parts, formatDuration(time.Since(g.runStart)))
 	if g.haveUse && g.runUsage.TotalTokens > 0 {
-		parts = append(parts, humanTokens(g.runUsage.TotalTokens)+" tokens")
+		parts = append(parts, formatTokenStats(g.runUsage.Input, g.runUsage.Output, g.runUsage.Reasoning, g.runUsage.TotalTokens))
 		if g.runUsage.Cost.Total > 0 {
 			parts = append(parts, fmt.Sprintf("$%.4f", g.runUsage.Cost.Total))
 		}

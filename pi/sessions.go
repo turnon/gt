@@ -828,6 +828,7 @@ func (g *Agent) loadHistory() {
 
 func (g *Agent) renderHistory(items []any) {
 	g.toolEntries = map[string]*Entry{}
+	g.sessionReasoning = 0
 
 	for _, item := range items {
 		payload, err := json.Marshal(item)
@@ -837,6 +838,9 @@ func (g *Agent) renderHistory(items []any) {
 		var msg Message
 		if err := json.Unmarshal(payload, &msg); err != nil {
 			continue
+		}
+		if msg.Usage != nil {
+			g.sessionReasoning += msg.Usage.Reasoning
 		}
 
 		switch msg.Role {

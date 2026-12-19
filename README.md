@@ -304,8 +304,8 @@ a Windows server reports them as unsupported.
 - **Conversation header.** Each conversation pane's header has the session
   selector `+` and tags of picked sessions showing their last prompts,
   followed by working/queued state, extension status entries, and any fatal
-  error. Model, thinking, and token, cost, and context-window stats sit under
-  the input box, outside its border.
+  error. Model, thinking, and input/output/reasoning token, cost, and
+  context-window stats sit under the input box, outside its border.
 - **Notifications** from extensions appear as toasts. `select`, `confirm`,
   `input`, and `editor` requests open a modal dialog and are always answered,
   including when the window closes.

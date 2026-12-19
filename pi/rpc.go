@@ -27,6 +27,7 @@ type Response struct {
 type Usage struct {
 	Input       int `json:"input"`
 	Output      int `json:"output"`
+	Reasoning   int `json:"reasoning"`
 	CacheRead   int `json:"cacheRead"`
 	CacheWrite  int `json:"cacheWrite"`
 	TotalTokens int `json:"totalTokens"`
