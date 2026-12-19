@@ -281,6 +281,15 @@ func sessionTagKey(id, path string) string {
 
 func sessionTagKeyOf(s SessionInfo) string { return sessionTagKey(s.ID, s.Path) }
 
+// sameSession reports whether two session infos name the same session, by id
+// or by file path when one has no id yet.
+func sameSession(a, b SessionInfo) bool {
+	if a.ID != "" && a.ID == b.ID {
+		return true
+	}
+	return a.Path != "" && a.Path == b.Path
+}
+
 // SessionTagEqual compares two tag lists for the view's memo.
 func SessionTagEqual(a, b []SessionTag) bool {
 	if len(a) != len(b) {
@@ -328,15 +337,15 @@ func mergeSessionInfo(old, next SessionInfo) SessionInfo {
 // addSessionTag adds or updates the header tag of a session picked from the
 // session menu.
 func (g *Agent) addSessionTag(s SessionInfo) {
-	key := sessionTagKeyOf(s)
-	if g.dismissedTags != nil {
-		delete(g.dismissedTags, key)
-		delete(g.dismissedTags, newSessionTagKey)
+	if s.ID == "" && s.Path == "" && s.Name == "" &&
+		s.FirstMessage == "" && s.LastMessage == "" {
+		return
 	}
+	key := sessionTagKeyOf(s)
 	tags := append([]SessionTag(nil), g.SessionTags.Peek()...)
 	idx := -1
 	for i := range tags {
-		if tags[i].Key == key {
+		if tags[i].Key == key || sameSession(tags[i].Info, s) {
 			idx = i
 			break
 		}
@@ -349,13 +358,37 @@ func (g *Agent) addSessionTag(s SessionInfo) {
 			}
 		}
 	}
-	if idx >= 0 {
-		tags[idx].Key = key
-		tags[idx].Info = mergeSessionInfo(tags[idx].Info, s)
-	} else {
-		tags = append(tags, SessionTag{Key: key, Info: s})
+	next := make([]SessionTag, 0, len(tags)+1)
+	pos := -1
+	for i, tag := range tags {
+		if i == idx {
+			if g.dismissedTags != nil {
+				delete(g.dismissedTags, tag.Key)
+			}
+			pos = len(next)
+			next = append(next, SessionTag{Key: key, Info: mergeSessionInfo(tag.Info, s)})
+			continue
+		}
+		if tag.Key == key || sameSession(tag.Info, s) {
+			// A second tag for the same session is the same tag: fold it in.
+			if g.dismissedTags != nil {
+				delete(g.dismissedTags, tag.Key)
+			}
+			if pos >= 0 {
+				next[pos].Info = mergeSessionInfo(next[pos].Info, tag.Info)
+			}
+			continue
+		}
+		next = append(next, tag)
 	}
-	g.SessionTags.Set(tags)
+	if pos < 0 {
+		next = append(next, SessionTag{Key: key, Info: s})
+	}
+	if g.dismissedTags != nil {
+		delete(g.dismissedTags, key)
+		delete(g.dismissedTags, newSessionTagKey)
+	}
+	g.SessionTags.Set(next)
 }
 
 // touchCurrentSessionTag updates the tag of the session in use with the
@@ -375,19 +408,38 @@ func (g *Agent) syncSessionTags(list []SessionInfo) {
 	changed := false
 	for i := range tags {
 		for _, s := range list {
-			if s.ID != "" && s.ID == tags[i].Info.ID || s.Path != "" && s.Path == tags[i].Info.Path {
+			if sameSession(tags[i].Info, s) {
 				merged := mergeSessionInfo(tags[i].Info, s)
 				if merged != tags[i].Info {
 					tags[i].Info = merged
+					changed = true
+				}
+				if key := sessionTagKeyOf(tags[i].Info); key != newSessionTagKey && key != tags[i].Key {
+					tags[i].Key = key
 					changed = true
 				}
 				break
 			}
 		}
 	}
-	if changed {
-		g.SessionTags.Set(tags)
+	if !changed {
+		return
 	}
+	next := make([]SessionTag, 0, len(tags))
+	for _, tag := range tags {
+		dup := false
+		for i := range next {
+			if next[i].Key == tag.Key || sameSession(next[i].Info, tag.Info) {
+				next[i].Info = mergeSessionInfo(next[i].Info, tag.Info)
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			next = append(next, tag)
+		}
+	}
+	g.SessionTags.Set(next)
 }
 
 func (g *Agent) lastUserPromptPeek() string {
@@ -480,10 +532,13 @@ func (g *Agent) DisplaySessionTags() []SessionTag {
 	list := g.Sessions.Get()
 	for i := range tags {
 		for _, s := range list {
-			if s.ID != "" && s.ID == tags[i].Info.ID || s.Path != "" && s.Path == tags[i].Info.Path {
+			if sameSession(tags[i].Info, s) {
 				tags[i].Info = mergeSessionInfo(tags[i].Info, s)
 				break
 			}
+		}
+		if key := sessionTagKeyOf(tags[i].Info); key != newSessionTagKey && key != tags[i].Key {
+			tags[i].Key = key
 		}
 	}
 	info := g.currentTagInfoGet()
@@ -498,7 +553,7 @@ func (g *Agent) DisplaySessionTags() []SessionTag {
 	}
 	if idx < 0 && currentKey != newSessionTagKey {
 		for i := range tags {
-			if tags[i].Key == newSessionTagKey {
+			if sameSession(tags[i].Info, info) || tags[i].Key == newSessionTagKey {
 				idx = i
 				tags[i].Key = currentKey
 				break
@@ -506,6 +561,7 @@ func (g *Agent) DisplaySessionTags() []SessionTag {
 		}
 	}
 	if idx >= 0 {
+		tags[idx].Key = currentKey
 		merged := mergeSessionInfo(tags[idx].Info, info)
 		if prompt := g.lastUserPromptGet(); prompt != "" {
 			merged.LastMessage = prompt
@@ -514,26 +570,64 @@ func (g *Agent) DisplaySessionTags() []SessionTag {
 	} else if hasContent && !g.dismissedTags[currentKey] {
 		tags = append(tags, SessionTag{Key: currentKey, Info: info})
 	}
-	return tags
+	// Keep one tag per session: an older tag keyed by path may share its
+	// session with the tag keyed by id.
+	next := make([]SessionTag, 0, len(tags))
+	for _, tag := range tags {
+		dup := false
+		for i := range next {
+			if next[i].Key == tag.Key || sameSession(next[i].Info, tag.Info) {
+				next[i].Info = mergeSessionInfo(next[i].Info, tag.Info)
+				if tag.Key == currentKey {
+					next[i].Key = currentKey
+				}
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			next = append(next, tag)
+		}
+	}
+	return next
 }
 
 // CloseSessionTag removes a session tag from the conversation header.
 func (g *Agent) CloseSessionTag(key string) {
+	var target SessionInfo
+	foundDisplay := false
+	for _, tag := range g.DisplaySessionTags() {
+		if tag.Key == key {
+			target = tag.Info
+			foundDisplay = true
+			break
+		}
+	}
 	tags := append([]SessionTag(nil), g.SessionTags.Peek()...)
 	next := make([]SessionTag, 0, len(tags))
-	found := false
-	for _, tag := range tags {
-		if tag.Key == key {
-			found = true
-			continue
-		}
-		next = append(next, tag)
-	}
 	if g.dismissedTags == nil {
 		g.dismissedTags = map[string]bool{}
 	}
 	g.dismissedTags[key] = true
-	if !found {
+	removed := false
+	for _, tag := range tags {
+		if tag.Key == key || sessionTagKeyOf(tag.Info) == key ||
+			foundDisplay && sameSession(tag.Info, target) {
+			removed = true
+			g.dismissedTags[tag.Key] = true
+			if k := sessionTagKeyOf(tag.Info); k != newSessionTagKey {
+				g.dismissedTags[k] = true
+			}
+			continue
+		}
+		next = append(next, tag)
+	}
+	if foundDisplay {
+		if k := sessionTagKeyOf(target); k != newSessionTagKey {
+			g.dismissedTags[k] = true
+		}
+	}
+	if !removed {
 		// The active session's tag may not have been stored yet: let the
 		// signal change so the dismissed tag goes from the header now.
 		if info := g.currentTagInfoPeek(); sessionTagKeyOf(info) == key {
@@ -541,7 +635,7 @@ func (g *Agent) CloseSessionTag(key string) {
 			g.SessionTags.Set(tags)
 			next = next[:0]
 			for _, tag := range tags {
-				if tag.Key != key {
+				if tag.Key != key && sessionTagKeyOf(tag.Info) != key {
 					next = append(next, tag)
 				}
 			}
@@ -571,7 +665,7 @@ func (g *Agent) TagActive(key string) bool {
 
 // ActivateSessionTag switches to the session a header tag names.
 func (g *Agent) ActivateSessionTag(key string) {
-	for _, tag := range g.SessionTags.Peek() {
+	for _, tag := range g.DisplaySessionTags() {
 		if tag.Key == key {
 			g.SwitchSession(tag.Info)
 			return

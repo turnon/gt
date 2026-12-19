@@ -744,6 +744,86 @@ func TestConversationSessionTagShowsLastPromptTruncatedWithFullTooltip(t *testin
 	}
 }
 
+func TestPressingSessionTagDoesNotCopyIt(t *testing.T) {
+	a := newTestApp()
+	g := testAgent(a)
+	old := pi.SessionInfo{
+		Path:         "/tmp/s.jsonl",
+		ID:           "s1",
+		LastMessage:  "Brand new prompt",
+		FirstMessage: "Brand new prompt",
+		Modified:     time.Now(),
+	}
+	g.Sessions.Set([]pi.SessionInfo{old})
+	// A tag saved before its session id arrived is keyed by path.
+	g.SessionTags.Set([]pi.SessionTag{{Key: old.Path, Info: pi.SessionInfo{Path: old.Path}}})
+	g.Exec = func(cmdType string, fields map[string]any, done func(*pi.Response, error)) {
+		if done == nil {
+			return
+		}
+		switch cmdType {
+		case "switch_session":
+			done(okResponse(cmdType, map[string]any{"cancelled": false}), nil)
+		case "get_messages":
+			done(okResponse(cmdType, map[string]any{"messages": []any{}}), nil)
+		case "get_state":
+			done(okResponse(cmdType, map[string]any{"sessionId": old.ID, "sessionFile": old.Path}), nil)
+		default:
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+
+	tags := g.DisplaySessionTags()
+	if len(tags) != 1 {
+		t.Fatalf("tags before press = %+v, want one", tags)
+	}
+	g.ActivateSessionTag(tags[0].Key)
+	after := g.DisplaySessionTags()
+	if len(after) != 1 {
+		t.Fatalf("pressing the session tag copied it: %+v", after)
+	}
+	if after[0].Key != old.ID {
+		t.Errorf("tag key after press = %q, want %q", after[0].Key, old.ID)
+	}
+}
+
+func TestPressingNewSessionTagDoesNotCopyIt(t *testing.T) {
+	a := newTestApp()
+	g := testAgent(a)
+	old := pi.SessionInfo{Path: "/tmp/old.jsonl", ID: "old", LastMessage: "Old prompt", FirstMessage: "Old prompt", Modified: time.Now()}
+	g.Sessions.Set([]pi.SessionInfo{old})
+	g.SessionID.Set(old.ID)
+	g.SessionPath.Set(old.Path)
+	g.SessionTags.Set([]pi.SessionTag{{Key: old.ID, Info: old}})
+
+	cur := old
+	g.Exec = func(cmdType string, fields map[string]any, done func(*pi.Response, error)) {
+		if done == nil {
+			return
+		}
+		switch cmdType {
+		case "new_session":
+			cur = pi.SessionInfo{Path: "/tmp/new.jsonl", ID: "new"}
+			done(okResponse(cmdType, map[string]any{"cancelled": false}), nil)
+		case "get_state":
+			done(okResponse(cmdType, map[string]any{"sessionId": cur.ID, "sessionFile": cur.Path}), nil)
+		default:
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+	g.NewSession()
+	tags := g.DisplaySessionTags()
+	if len(tags) != 2 {
+		t.Fatalf("tags after New session = %+v, want old and new", tags)
+	}
+	newTag := tags[len(tags)-1]
+	g.ActivateSessionTag(newTag.Key)
+	after := g.DisplaySessionTags()
+	if len(after) != len(tags) {
+		t.Fatalf("pressing the new session tag copied it: before %+v, after %+v", tags, after)
+	}
+}
+
 func TestConversationSessionTagsScrollSidewaysWithScrollBar(t *testing.T) {
 	a := newTestApp()
 	g := testAgent(a)
