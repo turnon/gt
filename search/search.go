@@ -3,7 +3,6 @@ package search
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -199,50 +198,69 @@ const (
 
 // walkWorkspaceFiles reads the regular files under roots for search and
 // replace, skipping what the tree hides and files that are binary or too
-// large. fn returns false to stop walking.
+// large. It follows symlinks to folders and files, as the tree lists them,
+// and keeps to each folder once so a link back up the tree cannot loop.
+// fn returns false to stop walking.
 func walkWorkspaceFiles(roots []string, fn func(path, rel string, data []byte) bool) {
 	stop := false
 	for _, root := range roots {
 		if stop {
 			break
 		}
-		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		visited := map[string]bool{}
+		walkWorkspaceDir(root, root, visited, &stop, fn)
+	}
+}
+
+// walkWorkspaceDir walks one folder of a workspace root, following links to
+// folders and tracking the folders already walked by what they resolve to.
+func walkWorkspaceDir(root, dir string, visited map[string]bool, stop *bool, fn func(path, rel string, data []byte) bool) {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || visited[real] {
+		return
+	}
+	visited[real] = true
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if *stop {
+			return
+		}
+		path := filepath.Join(dir, entry.Name())
+		rel, rerr := filepath.Rel(root, path)
+		if rerr != nil {
+			rel = path
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			info, err = os.Stat(path)
 			if err != nil {
-				if d != nil && d.IsDir() && path != root {
-					return fs.SkipDir
-				}
-				return nil
+				continue
 			}
-			if path == root {
-				return nil
-			}
-			rel, rerr := filepath.Rel(root, path)
-			if rerr != nil {
-				rel = path
-			}
-			if Ignored(filepath.ToSlash(rel), d.IsDir()) {
-				if d.IsDir() {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			if d.IsDir() || !d.Type().IsRegular() {
-				return nil
-			}
-			info, err := d.Info()
-			if err != nil || info.Size() > treeSearchFileLimit {
-				return nil
-			}
-			data, err := os.ReadFile(path)
-			if err != nil || IsBinaryFile(data) {
-				return nil
-			}
-			if !fn(path, rel, data) {
-				stop = true
-				return fs.SkipAll
-			}
-			return nil
-		})
+		}
+		if Ignored(filepath.ToSlash(rel), info.IsDir()) {
+			continue
+		}
+		if info.IsDir() {
+			walkWorkspaceDir(root, path, visited, stop, fn)
+			continue
+		}
+		if !info.Mode().IsRegular() || info.Size() > treeSearchFileLimit {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || IsBinaryFile(data) {
+			continue
+		}
+		if !fn(path, rel, data) {
+			*stop = true
+			return
+		}
 	}
 }
 
