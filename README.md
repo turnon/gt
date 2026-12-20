@@ -237,9 +237,15 @@ a Windows server reports them as unsupported.
   pane is a real terminal: the
   user's login shell in the workspace folder, with Ghostty's emulator
   (`github.com/egoist/mygo/plugins/terminal`), its
-  scrollback, colors, selection, copy and paste, and links. Each terminal pane
-  has a shell of its own, started when the pane is first drawn and hung up when
-  the pane, its tab, or the window closes. Click a pane to type in it; `⌘K`
+  scrollback, colors, selection, copy and paste, and links. A terminal pane's
+  header has a `+` that adds a tag with a fresh shell in the workspace folder,
+  and tags showing a dot for the shell's state (accent at the prompt, amber
+  while a command runs) followed by the last folder of its working directory
+  (`$PWD`), with the whole path on hover and the active tag marked by the
+  accent along its top, a `×` to close it, and a
+  context menu offering **Close**, **Close Others**, **Close to the Right**,
+  and **Close All**. Its shells are hung up when their tag, the pane, its tab,
+  or the window closes. Click a pane to type in it; `⌘K`
   clears it, and the shell's own prompt is the composer's, not gt's. The
   terminal draws with `monospace` at 12 DIPs and takes the window's light or
   dark appearance. The plugin loads libghostty-vt at run time: `mygo dev` and

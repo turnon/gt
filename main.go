@@ -68,13 +68,18 @@ type app struct {
 	lists     map[*pi.Agent]*ui.ListElement[*pi.Entry, int]
 	composers map[*pi.Agent]*ui.TextAreaElement
 
-	// terms are the terminal panes' shells, made when a pane is first drawn
-	// and closed with the pane, its tab, or the window. termErrs is why a
-	// pane has no terminal, kept so a failed start is not retried on every
-	// frame, and newTerminal starts one, which tests replace.
-	terms       map[paneKey]*terminal.Terminal
-	termErrs    map[paneKey]string
-	newTerminal func(dir string) (*terminal.Terminal, error)
+	// terms and termErrs mirror each terminal pane's active tag: its shell,
+	// and why it has none, kept so a failed start is not retried on every
+	// frame. termPanes hold every tag of each terminal pane. newTerminal
+	// starts one, which tests replace; termSink and termStatusSink receive the
+	// directory and shell status of the terminal being created by the default
+	// factory.
+	terms          map[paneKey]*terminal.Terminal
+	termErrs       map[paneKey]string
+	termPanes      map[paneKey]*terminalPane
+	newTerminal    func(dir string) (*terminal.Terminal, error)
+	termSink       func(dir string)
+	termStatusSink func(status terminal.ShellStatus)
 
 	// sheetAgent is the pane whose header raised the model, thinking, or
 	// session menu; dialogAgent falls back to the active tab's first
@@ -526,6 +531,9 @@ func (a *app) paneKinds() []layout.Kind {
 		{
 			Name:  paneTerminal,
 			Label: "Terminal",
+			Header: func(s *layout.Layout, key layout.Key) {
+				a.terminalHeader(key)
+			},
 			Body: func(s *layout.Layout, key layout.Key, pane ui.Element) {
 				a.terminalBody(key)
 			},
@@ -542,7 +550,7 @@ func (a *app) paneCloseMessage(key paneKey, kind, workspace string) string {
 	case paneConversation:
 		message = workspace + "\nThe sub-window is removed, and its pi agents stop."
 	case paneTerminal:
-		message = workspace + "\nThe sub-window is removed, and its shell hangs up."
+		message = workspace + "\nThe sub-window is removed, and its shells hang up."
 	}
 	// The pane takes its files with it, unsaved changes too: the confirmation
 	// says so.

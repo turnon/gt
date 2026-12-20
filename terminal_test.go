@@ -115,3 +115,202 @@ func TestTerminalPaneRunsAShell(t *testing.T) {
 		tt.Frame()
 	}
 }
+
+// A terminal pane's header shows its shell's working directory in a tag,
+// with the plus to its left adding another tag and shell in the workspace
+// folder.
+func TestTerminalHeaderTagsAndPlus(t *testing.T) {
+	a := newTestApp()
+	var dirs []string
+	a.newTerminal = func(dir string) (*terminal.Terminal, error) {
+		dirs = append(dirs, dir)
+		return nil, errNoTerminalTest
+	}
+	dir, key := terminalLayout(t, a)
+
+	tt := ui.NewTester(a.view, 640, 400)
+	tt.Frame()
+	if len(dirs) != 1 || dirs[0] != dir {
+		t.Fatalf("the pane started %q, want one shell in %q", dirs, dir)
+	}
+	label := terminalTagLabel(dir)
+	if !tt.HasText(label) || tt.HasText(dir) {
+		t.Fatalf("the terminal tag does not show just the last folder %q: %q", label, tt.Texts())
+	}
+	plus, ok := tt.Find("New terminal")
+	if !ok {
+		t.Fatal("terminal header has no plus")
+	}
+	tag, ok := tt.Find(label)
+	if !ok {
+		t.Fatal("terminal header has no tag")
+	}
+	if plus.X >= tag.X {
+		t.Errorf("plus is not left of the tag: plus %v, tag %v", plus, tag)
+	}
+
+	if err := tt.Click("New terminal"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	p := a.termPanes[key]
+	if p == nil || len(p.order) != 2 {
+		t.Fatalf("the plus did not add a tag: %+v", p)
+	}
+	if len(dirs) != 2 || dirs[1] != dir {
+		t.Fatalf("the new tag started %q, want one shell in %q", dirs, dir)
+	}
+	if p.Active.Peek() != p.order[1].key {
+		t.Errorf("the new tag is not the active one: %q", p.Active.Peek())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
+
+// The tag follows the directory the shell reports, and closing the active
+// tag shows a neighbor's terminal (or a fresh tag when it was the last).
+func TestTerminalTagShowsShellDirAndCloses(t *testing.T) {
+	if err := terminal.Load(); err != nil {
+		t.Skipf("libghostty-vt: %v", err)
+	}
+	a := newTestApp()
+	a.newTerminal = func(dir string) (*terminal.Terminal, error) {
+		sink := a.termSink
+		return terminal.New(terminal.Options{
+			Command:     []string{"/bin/cat"},
+			Dir:         dir,
+			OnDirChange: sink,
+		})
+	}
+	dir, key := terminalLayout(t, a)
+	defer a.stopTerminals(func(paneKey) bool { return true })
+
+	tt := ui.NewTester(a.view, 640, 400)
+	tt.Frame()
+	p := a.termPanes[key]
+	term := a.terms[key]
+	if term == nil {
+		t.Fatalf("the pane started no shell in %q: %v", dir, a.termErrs)
+	}
+	term.Feed([]byte("\x1b]7;file://host/tmp/terminal-elsewhere\a"))
+	tt.Frame()
+	if got := p.TagDir(p.order[0].key); got != "/tmp/terminal-elsewhere" {
+		t.Fatalf("tag directory = %q, want the shell's /tmp/terminal-elsewhere", got)
+	}
+	if !tt.HasText("terminal-elsewhere") || tt.HasText("/tmp/terminal-elsewhere") {
+		t.Fatalf("header does not show just the last folder: %q", tt.Texts())
+	}
+
+	first := p.order[0].key
+	p.NewTag()
+	tt.Frame()
+	if len(p.order) != 2 {
+		t.Fatalf("tags = %d, want 2", len(p.order))
+	}
+	second := p.order[1].key
+	p.ActivateTag(first)
+	tt.Frame()
+	if a.terms[key] != term {
+		t.Fatal("activating the first tag did not show its terminal")
+	}
+	p.CloseTag(first)
+	tt.Frame()
+	if len(p.order) != 1 || p.order[0].key != second {
+		t.Fatalf("closing the active tag did not keep the neighbor: %+v", p.order)
+	}
+	if a.terms[key] == nil || a.terms[key] == term {
+		t.Fatal("closing the active tag did not show the neighbor's terminal")
+	}
+	select {
+	case <-term.Done():
+	case <-time.After(10 * time.Second):
+		t.Error("closing the tag left its shell running")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
+
+// Closing every tag of a terminal pane leaves a fresh tag with its own
+// shell, as closing the last conversation tag leaves a new session tag.
+func TestTerminalTagsContextMenu(t *testing.T) {
+	a := newTestApp()
+	_, key := terminalLayout(t, a)
+	tt := ui.NewTester(a.view, 640, 400)
+	tt.Frame()
+	p := a.termPanes[key]
+	p.NewTag()
+	p.NewTag()
+	p.order[0].dir.Set("/tmp/first")
+	p.order[1].dir.Set("/tmp/second")
+	p.order[2].dir.Set("/tmp/third")
+	tt.Frame()
+	if len(p.order) != 3 {
+		t.Fatalf("tags = %d, want 3", len(p.order))
+	}
+	if err := tt.RightClick("second"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	for _, label := range []string{"Close", "Close Others", "Close to the Right", "Close All"} {
+		if !tt.HasExactText(label) {
+			t.Fatalf("terminal tag menu missing %q: %q", label, tt.Texts())
+		}
+	}
+	if err := tt.Click("Close Others"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(p.order) != 1 || p.order[0].key != "tag-2" {
+		t.Fatalf("Close Others left %+v, want only tag-2", p.order)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
+
+// A terminal tag's dot reports whether its shell is idle or running, from
+// the shell's prompt markers.
+func TestTerminalTagShowsShellIdleState(t *testing.T) {
+	if err := terminal.Load(); err != nil {
+		t.Skipf("libghostty-vt: %v", err)
+	}
+	a := newTestApp()
+	a.newTerminal = func(dir string) (*terminal.Terminal, error) {
+		sink, statusSink := a.termSink, a.termStatusSink
+		return terminal.New(terminal.Options{
+			Command:       []string{"/bin/cat"},
+			Dir:           dir,
+			OnDirChange:   sink,
+			OnShellStatus: statusSink,
+		})
+	}
+	_, key := terminalLayout(t, a)
+	defer a.stopTerminals(func(paneKey) bool { return true })
+
+	tt := ui.NewTester(a.view, 640, 400)
+	tt.Frame()
+	p := a.termPanes[key]
+	term := a.terms[key]
+	if term == nil {
+		t.Fatalf("the pane started no shell: %v", a.termErrs)
+	}
+	first := p.order[0].key
+	if got := p.TagStatus(first).Phase; got != terminal.ShellUnknown {
+		t.Fatalf("shell starts %v, want unknown", got)
+	}
+	term.Feed([]byte("\x1b]133;C\a"))
+	tt.Frame()
+	if got := p.TagStatus(first).Phase; got != terminal.ShellRunning {
+		t.Fatalf("shell after command start is %v, want running", got)
+	}
+	term.Feed([]byte("\x1b]133;D;0\a"))
+	tt.Frame()
+	if got := p.TagStatus(first).Phase; got != terminal.ShellIdle {
+		t.Fatalf("shell after command end is %v, want idle", got)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
