@@ -207,11 +207,12 @@ type app struct {
 // paneSheets are the menus of one conversation sub-window, raised from its
 // header.
 type paneSheets struct {
-	model    *ui.Signal[bool]
-	query    *ui.Signal[string]
-	thinking *ui.Signal[bool]
-	session  *ui.Signal[bool]
-	prompts  *ui.Signal[bool]
+	model      *ui.Signal[bool]
+	query      *ui.Signal[string]
+	thinking   *ui.Signal[bool]
+	session    *ui.Signal[bool]
+	prompts    *ui.Signal[bool]
+	promptFork *ui.Signal[bool]
 }
 
 // defaultPaneKey is the conversation of a window with no tabs: the folder
@@ -420,11 +421,12 @@ func (a *app) sheetsAt(key paneKey) *paneSheets {
 		return sh
 	}
 	sh := &paneSheets{
-		model:    ui.NewSignal(false),
-		query:    ui.NewSignal(""),
-		thinking: ui.NewSignal(false),
-		session:  ui.NewSignal(false),
-		prompts:  ui.NewSignal(false),
+		model:      ui.NewSignal(false),
+		query:      ui.NewSignal(""),
+		thinking:   ui.NewSignal(false),
+		session:    ui.NewSignal(false),
+		prompts:    ui.NewSignal(false),
+		promptFork: ui.NewSignal(false),
 	}
 	a.sheets[key] = sh
 	return sh
@@ -470,6 +472,9 @@ func (a *app) openSheet(g *pi.Agent, kind sheetKind) {
 	sh.prompts.Set(kind == sheetPrompts)
 	if kind == sheetModel {
 		sh.query.Set("")
+	}
+	if kind == sheetPrompts {
+		sh.promptFork.Set(false)
 	}
 }
 

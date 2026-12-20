@@ -191,6 +191,144 @@ func (c *conversation) OpenSession(s pi.SessionInfo) {
 	c.addTag(g, s, false, true)
 }
 
+// agentSnapshot is one agent's visible conversation state, kept so an
+// offline fork can hand its loaded state to a new tag and put the source
+// agent back to the session it was showing.
+type agentSnapshot struct {
+	connected, busy, done               bool
+	fatal                               string
+	entries                             []*pi.Entry
+	input                               string
+	modelKey, modelLabel                string
+	models                              []pi.ModelInfo
+	thinking                            string
+	thinkingLevels                      []string
+	sessionID, sessionPath, sessionName string
+	sessions                            []pi.SessionInfo
+	sessionTags                         []pi.SessionTag
+	stats                               pi.StatsInfo
+	queueLine                           string
+	widgets                             []string
+}
+
+func snapshotAgent(g *pi.Agent) agentSnapshot {
+	return agentSnapshot{
+		connected:      g.Connected.Peek(),
+		busy:           g.Busy.Peek(),
+		done:           g.Done.Peek(),
+		fatal:          g.Fatal.Peek(),
+		entries:        g.Entries.Peek(),
+		input:          g.Input.Peek(),
+		modelKey:       g.ModelKey.Peek(),
+		modelLabel:     g.ModelLabel.Peek(),
+		models:         g.Models.Peek(),
+		thinking:       g.Thinking.Peek(),
+		thinkingLevels: g.ThinkingLevels.Peek(),
+		sessionID:      g.SessionID.Peek(),
+		sessionPath:    g.SessionPath.Peek(),
+		sessionName:    g.SessionName.Peek(),
+		sessions:       g.Sessions.Peek(),
+		sessionTags:    g.SessionTags.Peek(),
+		stats:          g.Stats.Peek(),
+		queueLine:      g.QueueLine.Peek(),
+		widgets:        g.Widgets.Peek(),
+	}
+}
+
+func restoreAgent(g *pi.Agent, snap agentSnapshot) {
+	g.Connected.Set(snap.connected)
+	g.Busy.Set(snap.busy)
+	g.Done.Set(snap.done)
+	g.Fatal.Set(snap.fatal)
+	g.Entries.Set(snap.entries)
+	g.Input.Set(snap.input)
+	g.ModelKey.Set(snap.modelKey)
+	g.ModelLabel.Set(snap.modelLabel)
+	g.Models.Set(snap.models)
+	g.Thinking.Set(snap.thinking)
+	g.ThinkingLevels.Set(snap.thinkingLevels)
+	g.SessionID.Set(snap.sessionID)
+	g.SessionPath.Set(snap.sessionPath)
+	g.SessionName.Set(snap.sessionName)
+	g.Sessions.Set(snap.sessions)
+	g.SessionTags.Set(snap.sessionTags)
+	g.Stats.Set(snap.stats)
+	g.QueueLine.Set(snap.queueLine)
+	g.Widgets.Set(snap.widgets)
+}
+
+// ForkPrompt forks the session of g at the prompt local entry id names and
+// shows the forked session in a new tag, with the forked prompt in its
+// composer for editing. A live agent spawns a fresh tag's pi that opens the
+// source session and forks it, leaving the original tag untouched; an
+// offline agent forks in place and hands the loaded state to the new tag.
+func (c *conversation) ForkPrompt(g *pi.Agent, entryID int, text string) {
+	var tag *convTag
+	for _, t := range c.order {
+		if t.agent == g {
+			tag = t
+			break
+		}
+	}
+	if tag == nil {
+		return
+	}
+	oldInfo := c.tagInfo(tag)
+	if c.app.autoStart && g.Connected.Peek() {
+		if oldInfo.Path != "" {
+			g.FindForkEntry(entryID, text, func(forkID string) {
+				if c.tagByKey(tag.key) == nil {
+					return
+				}
+				h := c.newAgent()
+				h.InitialFork = &pi.ForkStart{Source: oldInfo, EntryID: forkID, Text: text}
+				h.Input.Set(text)
+				c.addTag(h, pi.SessionInfo{}, false, true)
+			})
+			return
+		}
+		// An in-memory session has no file a new pi could reopen: fork the
+		// running pi and let the new tag own it, giving the old tag a fresh
+		// agent.
+		g.ForkPrompt(entryID, text, func(forkedText string) {
+			t := c.tagByKey(tag.key)
+			if t == nil || t.agent != g {
+				return
+			}
+			oldAgent := c.newAgent()
+			t.agent = oldAgent
+			t.info = oldInfo
+			t.createdAsNew = oldInfo.ID == "" && oldInfo.Name == "" &&
+				oldInfo.FirstMessage == "" && oldInfo.LastMessage == ""
+			c.agents[t.key] = oldAgent
+			c.addTag(g, pi.SessionInfo{}, false, true)
+			if forkedText == "" {
+				forkedText = text
+			}
+			g.Input.Set(forkedText)
+			if comp := c.app.composers[g]; comp != nil {
+				comp.Focus()
+			}
+		})
+		return
+	}
+
+	old := snapshotAgent(g)
+	g.ForkPrompt(entryID, text, func(forkedText string) {
+		if c.tagByKey(tag.key) == nil {
+			return
+		}
+		h := c.newAgent()
+		g.MoveConversationTo(h)
+		restoreAgent(g, old)
+		c.addTag(h, pi.SessionInfo{}, false, true)
+		if forkedText == "" {
+			forkedText = text
+		}
+		h.Input.Set(forkedText)
+	})
+}
+
 // NewSession adds a tag with a fresh pi process, unless the active tag is
 // already an unused new session, in which case its own pi starts another
 // session.

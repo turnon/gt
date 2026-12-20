@@ -341,3 +341,114 @@ func TestConversationTagContextMenu(t *testing.T) {
 		})
 	}
 }
+
+func TestForkSwitchForksSelectedPromptIntoNewTag(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	g := c.CurrentAgent()
+	oldKey := c.order[0].key
+
+	entries := []*pi.Entry{
+		{ID: 1, Kind: pi.EntryUser, Text: ui.NewSignal("first prompt"), Done: ui.NewSignal(true)},
+		{ID: 2, Kind: pi.EntryAssistant, Text: ui.NewSignal("first answer"), Done: ui.NewSignal(true)},
+		{ID: 3, Kind: pi.EntryUser, Text: ui.NewSignal("second prompt"), Done: ui.NewSignal(true)},
+	}
+	g.Entries.Set(entries)
+	g.Stats.Set(pi.StatsInfo{Tokens: "1k tokens", Context: "10%"})
+	g.SessionID.Set("src")
+	g.SessionPath.Set("/tmp/src.jsonl")
+
+	var forkFields map[string]any
+	var promptFields map[string]any
+	g.Exec = func(cmdType string, fields map[string]any, done func(*pi.Response, error)) {
+		if done == nil {
+			return
+		}
+		switch cmdType {
+		case "prompt":
+			promptFields = fields
+			done(okResponse(cmdType, map[string]any{"disposition": "started"}), nil)
+		case "get_fork_messages":
+			done(okResponse(cmdType, map[string]any{"messages": []any{
+				map[string]any{"entryId": "e1", "text": "first prompt"},
+				map[string]any{"entryId": "e3", "text": "second prompt"},
+			}}), nil)
+		case "fork":
+			forkFields = fields
+			done(okResponse(cmdType, map[string]any{"text": "second prompt", "cancelled": false}), nil)
+		case "get_messages":
+			done(okResponse(cmdType, map[string]any{"messages": []any{
+				map[string]any{"role": "user", "content": "first prompt"},
+				map[string]any{"role": "assistant", "content": []any{
+					map[string]any{"type": "text", "text": "first answer"},
+				}},
+				map[string]any{"role": "user", "content": "second prompt"},
+			}}), nil)
+		case "get_state":
+			done(okResponse(cmdType, map[string]any{
+				"sessionId": "forked", "sessionFile": "/tmp/forked.jsonl",
+			}), nil)
+		default:
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if err := tt.Click("1k tokens 10%"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if err := tt.Click("fork"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	title, ok := tt.Find("Jump to prompt")
+	if !ok {
+		t.Fatalf("missing prompt list title: %q", tt.Texts())
+	}
+	sw, ok := tt.Find("fork")
+	if !ok {
+		t.Fatalf("missing fork switch: %q", tt.Texts())
+	}
+	if sw.X < title.X || sw.Y > title.Y+title.H {
+		t.Errorf("fork switch is not at the top right of the prompt list: switch %v, title %v", sw, title)
+	}
+
+	if err := tt.Click("second prompt"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	if forkFields == nil || forkFields["entryId"] != "e3" {
+		t.Fatalf("fork fields = %v", forkFields)
+	}
+	if len(c.order) != 2 {
+		t.Fatalf("tags after fork = %d, want 2", len(c.order))
+	}
+	if c.order[0].key != oldKey || c.order[0].agent != g {
+		t.Fatalf("original tag changed: key %q agent %v", c.order[0].key, c.order[0].agent == g)
+	}
+	newKey := c.order[1].key
+	if c.Active.Peek() != newKey {
+		t.Fatalf("forked tag is not active: active %q, tags %v", c.Active.Peek(), c.order)
+	}
+	forked := c.CurrentAgent()
+	if forked == g {
+		t.Fatal("the forked tag reused the original tag's agent")
+	}
+	if got := forked.Input.Peek(); got != "second prompt" {
+		t.Errorf("composer = %q, want the forked prompt", got)
+	}
+	if !tt.HasText("first prompt") || !tt.HasText("first answer") {
+		t.Fatalf("forked history missing: %q", tt.Texts())
+	}
+
+	tt.Type(" again")
+	tt.Key(ui.Shift, ui.KeyEnter)
+	tt.Frame()
+	if promptFields == nil || promptFields["message"] != "second prompt again" {
+		t.Fatalf("submitted prompt fields = %v", promptFields)
+	}
+}

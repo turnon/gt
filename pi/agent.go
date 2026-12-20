@@ -55,6 +55,10 @@ type Agent struct {
 	// session once it is running instead of using the default new session.
 	InitialSession *SessionInfo
 
+	// InitialFork, when set before Start, opens a saved session and forks it
+	// at a user prompt, so a new tag can show the forked history.
+	InitialFork *ForkStart
+
 	// StartClient opens the connection to pi in a workspace folder. The app
 	// sets it to a local child process or to a server's agent.
 	StartClient func(dir string) (RPCConn, error)
@@ -207,6 +211,11 @@ func (g *Agent) Start() {
 	go g.readEvents()
 	g.refreshModels()
 	g.refreshThinkingLevels()
+	if f := g.InitialFork; f != nil {
+		g.InitialFork = nil
+		g.startFork(*f)
+		return
+	}
 	if s := g.InitialSession; s != nil && s.Path != "" {
 		g.SwitchSession(*s)
 		return
@@ -276,6 +285,49 @@ func (g *Agent) worker() {
 		job()
 	}
 	close(g.drained)
+}
+
+// MoveConversationTo moves the conversation state and signals of g onto dst,
+// leaving g with fresh empty signals. It lets a newly added tag take over a
+// conversation whose state was loaded on another agent while the original
+// tag keeps its own session.
+func (g *Agent) MoveConversationTo(dst *Agent) {
+	dst.Connected, g.Connected = g.Connected, dst.Connected
+	dst.Fatal, g.Fatal = g.Fatal, dst.Fatal
+	dst.Entries, g.Entries = g.Entries, dst.Entries
+	dst.Input, g.Input = g.Input, dst.Input
+	dst.Busy, g.Busy = g.Busy, dst.Busy
+	dst.Done, g.Done = g.Done, dst.Done
+	dst.ModelKey, g.ModelKey = g.ModelKey, dst.ModelKey
+	dst.ModelLabel, g.ModelLabel = g.ModelLabel, dst.ModelLabel
+	dst.Models, g.Models = g.Models, dst.Models
+	dst.Thinking, g.Thinking = g.Thinking, dst.Thinking
+	dst.ThinkingLevels, g.ThinkingLevels = g.ThinkingLevels, dst.ThinkingLevels
+	dst.SessionID, g.SessionID = g.SessionID, dst.SessionID
+	dst.SessionPath, g.SessionPath = g.SessionPath, dst.SessionPath
+	dst.SessionName, g.SessionName = g.SessionName, dst.SessionName
+	dst.Sessions, g.Sessions = g.Sessions, dst.Sessions
+	dst.SessionTags, g.SessionTags = g.SessionTags, dst.SessionTags
+	dst.Stats, g.Stats = g.Stats, dst.Stats
+	dst.QueueLine, g.QueueLine = g.QueueLine, dst.QueueLine
+	dst.Widgets, g.Widgets = g.Widgets, dst.Widgets
+	dst.SessionTagScroll, g.SessionTagScroll = g.SessionTagScroll, dst.SessionTagScroll
+
+	dst.next, g.next = g.next, 0
+	dst.textEntries, g.textEntries = g.textEntries, map[int]*Entry{}
+	dst.thinkEntries, g.thinkEntries = g.thinkEntries, map[int]*Entry{}
+	dst.toolEntries, g.toolEntries = g.toolEntries, map[string]*Entry{}
+	dst.localEchoes, g.localEchoes = g.localEchoes, nil
+	dst.liveBash, g.liveBash = g.liveBash, nil
+	dst.runStart, g.runStart = g.runStart, time.Time{}
+	dst.runUsage, g.runUsage = g.runUsage, Usage{}
+	dst.haveUse, g.haveUse = g.haveUse, false
+	dst.sessionReasoning, g.sessionReasoning = g.sessionReasoning, 0
+	dst.dismissedTags, g.dismissedTags = g.dismissedTags, map[string]bool{}
+
+	dst.Exec = g.Exec
+	dst.ReplyHook = g.ReplyHook
+	dst.ScrollToEnd = g.ScrollToEnd
 }
 
 // Shutdown stops taking work, lets queued commands finish, and closes pi.

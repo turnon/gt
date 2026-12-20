@@ -97,6 +97,7 @@ var (
 	inputStyle       = s.Of(s.Grow(1), s.MinHeight(0), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
 	statusChip       = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(0), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
 	statsChip        = s.Of(statusChip, s.Underline(false), s.Hover(s.Background(s.Palette.SurfaceHover), s.Underline(false)))
+	promptForkSwitch = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 	pickRow          = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
 	menuPanel        = s.Of(s.Padding(12), s.Gap(8), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip), ui.Animate(&ui.Transition{Animation: ui.Snappy, Flip: true}), s.Enter(s.Opacity(0), s.Y(-6)), s.Exit(s.Opacity(0), s.Y(-6)))
 	sheetInput       = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
@@ -680,7 +681,7 @@ func (a *app) composerArea(g *pi.Agent, key paneKey, pane ui.Element) {
 	})
 	a.modelSheet(g, footer, pane, sh.model, sh.query)
 	a.thinkingSheet(g, footer, pane, sh.thinking)
-	a.promptSheet(g, footer, pane, sh.prompts)
+	a.promptSheet(g, a.convAt(key), footer, pane, sh.prompts, sh.promptFork)
 }
 
 // statsLine is the composer's usage line, which opens the session's prompts
@@ -697,9 +698,15 @@ func (a *app) statsLine(g *pi.Agent, sh *paneSheets) ui.Element {
 
 // promptSheet raises the menu of a session's prompts above the composer's
 // stats: every user prompt in the conversation, oldest first, and choosing
-// one scrolls the transcript to it.
-func (a *app) promptSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
-	a.paneMenuPanel(anchor, pane, ui.SideTop, open, nil, "Jump to prompt", "", "", func() []sheetItem {
+// one scrolls the transcript to it. Its fork switch turns a choice into a
+// fork of that prompt into a new tag.
+func (a *app) promptSheet(g *pi.Agent, c *conversation, anchor, pane ui.Element, open, fork *ui.Signal[bool]) {
+	a.paneMenuPanel(anchor, pane, ui.SideTop, open, nil, "Jump to prompt", "", "", func() {
+		ui.Row().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6)).Children(func() {
+			ui.Text("fork").Style(promptForkSwitch)
+			ui.Switch(fork, "").Label("fork").Style(promptForkSwitch)
+		})
+	}, func() []sheetItem {
 		entries := g.Entries.Get()
 		items := make([]sheetItem, 0)
 		for _, e := range entries {
@@ -711,10 +718,17 @@ func (a *app) promptSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[
 				continue
 			}
 			id := e.ID
+			label := text
 			items = append(items, sheetItem{
-				key:    strconv.Itoa(id),
-				label:  text,
-				choose: func() { a.jumpToEntry(g, id) },
+				key:   strconv.Itoa(id),
+				label: label,
+				choose: func() {
+					if fork.Peek() {
+						c.ForkPrompt(g, id, label)
+						return
+					}
+					a.jumpToEntry(g, id)
+				},
 			})
 		}
 		return items
@@ -899,13 +913,19 @@ func menuRoom(pane, anchor ui.Element, side ui.Side) float32 {
 // anchor: the panel stays inside the sub-window it is raised in, and no
 // wider or taller than the sub-window lets it be. A nil query leaves the
 // filter out; given one, a field over the list filters it by name.
-func (a *app) paneMenuPanel(anchor, pane ui.Element, side ui.Side, open *ui.Signal[bool], query *ui.Signal[string], title, placeholder, filterLabel string, items func() []sheetItem) {
+func (a *app) paneMenuPanel(anchor, pane ui.Element, side ui.Side, open *ui.Signal[bool], query *ui.Signal[string], title, placeholder, filterLabel string, headerRight func(), items func() []sheetItem) {
 	ui.Popover(anchor, open, func(panel ui.Element) {
 		room := menuRoom(pane, anchor, side)
 		panel.Label(title)
 		panel.Style(menuPanel, s.Width(menuWidth(pane)), s.MaxHeight(room))
 
-		ui.Text(title).Style(dialogTitle)
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(title).Style(dialogTitle)
+			if headerRight != nil {
+				ui.Spacer()
+				headerRight()
+			}
+		})
 		listHeight := room - 96
 		if query != nil {
 			filter := ui.TextInput(query).Placeholder(placeholder)
@@ -994,7 +1014,7 @@ func filterSheetItems(items []sheetItem, query string) []sheetItem {
 // modelSheet raises the model menu above the composer's model chip, with
 // the models models.json declares first.
 func (a *app) modelSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool], query *ui.Signal[string]) {
-	a.paneMenuPanel(anchor, pane, ui.SideTop, open, query, "Switch model", "Filter models…", "Filter models", func() []sheetItem {
+	a.paneMenuPanel(anchor, pane, ui.SideTop, open, query, "Switch model", "Filter models…", "Filter models", nil, func() []sheetItem {
 		models := g.Models.Get()
 		current := g.ModelKey.Get()
 		items := make([]sheetItem, 0, len(models))
@@ -1016,7 +1036,7 @@ func (a *app) modelSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[b
 // thinking chip for the current model: the levels are few, so it has no
 // filter.
 func (a *app) thinkingSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
-	a.paneMenuPanel(anchor, pane, ui.SideTop, open, nil, "Thinking level", "", "", func() []sheetItem {
+	a.paneMenuPanel(anchor, pane, ui.SideTop, open, nil, "Thinking level", "", "", nil, func() []sheetItem {
 		levels := g.ThinkingLevels.Get()
 		current := g.Thinking.Get()
 		items := make([]sheetItem, 0, len(levels))
@@ -1038,7 +1058,7 @@ func (a *app) thinkingSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signa
 // marked, and a row to start another. Choosing one adds its tag to the
 // header.
 func (a *app) sessionSheet(c *conversation, g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
-	a.paneMenuPanel(anchor, pane, ui.SideBottom, open, nil, "Switch session", "", "", func() []sheetItem {
+	a.paneMenuPanel(anchor, pane, ui.SideBottom, open, nil, "Switch session", "", "", nil, func() []sheetItem {
 		list := g.Sessions.Get()
 		id, path := g.SessionID.Get(), g.SessionPath.Get()
 		items := make([]sheetItem, 0, len(list)+1)

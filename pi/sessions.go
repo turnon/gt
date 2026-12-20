@@ -776,6 +776,198 @@ func (g *Agent) withCurrentSession(list []SessionInfo) []SessionInfo {
 	return append([]SessionInfo{current}, list...)
 }
 
+// ForkMessage is one user prompt pi can fork from: the entry it names in
+// the session file, and its text.
+type ForkMessage struct {
+	EntryID string
+	Text    string
+}
+
+// parseForkMessages decodes the messages get_fork_messages returns.
+func parseForkMessages(data map[string]any) []ForkMessage {
+	raw, _ := data["messages"].([]any)
+	out := make([]ForkMessage, 0, len(raw))
+	for _, item := range raw {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, _ := m["entryId"].(string)
+		text, _ := m["text"].(string)
+		if id != "" {
+			out = append(out, ForkMessage{EntryID: id, Text: text})
+		}
+	}
+	return out
+}
+
+// forkEntryIDForPrompt finds the pi session entry id of the user prompt
+// local entry id names. pi reports forkable messages in append order, so the
+// prompt's position, then its text and occurrence, identifies it.
+func forkEntryIDForPrompt(entries []*Entry, entryID int, prompt string, messages []ForkMessage) string {
+	if len(messages) == 0 {
+		return ""
+	}
+	var local []string
+	target := -1
+	for _, e := range entries {
+		if e.Kind != EntryUser || e.Text == nil {
+			continue
+		}
+		text := strings.TrimSpace(e.Text.Peek())
+		if text == "" {
+			continue
+		}
+		if e.ID == entryID {
+			target = len(local)
+		}
+		local = append(local, text)
+	}
+	if target < 0 {
+		return ""
+	}
+	prompt = strings.TrimSpace(prompt)
+	if local[target] != "" {
+		prompt = local[target]
+	}
+	if target < len(messages) && strings.TrimSpace(messages[target].Text) == prompt {
+		return messages[target].EntryID
+	}
+	occurrence := 0
+	for i := 0; i < target && i < len(local); i++ {
+		if local[i] == prompt {
+			occurrence++
+		}
+	}
+	seen := 0
+	for _, m := range messages {
+		if strings.TrimSpace(m.Text) != prompt {
+			continue
+		}
+		if seen == occurrence {
+			return m.EntryID
+		}
+		seen++
+	}
+	return ""
+}
+
+// ForkStart is what a freshly started pi needs to open a saved session and
+// fork it at one of its user prompts.
+type ForkStart struct {
+	Source  SessionInfo
+	EntryID string
+	Text    string
+}
+
+// FindForkEntry resolves the pi session entry id of the user prompt local
+// entry id names, asking pi for the messages it can fork from. done gets an
+// empty string when no message matches.
+func (g *Agent) FindForkEntry(entryID int, prompt string, done func(string)) {
+	g.Exec("get_fork_messages", nil, func(resp *Response, err error) {
+		data, ok := g.expectData(resp, err, "get_fork_messages")
+		if !ok {
+			return
+		}
+		messages := parseForkMessages(data)
+		forkID := forkEntryIDForPrompt(g.Entries.Peek(), entryID, prompt, messages)
+		if forkID == "" {
+			g.pushError("fork failed: no prompt to fork from")
+			return
+		}
+		if done != nil {
+			done(forkID)
+		}
+	})
+}
+
+// startFork opens the source session in this pi and forks it at the prompt,
+// then draws the forked history and puts the prompt back in the composer.
+func (g *Agent) startFork(f ForkStart) {
+	fork := func() {
+		g.Exec("fork", map[string]any{"entryId": f.EntryID}, func(resp *Response, err error) {
+			data, ok := g.expectData(resp, err, "fork")
+			if !ok {
+				return
+			}
+			if cancelled, _ := data["cancelled"].(bool); cancelled {
+				g.pushNotice("Fork cancelled")
+				return
+			}
+			text, _ := data["text"].(string)
+			if strings.TrimSpace(text) == "" {
+				text = f.Text
+			}
+			g.clearConversation()
+			g.Busy.Set(false)
+			g.runStart = time.Time{}
+			g.SessionID.Set("")
+			g.SessionPath.Set("")
+			g.SessionName.Set("")
+			g.Input.Set(text)
+			g.pushNotice("Forked to new session")
+			g.loadHistory()
+			g.refreshState()
+			g.refreshThinkingLevels()
+			g.refreshStats()
+			g.refreshSessions()
+		})
+	}
+	if f.Source.Path == "" {
+		fork()
+		return
+	}
+	g.Exec("switch_session", map[string]any{"sessionPath": f.Source.Path}, func(resp *Response, err error) {
+		data, ok := g.expectData(resp, err, "switch_session")
+		if !ok {
+			return
+		}
+		if cancelled, _ := data["cancelled"].(bool); cancelled {
+			g.pushNotice("Fork cancelled")
+			return
+		}
+		fork()
+	})
+}
+
+// ForkPrompt forks the session at the user prompt local entry id names:
+// pi creates a new session holding the history before that prompt, which is
+// redrawn here, and the prompt text goes back into the composer for editing.
+func (g *Agent) ForkPrompt(entryID int, prompt string, done func(string)) {
+	g.FindForkEntry(entryID, prompt, func(forkID string) {
+		g.Exec("fork", map[string]any{"entryId": forkID}, func(resp *Response, err error) {
+			data, ok := g.expectData(resp, err, "fork")
+			if !ok {
+				return
+			}
+			if cancelled, _ := data["cancelled"].(bool); cancelled {
+				g.pushNotice("Fork cancelled")
+				return
+			}
+			text, _ := data["text"].(string)
+			if strings.TrimSpace(text) == "" {
+				text = prompt
+			}
+			g.clearConversation()
+			g.Busy.Set(false)
+			g.runStart = time.Time{}
+			g.SessionID.Set("")
+			g.SessionPath.Set("")
+			g.SessionName.Set("")
+			g.Input.Set(text)
+			g.pushNotice("Forked to new session")
+			g.loadHistory()
+			g.refreshState()
+			g.refreshThinkingLevels()
+			g.refreshStats()
+			g.refreshSessions()
+			if done != nil {
+				done(text)
+			}
+		})
+	})
+}
+
 // SwitchSession opens a session from the session panel, then draws its
 // history, which RPC does not replay as events.
 func (g *Agent) SwitchSession(s SessionInfo) {
