@@ -246,6 +246,13 @@ func TestClickingStatsListsPromptsAndJumps(t *testing.T) {
 	if !tt.HasText("Jump to prompt") {
 		t.Fatalf("clicking stats did not open the prompt menu: %q", tt.Texts())
 	}
+	pane, ok := tt.AccessByRole(ui.RoleGroup, "conversation")
+	if !ok {
+		t.Fatalf("no conversation sub-window in %q", tt.Texts())
+	}
+	if r, ok := tt.Find("Jump to prompt"); !ok || !centered(r, pane.Bounds) {
+		t.Errorf("the prompt menu is not horizontally centered in its sub-window: %v in %v", r, pane.Bounds)
+	}
 	if !tt.HasText("prompt 00") {
 		t.Fatalf("prompt menu does not list the session's prompts: %q", tt.Texts())
 	}

@@ -635,7 +635,7 @@ func (a *app) widgetArea(g *pi.Agent) {
 
 func (a *app) composerArea(g *pi.Agent, key paneKey, pane ui.Element) {
 	sh := a.sheetsAt(key)
-	var footer, statsLink ui.Element
+	var footer ui.Element
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(composerWrap).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(860)).Children(func() {
@@ -673,14 +673,14 @@ func (a *app) composerArea(g *pi.Agent, key paneKey, pane ui.Element) {
 					a.modelSelector(g)
 					a.thinkingSelector(g)
 					ui.Spacer()
-					statsLink = a.statsLine(g, sh)
+					a.statsLine(g, sh)
 				})
 			})
 		})
 	})
 	a.modelSheet(g, footer, pane, sh.model, sh.query)
 	a.thinkingSheet(g, footer, pane, sh.thinking)
-	a.promptSheet(g, statsLink, pane, sh.prompts)
+	a.promptSheet(g, footer, pane, sh.prompts)
 }
 
 // statsLine is the composer's usage line, which opens the session's prompts
