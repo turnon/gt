@@ -55,7 +55,7 @@ var (
 	sessionAddButton = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.AlignSelf(s.Center), s.Width(26), s.Height(26), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Accent)), s.Focused(s.BorderColor(s.Palette.Border)))
 	sessionTagList   = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
 	sessionTagBar    = s.Of(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(s.Palette.Border))
-	sessionTag       = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.Padding(0), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	sessionTag       = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.MaxWidth(240), s.Padding(0), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
 	sessionTagFace   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(1, 6, 4, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
 	sessionTagDot    = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(s.Palette.TextMuted), s.Margin(0, 3, 0, 0), s.Translate(0, 2))
 	sessionTagText   = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
@@ -788,22 +788,14 @@ func horizontalWheel(ev ui.ScrollEvent, scroll *ui.ScrollState) bool {
 	return true
 }
 
-// sessionTagPromptLimit is how many characters a session tag shows of its
-// last prompt before it cuts it, keeping the whole prompt for its tip.
-const sessionTagPromptLimit = 40
-
-// sessionTagPromptLabel cuts a session tag's prompt to one line and a short
-// label, with an ellipsis where it is cut.
+// sessionTagPromptLabel turns a session tag's prompt into one line, leaving
+// the cutting to the tag's width and keeping the whole prompt for its tip.
 func sessionTagPromptLabel(text string) string {
 	text = strings.Join(strings.Fields(text), " ")
 	if text == "" {
 		return "New session"
 	}
-	runes := []rune(text)
-	if len(runes) <= sessionTagPromptLimit {
-		return text
-	}
-	return string(runes[:sessionTagPromptLimit-1]) + "…"
+	return text
 }
 
 // sessionSelector is the plus at the left of the conversation header: it

@@ -216,7 +216,7 @@ func firstLine(text string) string {
 	if i := strings.IndexByte(text, '\n'); i >= 0 {
 		text = text[:i]
 	}
-	return truncate(strings.TrimSpace(text), 120)
+	return strings.TrimSpace(text)
 }
 
 // SessionPrompt is the full prompt a session tag shows: the session's last

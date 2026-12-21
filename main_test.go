@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -734,33 +735,39 @@ func TestConversationSessionTagShowsLastPromptTruncatedWithFullTooltip(t *testin
 	}
 	settle(tt)
 
-	short := sessionTagPromptLabel(last)
-	if short == last {
-		t.Fatalf("tag label is not truncated: %q", short)
+	if got := sessionTagPromptLabel(last); got != last {
+		t.Fatalf("tag label was cut to %q, want the whole prompt", got)
 	}
-	if !tt.HasText(short) {
-		t.Fatalf("tag missing %q in %q", short, tt.Texts())
+	shown := func() int {
+		n := 0
+		for _, s := range tt.Texts() {
+			n += strings.Count(s, last)
+		}
+		return n
 	}
-	if tt.HasText(last) {
-		t.Fatalf("tag shows the whole prompt before hover: %q", tt.Texts())
+	if n := shown(); n != 1 {
+		t.Fatalf("tag shows the prompt %d times before hover, want 1: %q", n, tt.Texts())
 	}
 	plus, ok := tt.Find("Session")
 	if !ok {
 		t.Fatal("plus missing")
 	}
-	tag, ok := tt.Find(short)
+	tag, ok := tt.Find(last)
 	if !ok {
 		t.Fatal("tag missing")
+	}
+	if tag.W > 240 {
+		t.Errorf("tag is %v wide, want at most 240", tag.W)
 	}
 	if plus.X >= tag.X {
 		t.Errorf("plus is not left of the tag: plus %v, tag %v", plus, tag)
 	}
-	if err := tt.Hover(short); err != nil {
+	if err := tt.Hover(last); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	if !tt.HasText(last) {
-		t.Fatalf("tooltip does not show the whole prompt: %q", tt.Texts())
+	if n := shown(); n != 2 {
+		t.Fatalf("tooltip shows the whole prompt %d times, want 2: %q", n, tt.Texts())
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once at %v", u)
