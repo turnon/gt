@@ -42,6 +42,9 @@ func TestTerminalPaneStartsOneShell(t *testing.T) {
 	if !tt.HasText(errNoTerminalTest.Error()) {
 		t.Errorf("the pane does not say why the shell did not start: %q", tt.Texts())
 	}
+	if w := tt.OwnedWrites(); len(w) > 0 {
+		t.Errorf("signals written during render at %v", w)
+	}
 
 	// Closing the pane forgets the failure, so one opened again starts anew.
 	a.ClosePane(key, dir)

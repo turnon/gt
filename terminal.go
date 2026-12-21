@@ -88,17 +88,27 @@ func (a *app) termPaneAt(key paneKey) *terminalPane {
 	if a.termPanes == nil {
 		a.termPanes = map[paneKey]*terminalPane{}
 	}
+	// A pane asks for its terminal while its body runs, where signals may
+	// only be read: the first tag and the initial signal values are set
+	// here rather than through addTag, which activates and bumps.
 	p := &terminalPane{
 		app:     a,
 		key:     key,
 		path:    a.PaneWorkspace(key),
-		Active:  ui.NewSignal(""),
-		version: ui.NewSignal(0),
+		version: ui.NewSignal(1),
 		tags:    map[string]*terminalTag{},
 		Scroll:  ui.NewScrollState(),
 	}
+	p.seq = 1
+	t := &terminalTag{
+		key:    fmt.Sprintf("tag-%d", p.seq),
+		dir:    ui.NewSignal(p.path),
+		status: ui.NewSignal(terminal.ShellStatus{}),
+	}
+	p.Active = ui.NewSignal(t.key)
+	p.order = append(p.order, t)
+	p.tags[t.key] = t
 	a.termPanes[key] = p
-	p.addTag(true)
 	return p
 }
 
