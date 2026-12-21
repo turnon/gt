@@ -67,11 +67,17 @@ func TestPythonProjectRoot(t *testing.T) {
 	if got := lsp.PythonProjectRoot(file, root); got != root {
 		t.Errorf("project root = %q, want %q", got, root)
 	}
-	if got := lsp.PythonProjectRoot(file, sub); got != "" {
-		t.Errorf("project root above the workspace = %q", got)
+	if got := lsp.PythonProjectRoot(file, sub); got != root {
+		t.Errorf("project root above the workspace = %q, want %q", got, root)
 	}
 	if got := lsp.PythonProjectRoot(filepath.Join(t.TempDir(), "x.py"), root); got != "" {
 		t.Errorf("project root outside the workspace = %q", got)
+	}
+	if got := lsp.ProjectRoot(file, sub, "python"); got != root {
+		t.Errorf("ProjectRoot above the workspace = %q, want %q", got, root)
+	}
+	if got := lsp.ProjectRoot(filepath.Join(t.TempDir(), "x.py"), root, "python"); got != root {
+		t.Errorf("ProjectRoot without marker = %q, want workspace %q", got, root)
 	}
 }
 
@@ -89,10 +95,13 @@ func TestGoModuleRoot(t *testing.T) {
 	if got := lsp.GoModuleRoot(file, root); got != root {
 		t.Errorf("module root = %q, want %q", got, root)
 	}
-	if got := lsp.GoModuleRoot(file, sub); got != "" {
-		t.Errorf("module root above the workspace = %q", got)
+	if got := lsp.GoModuleRoot(file, sub); got != root {
+		t.Errorf("module root above the workspace = %q, want %q", got, root)
 	}
 	if got := lsp.GoModuleRoot(filepath.Join(t.TempDir(), "x.go"), root); got != "" {
 		t.Errorf("module root outside the workspace = %q", got)
+	}
+	if got := lsp.ProjectRoot(file, sub, "go"); got != root {
+		t.Errorf("ProjectRoot above the workspace = %q, want %q", got, root)
 	}
 }
