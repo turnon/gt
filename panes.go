@@ -38,9 +38,9 @@ var (
 
 // defaultLayout opens a tree beside the conversation.
 func defaultLayout() *layout.Node {
-	return &layout.Node{ID: "root", Direction: "horizontal", Children: []layout.Node{
-		{ID: "tree", Type: paneTree},
-		{ID: "conversation", Type: paneConversation},
+	return &layout.Node{ID: layout.NewUUID7(), Direction: "horizontal", Children: []layout.Node{
+		{ID: layout.NewUUID7(), Type: paneTree},
+		{ID: layout.NewUUID7(), Type: paneConversation},
 	}}
 }
 
@@ -88,10 +88,25 @@ func configOptions() layout.ConfigOptions {
 	}
 }
 
+// configOptionsWithID gives the layout package gt's options for a
+// configuration whose initial ID is already known, such as a client layout
+// named after its server's layout.
+func configOptionsWithID(id string) layout.ConfigOptions {
+	opts := configOptions()
+	opts.DefaultID = id
+	return opts
+}
+
 // loadConfig reads gt's configuration, giving workspaces missing a layout
 // gt's default one.
 func loadConfig(path, cwd string) (workspaceConfig, error) {
 	return layout.LoadConfig(path, cwd, configOptions())
+}
+
+// loadConfigWithID reads gt's configuration, giving a new configuration this
+// ID instead of a fresh UUID7.
+func loadConfigWithID(path, cwd, id string) (workspaceConfig, error) {
+	return layout.LoadConfig(path, cwd, configOptionsWithID(id))
 }
 
 // loadWorkspaces reads just the workspaces of gt's configuration.

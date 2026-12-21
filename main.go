@@ -33,6 +33,7 @@ type config struct {
 	connect           string
 	token             string
 	configPath        string
+	clientLayoutID    string
 }
 
 // app is the window: the tabs and workspaces it shows, the dialogs over
@@ -103,6 +104,18 @@ type app struct {
 	filesExpanded  *ui.Set[string]
 	fileSel        *ui.Signal[string]
 	workspaceErr   string
+
+	// openedEntries is what opened.json held at startup, keyed by sub-window
+	// id, kept while new tabs restore their panes from it. openedRestoring
+	// keeps saves from overwriting it before restoration finishes.
+	openedEntries      map[string]openedEntry
+	openedRestoring    bool
+	openedSessionCache map[string]map[string]pi.SessionInfo
+
+	// pendingPosts are callbacks posted before the view made the UI
+	// context, held until the first frame can run them.
+	postsMu      sync.Mutex
+	pendingPosts []func()
 
 	// gitStatus is the changes the tree marks: how the workspaces' files
 	// differ from HEAD, by absolute path, as git status reports them, read
@@ -288,6 +301,9 @@ func newApp(cfg config) *app {
 		WorkspaceInputLabel:       "Workspace folder",
 		WorkspaceInputPlaceholder: "/path/to/folder",
 		Kinds:                     a.paneKinds(),
+		OnConfigSaved: func(*layout.Layout) {
+			a.saveOpened()
+		},
 		EmptyTabs: func(s *layout.Layout) {
 			if !s.Configured {
 				s.Pane(0, layout.Node{ID: defaultPaneKey.Cell, Type: paneConversation})
@@ -359,6 +375,7 @@ func (a *app) convAt(key paneKey) *conversation {
 		}
 	}
 	c := newConversation(a, key, path)
+	a.restoreConversationSessions(c)
 	a.convs[key] = c
 	a.agents[key] = c.CurrentAgent()
 	return c
@@ -644,12 +661,34 @@ func (a *app) closeTabProcesses(id int) {
 	}
 }
 
-// post hands fn to the main thread.
+// post hands fn to the main thread, holding it until the first frame when
+// the view has not made the UI context yet.
 func (a *app) post(fn func()) {
-	if a.c == nil {
+	a.postsMu.Lock()
+	c := a.c
+	if c == nil {
+		a.pendingPosts = append(a.pendingPosts, fn)
+		a.postsMu.Unlock()
 		return
 	}
-	a.c.Post(fn)
+	a.postsMu.Unlock()
+	c.Post(fn)
+}
+
+// flushPendingPosts hands the callbacks posted before the view was ready to
+// the UI context.
+func (a *app) flushPendingPosts() {
+	a.postsMu.Lock()
+	fns := a.pendingPosts
+	a.pendingPosts = nil
+	c := a.c
+	a.postsMu.Unlock()
+	if c == nil {
+		return
+	}
+	for _, fn := range fns {
+		c.Post(fn)
+	}
 }
 
 // toast shows a transient message over the window.
@@ -672,6 +711,9 @@ func (a *app) PiCommand() (string, []string) { return a.cfg.piBin, a.cfg.piArgs 
 
 // ListSessions lists the saved sessions of a workspace, on the server for a
 // remote window.
+// SessionsChanged saves opened.json after an agent's session changed.
+func (a *app) SessionsChanged() { a.saveOpened() }
+
 func (a *app) ListSessions(cwd string) []pi.SessionInfo {
 	if a.remote != nil {
 		return a.remote.ListSessions(cwd)
@@ -771,7 +813,7 @@ func parseFlags(args []string) (config, error) {
 	serve := fs.String("serve", "", "run headless as a remote server on this address, as :7777")
 	connect := fs.String("connect", "", "connect the window to a remote server, as ws://host:7777")
 	token := fs.String("token", envOr("GT_TOKEN", ""), "token the remote server requires, or the client sends")
-	configPath := fs.String("config", "", "configuration file (default ~/.gt97.json, or ~/.gt97-client.json with -connect)")
+	configPath := fs.String("config", "", "configuration file (default ~/.gt97/layout.json, or ~/.gt97/layout_<id>.json with -connect)")
 
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
@@ -870,6 +912,7 @@ func run(cfg config) error {
 			// The watches write the app's map of them, as syncWatches does:
 			// they stop here, on the main thread, before the goroutine.
 			a.stopWatches()
+			a.saveOpened()
 			go a.shutdown()
 		})
 	})
@@ -879,6 +922,7 @@ func run(cfg config) error {
 // shutdown closes every agent's pi process, every terminal, and the
 // language servers, waiting for the agents together.
 func (a *app) shutdown() {
+	a.saveOpened()
 	a.languageServers.closeAll()
 	a.stopTerminals(func(paneKey) bool { return true })
 	list := make([]*pi.Agent, 0, len(a.agents))

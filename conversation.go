@@ -164,6 +164,7 @@ func (c *conversation) ActivateSessionTag(key string) {
 		return
 	}
 	c.activateTag(key)
+	c.app.saveOpened()
 }
 
 func (c *conversation) activateTag(key string) {
@@ -181,9 +182,51 @@ func (c *conversation) emptyNew(t *convTag) bool {
 	return t.createdAsNew && !t.agent.HasConversation() && t.agent.SessionName.Peek() == ""
 }
 
+// RestoreSessions fills a freshly made conversation pane with the sessions
+// opened.json saved for it, binding each agent to its session once it starts.
+func (c *conversation) RestoreSessions(infos []pi.SessionInfo, activeID string) {
+	if len(infos) == 0 {
+		return
+	}
+	tagsByID := map[string]string{}
+	start := 0
+	if t := c.activeTag(); t != nil && c.emptyNew(t) {
+		s := infos[0]
+		t.info = s
+		t.createdAsNew = false
+		t.agent.InitialSession = &s
+		if s.ID != "" {
+			tagsByID[s.ID] = t.key
+		}
+		start = 1
+	}
+	var last *convTag
+	for _, info := range infos[start:] {
+		info := info
+		g := c.newAgent()
+		g.InitialSession = &info
+		last = c.addTag(g, info, false, false)
+		if info.ID != "" {
+			tagsByID[info.ID] = last.key
+		}
+	}
+	activeKey := ""
+	if activeID != "" {
+		activeKey = tagsByID[activeID]
+	}
+	if activeKey == "" && last != nil {
+		activeKey = last.key
+	}
+	if activeKey != "" {
+		c.activateTag(activeKey)
+	}
+	c.bump()
+}
+
 // OpenSession shows a saved session in this pane, activating its tag if it
 // is already open and otherwise starting a separate pi for it.
 func (c *conversation) OpenSession(s pi.SessionInfo) {
+	defer c.app.saveOpened()
 	for _, t := range c.order {
 		if pi.SameSession(c.tagInfo(t), s) {
 			c.activateTag(t.key)
@@ -295,6 +338,7 @@ func (c *conversation) ForkPrompt(g *pi.Agent, entryID int, text string) {
 				h.InitialFork = &pi.ForkStart{Source: oldInfo, EntryID: forkID, Text: text}
 				h.Input.Set(text)
 				c.addTag(h, pi.SessionInfo{}, false, true)
+				c.app.saveOpened()
 			})
 			return
 		}
@@ -317,6 +361,7 @@ func (c *conversation) ForkPrompt(g *pi.Agent, entryID int, text string) {
 				forkedText = text
 			}
 			g.Input.Set(forkedText)
+			c.app.saveOpened()
 			if comp := c.app.composers[g]; comp != nil {
 				comp.Focus()
 			}
@@ -337,6 +382,7 @@ func (c *conversation) ForkPrompt(g *pi.Agent, entryID int, text string) {
 			forkedText = text
 		}
 		h.Input.Set(forkedText)
+		c.app.saveOpened()
 	})
 }
 
@@ -344,6 +390,7 @@ func (c *conversation) ForkPrompt(g *pi.Agent, entryID int, text string) {
 // already an unused new session, in which case its own pi starts another
 // session.
 func (c *conversation) NewSession() {
+	defer c.app.saveOpened()
 	if t := c.activeTag(); t != nil && c.emptyNew(t) {
 		t.info = pi.SessionInfo{}
 		t.agent.NewSession()
@@ -397,6 +444,7 @@ func (c *conversation) CloseAllSessionTags() {
 // processes. Closing the active tag activates a neighbor, or a fresh
 // new-session tag when none remains.
 func (c *conversation) closeSessionTags(remove func(key string) bool) {
+	defer c.app.saveOpened()
 	first := -1
 	kept := make([]*convTag, 0, len(c.order))
 	var removed []*convTag

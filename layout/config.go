@@ -38,10 +38,11 @@ func (w *Workspace) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Config is the document a layout's configuration holds: the active
-// workspaces shown at startup, and all workspaces with their layouts. The
-// active list is joined to workspaces by workspace ID.
+// Config is the document a layout's configuration holds: its stable ID, the
+// active workspaces shown at startup, and all workspaces with their layouts.
+// The active list is joined to workspaces by workspace ID.
 type Config struct {
+	ID         string      `json:"id,omitempty"`
 	Active     []string    `json:"active"`
 	Workspaces []Workspace `json:"workspaces"`
 }
@@ -50,6 +51,7 @@ type Config struct {
 // "active" when "active" is absent.
 func (c *Config) UnmarshalJSON(data []byte) error {
 	var raw struct {
+		ID         string      `json:"id"`
 		Active     []string    `json:"active"`
 		Tabs       []string    `json:"tabs"`
 		Workspaces []Workspace `json:"workspaces"`
@@ -61,6 +63,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	if active == nil {
 		active = raw.Tabs
 	}
+	c.ID = raw.ID
 	c.Active = active
 	c.Workspaces = raw.Workspaces
 	return nil
@@ -69,6 +72,8 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 // ConfigOptions says how a configuration's workspace IDs and missing
 // layouts are normalized.
 type ConfigOptions struct {
+	// DefaultID is the ID a new configuration gets. Empty makes a UUID7.
+	DefaultID string
 	// DefaultLayout makes the layout a workspace missing one gets.
 	DefaultLayout func() *Node
 	// NormalizeID cleans a workspace ID read from or written to the file.
@@ -81,6 +86,13 @@ func (o ConfigOptions) normalizeID(id string) string {
 		return o.NormalizeID(id)
 	}
 	return strings.TrimSpace(id)
+}
+
+func (o ConfigOptions) newID() string {
+	if id := strings.TrimSpace(o.DefaultID); id != "" {
+		return id
+	}
+	return NewUUID7()
 }
 
 func (o ConfigOptions) defaultLayout() *Node {
@@ -115,7 +127,14 @@ func LoadConfig(path, firstID string, opts ConfigOptions) (Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
-	return NormalizeConfig(cfg, opts), nil
+	missingID := strings.TrimSpace(cfg.ID) == ""
+	cfg = NormalizeConfig(cfg, opts)
+	if missingID {
+		if err := WriteConfig(path, cfg, opts); err != nil {
+			return cfg, err
+		}
+	}
+	return cfg, nil
 }
 
 // LoadWorkspaces reads just the workspaces of the configuration, for
@@ -129,7 +148,7 @@ func LoadWorkspaces(path, firstID string, opts ConfigOptions) ([]Workspace, erro
 // workspace firstID, and that workspace.
 func DefaultConfig(firstID string, opts ConfigOptions) Config {
 	list := DefaultWorkspaces(firstID, opts)
-	return Config{Active: WorkspaceIDs(list), Workspaces: list}
+	return Config{ID: opts.newID(), Active: WorkspaceIDs(list), Workspaces: list}
 }
 
 // DefaultWorkspaces is what a new configuration lists: the workspace
@@ -146,7 +165,7 @@ func DefaultWorkspaces(firstID string, opts ConfigOptions) []Workspace {
 // new, which lists the kinds it can become, so the user chooses what the new
 // workspace opens with.
 func NewPaneLayout() *Node {
-	return &Node{ID: "root", Type: PaneNew}
+	return &Node{ID: NewUUID7(), Type: PaneNew}
 }
 
 // WriteConfig writes path, creating its parent directory if needed.
@@ -174,6 +193,10 @@ func WriteWorkspaces(path string, list []Workspace, opts ConfigOptions) error {
 // workspace when none is listed. Workspaces named by a tab but not listed
 // are added.
 func NormalizeConfig(cfg Config, opts ConfigOptions) Config {
+	id := strings.TrimSpace(cfg.ID)
+	if id == "" {
+		id = opts.newID()
+	}
 	workspaces := NormalizeWorkspaces(cfg.Workspaces, opts)
 	index := make(map[string]int, len(workspaces))
 	for i, w := range workspaces {
@@ -196,7 +219,7 @@ func NormalizeConfig(cfg Config, opts ConfigOptions) Config {
 	if len(tabs) == 0 {
 		tabs = append(tabs, WorkspaceIDs(workspaces)...)
 	}
-	return Config{Active: tabs, Workspaces: workspaces}
+	return Config{ID: id, Active: tabs, Workspaces: workspaces}
 }
 
 // NormalizeWorkspaces drops blank and repeated IDs and gives every

@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/remote"
 )
 
@@ -25,7 +26,16 @@ func runServer(cfg config) error {
 	if err != nil {
 		return fmt.Errorf("working directory: %w", err)
 	}
-	srv := remote.NewServer(remote.Config{Token: cfg.token, PiBin: cfg.piBin, PiArgs: cfg.piArgs}, cwd)
+	configPath := cfg.configFile()
+	serverCfg, cfgErr := loadConfig(configPath, cwd)
+	layoutID := serverCfg.ID
+	if layoutID == "" {
+		layoutID = layout.NewUUID7()
+	}
+	if cfgErr != nil {
+		fmt.Fprintf(os.Stderr, "gt: %v\n", cfgErr)
+	}
+	srv := remote.NewServer(remote.Config{Token: cfg.token, PiBin: cfg.piBin, PiArgs: cfg.piArgs, LayoutID: layoutID}, cwd)
 	addr := cfg.serve
 	if !strings.Contains(addr, ":") {
 		addr = ":" + addr
@@ -48,7 +58,14 @@ func runRemoteClient(cfg config) error {
 		return err
 	}
 	configPath := cfg.configFile()
-	wsCfg, workspaceErr := loadConfig(configPath, hello.Cwd)
+	if cfg.configPath == "" {
+		cfg.clientLayoutID = hello.LayoutID
+		if cfg.clientLayoutID == "" {
+			cfg.clientLayoutID = layout.NewUUID7()
+		}
+		configPath = cfg.configFile()
+	}
+	wsCfg, workspaceErr := loadConfigWithID(configPath, hello.Cwd, cfg.clientLayoutID)
 
 	a := newApp(cfg)
 	a.remote = rc
@@ -86,6 +103,7 @@ func runRemoteClient(cfg config) error {
 		a.win.OnClosed(func() {
 			a.closing = true
 			a.stopWatches()
+			a.saveOpened()
 			go a.shutdown()
 		})
 	})

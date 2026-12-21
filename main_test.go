@@ -17,6 +17,18 @@ import (
 	"github.com/turnon/gt/pi"
 )
 
+// TestMain keeps tests away from the user's real ~/.gt97 configuration:
+// tests that do not set HOME themselves use ~/.gt97_test instead.
+func TestMain(m *testing.M) {
+	if home, err := os.UserHomeDir(); err == nil {
+		testHome := filepath.Join(home, ".gt97_test")
+		if err := os.MkdirAll(testHome, 0o755); err == nil {
+			_ = os.Setenv("HOME", testHome)
+		}
+	}
+	os.Exit(m.Run())
+}
+
 func raw(v any) json.RawMessage {
 	b, err := json.Marshal(v)
 	if err != nil {

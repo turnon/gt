@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -96,6 +97,7 @@ func (a *app) newEditorTab(key editorKey, path string) *editorTab {
 			Label:       name,
 		},
 	}
+	f.savedLine = 1
 	// A click on a line's change in the gutter shows its diff against HEAD,
 	// as Git's gutter marks it.
 	f.State.OnGutterClick = func(line int) { a.showEditorDiff(key, f, line) }
@@ -120,6 +122,12 @@ func (a *app) newEditorTab(key editorKey, path string) *editorTab {
 		if ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyF12 && ev.Mods == ui.Shift {
 			a.languageServers.references(f, key, f.State.Cursor())
 			return true
+		}
+		// Save the caret line when it changes, not on every keystroke, after
+		// the editor has applied the event.
+		if ev.Kind == editor.InputKeyDown || ev.Kind == editor.InputPointerDown ||
+			ev.Kind == editor.InputText && strings.Contains(ev.Text, "\n") {
+			a.post(func() { a.saveEditorLine(f) })
 		}
 		return false
 	}
@@ -150,6 +158,7 @@ func (a *app) openEditorFile(path string) {
 			}
 			a.editors.remember(key)
 			p.Active.Set(i)
+			a.saveOpened()
 			return
 		}
 	}
@@ -177,6 +186,7 @@ func (a *app) openEditorFileIn(key editorKey, path string) *editorTab {
 	p.Tabs.Set(next)
 	p.Active.Set(len(next) - 1)
 	p.TagScroll.ScrollTo(math.MaxFloat32, 0)
+	a.saveOpened()
 	// The base its gutter marks changes against is read with the file: the
 	// last read asked for is the one that applies, as it reads HEAD later.
 	f.baseRead++
@@ -210,6 +220,7 @@ func (a *app) closeEditorFile(key editorKey, i int) {
 		active = len(next) - 1
 	}
 	p.Active.Set(active)
+	a.saveOpened()
 	// The file the tag showed goes with it: no editor shows it any more,
 	// so its language server closes the document.
 	if len(a.editors.tabsAt(f.Path)) == 0 {
@@ -224,6 +235,7 @@ func (a *app) closeEditorFile(key editorKey, i int) {
 func (a *app) showEditorDiff(key editorKey, f *editorTab, line int) {
 	if f.State.DiffBase == nil {
 		selectEditorLine(f, line)
+		a.saveOpened()
 		return
 	}
 	d := &editor.DiffState{Old: f.State.DiffBase, New: f.State.Buffer, Layout: editor.DiffUnified, ExpandUnchanged: true}
@@ -269,6 +281,18 @@ func selectEditorLine(f *editorTab, line int) {
 		end = b.Offset(editor.Pos{Line: line + 1})
 	}
 	f.State.Select(start, end)
+}
+
+// saveEditorLine writes opened.json when f's caret moved to another line.
+func (a *app) saveEditorLine(f *editorTab) {
+	if f.pendingLine > 0 || f.State == nil {
+		return
+	}
+	line := f.State.CursorPos().Line + 1
+	if line == f.savedLine {
+		return
+	}
+	a.saveOpened()
 }
 
 // loadEditorFile reads a file off the main thread into its editor, with the
@@ -318,10 +342,17 @@ func (a *app) loadEditorFile(f *editorTab, read int) {
 		f.Modified.Set(false)
 		f.loaded = true
 		a.languageServers.syncDocument(f)
+		if f.pendingLine > 0 {
+			line := max(min(f.pendingLine-1, f.State.Buffer.LineCount()-1), 0)
+			at := f.State.Buffer.Offset(editor.Pos{Line: line})
+			f.State.Select(at, at)
+			f.pendingLine = 0
+		}
 		if target, ok := a.pendingReveal[f.Path]; ok {
 			delete(a.pendingReveal, f.Path)
 			a.applyRevealTarget(f, target)
 		}
+		a.saveOpened()
 	})
 }
 
@@ -408,6 +439,7 @@ func (a *app) saveEditorFile(f *editorTab) error {
 	// The saved text is the working tree's now: the tree marks what differs
 	// from HEAD, which a save does not change.
 	a.refreshGitStatus()
+	a.saveOpened()
 	return nil
 }
 

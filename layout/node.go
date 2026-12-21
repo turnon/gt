@@ -5,7 +5,6 @@ package layout
 
 import (
 	"encoding/json"
-	"fmt"
 	"math"
 	"strings"
 )
@@ -155,7 +154,7 @@ func Split(root Node, id, kind string, side SplitDirection) (Node, bool) {
 		return root, false
 	}
 	ids := &layoutIDs{used: collectIDs(root)}
-	leaf := Node{ID: ids.take("", "c"), Type: kind}
+	leaf := Node{ID: ids.take(""), Type: kind}
 	children := []Node{leaf, target}
 	if !side.Before() {
 		children[0], children[1] = children[1], children[0]
@@ -164,7 +163,7 @@ func Split(root Node, id, kind string, side SplitDirection) (Node, bool) {
 	if side.Vertical() {
 		direction = "vertical"
 	}
-	split := Node{ID: ids.take("", "s"), Direction: direction, Children: children}
+	split := Node{ID: ids.take(""), Direction: direction, Children: children}
 	return Replace(root, id, split)
 }
 
@@ -269,15 +268,15 @@ type layoutIDs struct {
 	used map[string]bool
 }
 
-// take returns id when it is free, else the first free id made with prefix.
-func (g *layoutIDs) take(id, prefix string) string {
+// take returns id when it is free, else a fresh UUID7.
+func (g *layoutIDs) take(id string) string {
 	id = strings.TrimSpace(id)
 	if id != "" && !g.used[id] {
 		g.used[id] = true
 		return id
 	}
-	for n := 1; ; n++ {
-		next := fmt.Sprintf("%s%d", prefix, n)
+	for {
+		next := NewUUID7()
 		if !g.used[next] {
 			g.used[next] = true
 			return next
@@ -324,12 +323,12 @@ func normalizeNode(n Node, ids *layoutIDs) Node {
 		case 1:
 			return children[0]
 		}
-		return Node{ID: ids.take(n.ID, "s"), Direction: direction, Size: NormalizeSize(n.Size), Children: children}
+		return Node{ID: ids.take(n.ID), Direction: direction, Size: NormalizeSize(n.Size), Children: children}
 	}
 	if kind == "" {
 		return Node{}
 	}
-	return Node{ID: ids.take(n.ID, "c"), Type: kind}
+	return Node{ID: ids.take(n.ID), Type: kind}
 }
 
 // NormalizeSize keeps a saved divider size that lies strictly inside the

@@ -35,6 +35,11 @@ type editorTab struct {
 	// loaded says the file's text is in State, rather than the empty buffer a
 	// tag starts with, so the language server may open it.
 	loaded bool
+	// pendingLine is the 1-based line restored from opened.json, applied once
+	// the file's text has loaded.
+	pendingLine int
+	// savedLine is the 1-based line last written to opened.json.
+	savedLine int
 	// baseRead is the read of the base the gutter marks changes against
 	// that the editor applies: the last one asked for, as it reads HEAD no
 	// earlier than those before it.
@@ -71,9 +76,8 @@ func (p *editorPane) activeTab() *editorTab {
 // the tab showing it, and come again from this.
 //
 // A pane's state is worth keeping exactly as long as its workspace's layout
-// places that pane, which reap enforces. The layout gives a closed pane's id
-// to the next pane it makes, so state kept past its pane makes a pane the
-// user opened nothing in show files.
+// places that pane, which reap enforces. Layout node ids are UUID7s and are
+// never reused, so state kept past its pane can never come back on a new one.
 type editorModel struct {
 	panes map[editorKey]*editorPane
 	last  map[string]string

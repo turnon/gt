@@ -14,25 +14,39 @@ import (
 	"github.com/turnon/gt/layout"
 )
 
-// gtConfigPath is ~/.gt97.json, the file that lists the folders gt
+// gtConfigPath is ~/.gt97/layout.json, the file that lists the folders gt
 // browses in its tabs.
 func gtConfigPath() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".gt97.json")
+	return filepath.Join(home, ".gt97", "layout.json")
 }
 
-// gtClientConfigPath is the configuration of a window connected to a remote
-// server: its own tabs, workspaces and layouts, separate from the server's
-// workspace configuration.
-func gtClientConfigPath() string {
+// gtOpenedPath is ~/.gt97/opened.json, the file that lists what is open in
+// each sub-window by its layout node id.
+func gtOpenedPath() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".gt97-client.json")
+	return filepath.Join(home, ".gt97", "opened.json")
+}
+
+// gtClientConfigPath is the configuration of a window connected to a remote
+// server: its own tabs, workspaces and layouts, keyed by the server layout's
+// ID and separate from the server's workspace configuration.
+func gtClientConfigPath(layoutID ...string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	id := ""
+	if len(layoutID) > 0 {
+		id = layoutID[0]
+	}
+	return filepath.Join(home, ".gt97", "layout_"+id+".json")
 }
 
 // configFile is the configuration path the command line chose.
@@ -41,7 +55,7 @@ func (c config) configFile() string {
 		return c.configPath
 	}
 	if c.connect != "" {
-		return gtClientConfigPath()
+		return gtClientConfigPath(c.clientLayoutID)
 	}
 	return gtConfigPath()
 }
@@ -51,9 +65,9 @@ func (c config) configLabel() string {
 		return c.configPath
 	}
 	if c.connect != "" {
-		return "~/.gt97-client.json"
+		return "~/.gt97/layout_" + c.clientLayoutID + ".json"
 	}
-	return "~/.gt97.json"
+	return "~/.gt97/layout.json"
 }
 
 // fileNode is one row of the tree pane: a workspace's root, a
@@ -152,6 +166,7 @@ func (a *app) setConfig(cfg workspaceConfig) {
 	// panes showed with it.
 	a.syncEditors()
 	a.rebuildRoots(a.Workspaces.Peek())
+	a.restoreOpened()
 }
 
 // setWorkspaces loads workspaces as tabs, one tab each, for tests and

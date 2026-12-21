@@ -83,6 +83,8 @@ type Options struct {
 	Post func(fn func())
 	// Toast shows a transient message over the window.
 	Toast func(msg string)
+	// OnConfigSaved runs after the configuration is written.
+	OnConfigSaved func(s *Layout)
 }
 
 // Layout is a window's workspaces, tabs, and pane layout: the state that
@@ -113,6 +115,8 @@ type Layout struct {
 	Configured bool
 	// ConfigPath is where the layout saves tabs and workspaces.
 	ConfigPath string
+	// ConfigID is the configuration's stable ID, preserved across saves.
+	ConfigID string
 	// DefaultWorkspace is the workspace panes of tab 0 belong to.
 	DefaultWorkspace string
 
@@ -226,6 +230,7 @@ func (s *Layout) post(fn func()) {
 // tabs open over them.
 func (s *Layout) SetConfig(cfg Config) {
 	cfg = NormalizeConfig(cfg, s.configOptions())
+	s.ConfigID = cfg.ID
 	s.Configured = true
 	s.FocusedPane.Set(Key{})
 	s.Workspaces.Set(cfg.Workspaces)
@@ -449,7 +454,11 @@ func (s *Layout) PersistConfig() {
 		return
 	}
 	tabs := s.Tabs.Peek()
+	if s.ConfigID == "" {
+		s.ConfigID = NewUUID7()
+	}
 	cfg := Config{
+		ID:         s.ConfigID,
 		Active:     make([]string, 0, len(tabs)),
 		Workspaces: s.Workspaces.Peek(),
 	}
@@ -458,6 +467,10 @@ func (s *Layout) PersistConfig() {
 	}
 	if err := WriteConfig(path, cfg, s.configOptions()); err != nil {
 		s.toast(fmt.Sprintf("Cannot save %s: %v", path, err))
+		return
+	}
+	if s.opts.OnConfigSaved != nil {
+		s.opts.OnConfigSaved(s)
 	}
 }
 
@@ -695,7 +708,7 @@ func (s *Layout) OpenPane(tabID int, kind string) {
 		if list[i].Layout != nil && HasPanes(*list[i].Layout) {
 			return
 		}
-		pane := Node{ID: "root", Type: kind}
+		pane := Node{ID: NewUUID7(), Type: kind}
 		list[i].Layout = &pane
 		s.Workspaces.Set(list)
 		s.PersistConfig()

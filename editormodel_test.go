@@ -91,8 +91,8 @@ func TestClosedEditorPaneLeavesNothing(t *testing.T) {
 }
 
 // TestReopenedEditorPaneStartsEmpty guards the id the layout gives the next
-// pane: a closed pane's cell comes back, and the state of the pane that had
-// it must not.
+// pane: UUID7 ids are not reused, and a new pane never inherits the state of
+// a closed one.
 func TestReopenedEditorPaneStartsEmpty(t *testing.T) {
 	a, dir, cells := editorLayout(t)
 	closed := editorKey{path: dir, cell: cells[0]}
@@ -104,13 +104,21 @@ func TestReopenedEditorPaneStartsEmpty(t *testing.T) {
 	a.openEditorFile(filepath.Join(dir, "one.go"))
 	waitForAccessText(t, tt, "package one")
 
-	// Closing the middle pane leaves its cell free for the next one to take.
 	a.ClosePane(paneKey{Tab: tabID, Cell: closed.cell}, dir)
 	tt.Frame()
-	a.SplitPane(paneKey{Tab: tabID, Cell: "c1"}, splitRight)
+	panes := leafIDs(a.workspaceLayout(dir))
+	remaining := ""
+	for id := range panes {
+		remaining = id
+		break
+	}
+	if remaining == "" {
+		t.Fatal("no pane left to split")
+	}
+	a.SplitPane(paneKey{Tab: tabID, Cell: remaining}, splitRight)
 	tt.Frame()
 
-	panes := leafIDs(a.workspaceLayout(dir))
+	panes = leafIDs(a.workspaceLayout(dir))
 	fresh := ""
 	for id, kind := range panes {
 		if kind == paneNew {
@@ -120,8 +128,8 @@ func TestReopenedEditorPaneStartsEmpty(t *testing.T) {
 	if fresh == "" {
 		t.Fatalf("the split made no pane to choose a kind for: %v", panes)
 	}
-	if fresh != closed.cell {
-		t.Skipf("the layout gave the new pane %q, not the closed pane's %q", fresh, closed.cell)
+	if fresh == closed.cell {
+		t.Fatalf("the layout reused the closed pane's id %q", fresh)
 	}
 
 	a.ChoosePaneType(paneKey{Tab: tabID, Cell: fresh}, paneEditor)

@@ -54,7 +54,7 @@ right corner whose menu splits or closes it.
 A closed `conversation` pane stops its pi agents; the other tabs and panes
 keep their own.
 
-On startup gt reads `~/.gt97.json`, creating it with the directory gt was
+On startup gt reads `~/.gt97/layout.json`, creating it with the directory gt was
 started in when it is missing:
 
 ```json
@@ -95,8 +95,12 @@ started in when it is missing:
   conversation). Dragging a divider saves its `size` back to the file, and a
   double click resets it to an even split. Nodes nest freely, so the layout
   above is a tree beside a column of an editor over a conversation. `id` names
-  a node; gt fills in unique ids for nodes that lack one, and keeps them in
-  the file. A split first makes a pane of type `new`, which lists the other
+  a node; gt fills in unique UUID7 ids for nodes that lack one, and keeps them
+  in the file. What is opened in each sub-window is saved in
+  `~/.gt97/opened.json` under that node's id: an editor pane lists its open
+  files as `path:lineno` in `opened` and its active file in `active`, and a
+  conversation pane lists its open session ids in `opened` and its active
+  session in `active`. A split first makes a pane of type `new`, which lists the other
   types in its center; choosing one gives the pane that type. A newly created
   workspace starts as a single pane of type `new` for the same reason. Each
   tag in a `conversation` pane is a separate conversation with its own pi
@@ -144,7 +148,7 @@ go tool mygo vet .
 | `-serve <addr>` | run headless as a remote server, as `:7777` |
 | `-connect <url>` | open a window connected to a remote server, as `ws://host:7777` |
 | `-token <token>` | token a remote server requires, or a client sends (default `$GT_TOKEN`) |
-| `-config <path>` | configuration file (default `~/.gt97.json`, or `~/.gt97-client.json` with `-connect`) |
+| `-config <path>` | configuration file (default `~/.gt97/layout.json`, or `~/.gt97/layout_<id>.json` with `-connect`) |
 
 Anything after `--` is forwarded to pi, for example:
 
@@ -171,9 +175,9 @@ The server owns the workspace files, git status, search and replace,
 language servers (`gopls`, `ty`), pi agents and terminal shells. The client
 runs only the native UI and its editor model; the two speak one WebSocket
 connection, so the client renders at its own window size and DPI, and its
-tabs, workspaces and layouts live in its own `~/.gt97-client.json` (the
+tabs, workspaces and layouts live in its own `~/.gt97/layout_<id>.json` (the
 first connection seeds it with the server's folder). The server's
-`~/.gt97.json` is not touched in remote mode, so a client's layout changes
+`~/.gt97/layout.json` is not touched in remote mode, so a client's layout changes
 never change another window's. Each connection starts its own agents,
 language servers and terminals on the server, and its disconnect stops
 them. A client never reads or writes the workspace's files directly.
@@ -341,7 +345,7 @@ prompt templates are handled by pi itself.
   `Context.Post`; signals are written only in handlers. `mygo vet` checks this.
 - **Framing**: stdout is parsed strictly on `LF` (never on `U+2028`/`U+2029`),
   matching pi's framing rules; pi's stderr passes through untouched.
-- **Tabs**: `~/.gt97.json` is the source of truth. The tab list and each
+- **Tabs**: `~/.gt97/layout.json` is the source of truth. The tab list and each
   tab's workspace layout tree are read at startup and written back when a tab
   is opened or closed, a workspace is added, or a pane is split or closed, so
   the tree and its node ids survive the next launch.
@@ -351,7 +355,7 @@ prompt templates are handled by pi itself.
 | File | Purpose |
 |---|---|
 | `main.go` | flags, window startup, pane split/close, the pi host, shutdown |
-| `workspaces.go` | `~/.gt97.json` tabs, workspaces, layouts, and the file tree |
+| `workspaces.go` | `~/.gt97/layout.json` tabs, workspaces, layouts, and the file tree |
 | `backend.go` | the local/remote boundary for files, git, search and references |
 | `remote_proto.go` | remote protocol messages and the WebSocket RPC connection |
 | `remote_client.go` | the client backend, agents, watches and event routing |

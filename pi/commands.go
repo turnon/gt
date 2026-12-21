@@ -261,14 +261,21 @@ func (g *Agent) applyState(data map[string]any) {
 	if level, _ := data["thinkingLevel"].(string); level != "" {
 		g.Thinking.Set(level)
 	}
+	sessionChanged := false
 	if id, _ := data["sessionId"].(string); id != "" {
 		g.SessionID.Set(id)
+		sessionChanged = true
 	}
 	if path, _ := data["sessionFile"].(string); path != "" {
 		g.SessionPath.Set(path)
+		sessionChanged = true
 	}
 	if name, _ := data["sessionName"].(string); name != "" {
 		g.SessionName.Set(name)
+		sessionChanged = true
+	}
+	if sessionChanged {
+		g.host.SessionsChanged()
 	}
 	g.touchCurrentSessionTag()
 	g.Sessions.Set(g.withCurrentSession(g.Sessions.Peek()))

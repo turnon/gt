@@ -29,6 +29,7 @@ type Host interface {
 	RefreshGitStatus()
 	ConfiguredModels() []string
 	ListSessions(cwd string) []SessionInfo
+	SessionsChanged()
 
 	OpenPicker(title string, items []PickItem)
 	SetSheetAgent(*Agent)

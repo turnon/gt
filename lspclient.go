@@ -772,6 +772,7 @@ func (a *app) applyRevealTarget(f *editorTab, target revealTarget) {
 	if target.selection != nil {
 		b := f.State.Buffer
 		f.State.Select(b.Offset(target.selection.Anchor), b.Offset(target.selection.Head))
+		a.saveOpened()
 		return
 	}
 	a.revealEditorSelection(f, target.pos, target.enc, target.length)
@@ -792,6 +793,7 @@ func (a *app) revealEditorSelection(f *editorTab, pos lsp.Position, enc lsp.Posi
 	offset := lsp.OffsetAt(text, enc, pos)
 	end := min(offset+max(length, 0), len(text))
 	f.State.Select(min(offset, len(text)), end)
+	a.saveOpened()
 }
 
 // setPendingReveal remembers target for a file still loading.

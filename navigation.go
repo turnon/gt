@@ -114,6 +114,7 @@ func (a *app) restoreEditorLocation(key editorKey, loc editorLocation) {
 	if f != nil && f.loaded {
 		b := f.State.Buffer
 		f.State.Select(b.Offset(loc.Anchor), b.Offset(loc.Head))
+		a.saveOpened()
 		return
 	}
 	a.setPendingReveal(loc.Path, revealTarget{selection: &loc})

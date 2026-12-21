@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/turnon/gt/backend"
 	"github.com/turnon/gt/git"
+	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/lsp"
 	"github.com/turnon/gt/pi"
 	"github.com/turnon/gt/pty"
@@ -28,18 +29,24 @@ import (
 
 // Config is what gt's command line decides for a headless server.
 type Config struct {
-	Token  string
-	PiBin  string
-	PiArgs []string
+	Token    string
+	PiBin    string
+	PiArgs   []string
+	LayoutID string
 }
 
 // NewServer prepares the state shared by a server's connections.
 func NewServer(cfg Config, cwd string) *Server {
+	layoutID := cfg.LayoutID
+	if layoutID == "" {
+		layoutID = layout.NewUUID7()
+	}
 	return &Server{
 		cfg:              cfg,
 		cwd:              cwd,
 		token:            cfg.Token,
 		configuredModels: pi.ConfiguredModelsFrom(pi.ModelsConfigPath()),
+		layoutID:         layoutID,
 	}
 }
 
@@ -49,6 +56,7 @@ type Server struct {
 	cwd              string
 	token            string
 	configuredModels []string
+	layoutID         string
 }
 
 func (srv *Server) Handler() http.Handler {
@@ -195,6 +203,7 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 			Cwd:              s.srv.cwd,
 			Home:             home,
 			ConfiguredModels: s.srv.configuredModels,
+			LayoutID:         s.srv.layoutID,
 		}, nil
 
 	case "resolve_workspace":

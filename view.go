@@ -145,7 +145,10 @@ func (a *app) squareCorners() {
 }
 
 func (a *app) view() {
+	a.postsMu.Lock()
 	a.c = ui.Current()
+	a.postsMu.Unlock()
+	a.flushPendingPosts()
 	a.squareCorners()
 
 	ui.Shortcut(ui.Cmd, ui.KeyN, func() { a.withConversation((*conversation).NewSession) })
@@ -319,6 +322,7 @@ func (a *app) editorTags(key paneKey) {
 func (a *app) editorBody(key paneKey) {
 	ek := a.editorKeyAt(key)
 	p := a.editors.paneAt(ek)
+	ui.Watch(func() int { return p.Active.Get() }, func(_, _ int) { a.saveOpened() })
 	body := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(6))
 	// A press anywhere in the pane, on its path, or on its empty state makes
 	// it the editor viewed last; the editor itself says so on its own presses.

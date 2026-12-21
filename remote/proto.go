@@ -34,6 +34,7 @@ type Hello struct {
 	Cwd              string   `json:"cwd"`
 	Home             string   `json:"home"`
 	ConfiguredModels []string `json:"configuredModels"`
+	LayoutID         string   `json:"layoutId"`
 }
 
 type resolveParams struct {
