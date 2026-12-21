@@ -225,10 +225,10 @@ func TestLayoutNodesGetUniqueIDs(t *testing.T) {
 	t.Setenv("HOME", home)
 	path := filepath.Join(home, ".gt97.json")
 	body := `{"tabs": ["/one"], "workspaces": [
-		{"path": "/one", "layout": {"layout": "horizontal", "children": [
+		{"path": "/one", "layout": {"direction": "horizontal", "children": [
 			{"type": "conversation"},
 			{"type": "tree"},
-			{"layout": "vertical", "children": [
+			{"direction": "vertical", "children": [
 				{"type": "conversation", "id": "tree"},
 				{"type": "conversation"}
 			]}
@@ -296,7 +296,7 @@ func TestSplitLayoutNodeDirections(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: no split", tc.side.Label())
 		}
-		if got.Layout != tc.direction || len(got.Children) != 2 {
+		if got.Direction != tc.direction || len(got.Children) != 2 {
 			t.Fatalf("%s: layout = %+v", tc.side.Label(), got)
 		}
 		newPane, oldPane := got.Children[0], got.Children[1]
@@ -316,7 +316,7 @@ func TestEmptyLayoutStaysEmpty(t *testing.T) {
 	if got := gtlayout.Normalize(nil, defaultLayout); got == nil || !gtlayout.HasPanes(*got) {
 		t.Fatalf("a missing layout did not get the default: %+v", got)
 	}
-	layout := layoutNode{Layout: "horizontal", Children: []layoutNode{
+	layout := layoutNode{Direction: "horizontal", Children: []layoutNode{
 		{ID: "a", Type: paneTree},
 		{ID: "b", Type: paneConversation},
 	}}

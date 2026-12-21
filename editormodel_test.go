@@ -26,7 +26,7 @@ func editorLayout(t *testing.T) (*app, string, []string) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 				{Type: paneEditor},
@@ -210,11 +210,11 @@ func TestFileDoesNotOpenInAnotherWorkspace(t *testing.T) {
 	a.setConfig(workspaceConfig{
 		Active: []string{other, dir},
 		Workspaces: []workspace{
-			{ID: other, Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			{ID: other, Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneConversation},
 			}}},
-			{ID: dir, Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			{ID: dir, Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 				{Type: paneEditor},

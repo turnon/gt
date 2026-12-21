@@ -23,7 +23,7 @@ func TestSplitDirectionsAndRemove(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: no split", tc.side.Label())
 		}
-		if got.Layout != tc.direction || len(got.Children) != 2 {
+		if got.Direction != tc.direction || len(got.Children) != 2 {
 			t.Fatalf("%s: layout = %+v", tc.side.Label(), got)
 		}
 		newPane, oldPane := got.Children[0], got.Children[1]
@@ -45,7 +45,7 @@ func TestSplitDirectionsAndRemove(t *testing.T) {
 }
 
 func TestSwapKeepsPaneIDs(t *testing.T) {
-	root := Node{Layout: "horizontal", Children: []Node{
+	root := Node{Direction: "horizontal", Children: []Node{
 		{ID: "left", Type: "tree"},
 		{ID: "right", Type: "conversation"},
 	}}
@@ -114,6 +114,33 @@ func TestConfigReadsLegacyTabsKey(t *testing.T) {
 	}
 }
 
+func TestNodeReadsLegacyLayoutKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "layout.json")
+	body := `{"active": ["group-one"], "workspaces": [{"id": "group-one", "layout": {"layout": "vertical", "children": [{"type": "tree"}, {"type": "editor"}]}}]}`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opts := ConfigOptions{DefaultLayout: func() *Node { return NewPaneLayout() }}
+	cfg, err := LoadConfig(path, "", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := cfg.Workspaces[0].Layout
+	if root == nil || root.Direction != "vertical" || len(root.Children) != 2 {
+		t.Fatalf("legacy layout key read as %+v", root)
+	}
+	if err := WriteConfig(path, cfg, opts); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"layout": "vertical"`) || !strings.Contains(string(data), `"direction": "vertical"`) {
+		t.Fatalf("saved config did not write direction:\n%s", data)
+	}
+}
+
 func TestLayoutSplitsChoosesAndClosesPane(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "layout.json")
 	closed := 0
@@ -136,7 +163,7 @@ func TestLayoutSplitsChoosesAndClosesPane(t *testing.T) {
 
 	s.SplitPane(key, SplitRight)
 	layout := s.Workspaces.Peek()[0].Layout
-	if layout == nil || layout.Layout != "horizontal" || len(layout.Children) != 2 {
+	if layout == nil || layout.Direction != "horizontal" || len(layout.Children) != 2 {
 		t.Fatalf("layout after split = %+v", layout)
 	}
 	child := Key{Tab: tab.ID, Cell: layout.Children[1].ID}
@@ -157,5 +184,53 @@ func TestLayoutSplitsChoosesAndClosesPane(t *testing.T) {
 	}
 	if got := cfg.Workspaces[0].Layout; got == nil || got.Type != "terminal" {
 		t.Errorf("saved layout = %+v", got)
+	}
+}
+
+func TestClosePaneKeepsOtherSplitSizes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "layout.json")
+	s := New(Options{
+		ConfigPath: path,
+		DefaultLayout: func() *Node {
+			return NewPaneLayout()
+		},
+	})
+	dir := t.TempDir()
+	s.SetConfig(Config{
+		Active: []string{dir},
+		Workspaces: []Workspace{{
+			ID: dir,
+			Layout: &Node{ID: "root", Direction: "horizontal", Size: 72, Children: []Node{
+				{ID: "tree", Type: "tree"},
+				{ID: "col", Direction: "vertical", Size: 35, Children: []Node{
+					{ID: "conv", Type: "conversation"},
+					{ID: "term", Type: "terminal"},
+				}},
+			}},
+		}},
+	})
+	tab := s.Tabs.Peek()[0]
+
+	// A divider the user dragged lives in the split's signal until it is
+	// saved; closing a pane must leave it where the user put it.
+	rootSize := s.splitSize(tab.ID, "root", 72, 2)
+	rootSize.Set(61)
+	s.splitSize(tab.ID, "col", 35, 2)
+
+	s.ClosePane(Key{Tab: tab.ID, Cell: "term"}, dir)
+
+	layout := s.Workspaces.Peek()[0].Layout
+	if layout == nil || layout.ID != "root" || layout.Size != 72 || len(layout.Children) != 2 {
+		t.Fatalf("layout after close = %+v, want root with its 72%% split", layout)
+	}
+	if got := layout.Children[1]; got.ID != "conv" || got.Type != "conversation" {
+		t.Fatalf("the closed pane's sibling = %+v, want the conversation", got)
+	}
+	rootKey := Key{Tab: tab.ID, Cell: "root"}
+	if got := s.SplitSizes[rootKey]; got != rootSize || got.Peek() != 61 {
+		t.Errorf("root split size = %v, want the dragged 61", got)
+	}
+	if _, ok := s.SplitSizes[Key{Tab: tab.ID, Cell: "col"}]; ok {
+		t.Errorf("the removed split left its cached size behind")
 	}
 }

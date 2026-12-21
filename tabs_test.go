@@ -26,9 +26,9 @@ func TestConfigLoadsTabsAndLayout(t *testing.T) {
 	t.Setenv("HOME", home)
 	path := filepath.Join(home, ".gt97.json")
 	body := `{"tabs": ["/one", "/two", "/one"], "workspaces": [
-		{"path": "/one", "layout": {"layout": "horizontal", "children": [
+		{"path": "/one", "layout": {"direction": "horizontal", "children": [
 			{"type": "tree"},
-			{"layout": "vertical", "children": [
+			{"direction": "vertical", "children": [
 				{"type": "editor"},
 				{"type": "conversation"}
 			]}
@@ -50,14 +50,14 @@ func TestConfigLoadsTabsAndLayout(t *testing.T) {
 		t.Fatalf("workspaces = %+v", cfg.Workspaces)
 	}
 	layout := cfg.Workspaces[0].Layout
-	if layout == nil || layout.Layout != "horizontal" || len(layout.Children) != 2 {
+	if layout == nil || layout.Direction != "horizontal" || len(layout.Children) != 2 {
 		t.Fatalf("layout = %+v", layout)
 	}
 	if got := layout.Children[0].Type; got != paneTree {
 		t.Errorf("first pane = %q, want tree", got)
 	}
 	column := layout.Children[1]
-	if column.Layout != "vertical" || len(column.Children) != 2 {
+	if column.Direction != "vertical" || len(column.Children) != 2 {
 		t.Fatalf("nested layout = %+v", column)
 	}
 	if got := column.Children[1].Type; got != paneConversation {
@@ -249,9 +249,9 @@ func TestLayoutPlacesSubWindows(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
-				{Layout: "vertical", Children: []layoutNode{
+				{Direction: "vertical", Children: []layoutNode{
 					{Type: paneConversation},
 					{Type: paneTerminal},
 				}},
@@ -303,7 +303,7 @@ func TestLayoutPanesShareOneDivider(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneConversation},
 			}},
@@ -339,7 +339,7 @@ func TestLayoutSplitsThreePanes(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "vertical", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "vertical", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 				{Type: paneTerminal},
@@ -372,7 +372,7 @@ func TestConfigKeepsSplitSize(t *testing.T) {
 	t.Setenv("HOME", home)
 	path := filepath.Join(home, ".gt97.json")
 	body := `{"tabs": ["/one"], "workspaces": [
-		{"path": "/one", "layout": {"layout": "horizontal", "size": 28, "children": [
+		{"path": "/one", "layout": {"direction": "horizontal", "size": 28, "children": [
 			{"type": "tree"},
 			{"type": "conversation"}
 		]}}
@@ -408,7 +408,7 @@ func TestDraggedSplitSizeIsSavedAndRestored(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneConversation},
 			}},
@@ -571,7 +571,7 @@ func TestPaneMenuSplitsPaneThenChoosesTypeInCenter(t *testing.T) {
 	tt.Frame()
 
 	layout := a.Workspaces.Peek()[0].Layout
-	if layout == nil || layout.Layout != "horizontal" || len(layout.Children) != 2 {
+	if layout == nil || layout.Direction != "horizontal" || len(layout.Children) != 2 {
 		t.Fatalf("layout after splitting = %+v", layout)
 	}
 	if layout.Children[0].Type != paneNew || layout.Children[1].Type != paneConversation {
@@ -596,7 +596,7 @@ func TestPaneMenuSplitsPaneThenChoosesTypeInCenter(t *testing.T) {
 	tt.Frame()
 
 	layout = a.Workspaces.Peek()[0].Layout
-	if layout == nil || layout.Layout != "horizontal" || len(layout.Children) != 2 {
+	if layout == nil || layout.Direction != "horizontal" || len(layout.Children) != 2 {
 		t.Fatalf("layout after choosing = %+v", layout)
 	}
 	if layout.Children[0].Type != paneTerminal || layout.Children[1].Type != paneConversation {
@@ -610,7 +610,7 @@ func TestPaneMenuSplitsPaneThenChoosesTypeInCenter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.Workspaces[0].Layout; got == nil || got.Layout != "horizontal" || len(got.Children) != 2 || got.Children[0].Type != paneTerminal {
+	if got := cfg.Workspaces[0].Layout; got == nil || got.Direction != "horizontal" || len(got.Children) != 2 || got.Children[0].Type != paneTerminal {
 		t.Errorf("saved layout = %+v", got)
 	}
 }
@@ -624,7 +624,7 @@ func TestPaneMenuFocusEnlargesPaneAndRestore(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{ID: "root", Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{ID: "root", Direction: "horizontal", Children: []layoutNode{
 				{ID: "left", Type: paneTree},
 				{ID: "right", Type: paneConversation},
 			}},
@@ -700,7 +700,7 @@ func TestPaneMenuSwapsTwoPanesInWorkspace(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{ID: "root", Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{ID: "root", Direction: "horizontal", Children: []layoutNode{
 				{ID: "left", Type: paneTree},
 				{ID: "right", Type: paneConversation},
 			}},
@@ -776,9 +776,9 @@ func TestConfigKeepsLayoutTree(t *testing.T) {
 	t.Setenv("HOME", home)
 	path := filepath.Join(home, ".gt97.json")
 	body := `{"tabs": ["/one"], "workspaces": [
-		{"path": "/one", "layout": {"layout": "horizontal", "children": [
+		{"path": "/one", "layout": {"direction": "horizontal", "children": [
 			{"type": "tree"},
-			{"layout": "vertical", "children": [
+			{"direction": "vertical", "children": [
 				{"type": "editor"},
 				{"type": "conversation"}
 			]}
@@ -808,11 +808,11 @@ func TestConfigKeepsLayoutTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	layout := raw.Workspaces[0].Layout
-	if layout == nil || layout.Layout != "horizontal" || len(layout.Children) != 2 {
+	if layout == nil || layout.Direction != "horizontal" || len(layout.Children) != 2 {
 		t.Fatalf("saved layout = %+v\n%s", layout, data)
 	}
 	nested := layout.Children[1]
-	if nested.Layout != "vertical" || len(nested.Children) != 2 || nested.Children[1].Type != paneConversation {
+	if nested.Direction != "vertical" || len(nested.Children) != 2 || nested.Children[1].Type != paneConversation {
 		t.Errorf("saved nested layout = %+v\n%s", nested, data)
 	}
 	if strings.Contains(string(data), "span") {
@@ -831,7 +831,7 @@ func TestEditorPaneShowsSelectedFile(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 			}},
@@ -932,7 +932,7 @@ func TestEditorPaneTagsOpenAndCloseFiles(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 			}},
@@ -998,7 +998,7 @@ func TestFileOpensInLastViewedEditor(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 				{Type: paneEditor},
@@ -1071,7 +1071,7 @@ func TestEditingEditorRemembersIt(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 				{Type: paneEditor},
@@ -1124,7 +1124,7 @@ func TestEmptyEditorClickRemembersIt(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 				{Type: paneEditor},
@@ -1190,7 +1190,7 @@ func TestEditorTagsScrollSideways(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 			}},
@@ -1240,7 +1240,7 @@ func TestEditorEditsAndSavesWithShortcut(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 			}},
@@ -1292,7 +1292,7 @@ func TestEditorLargeFileIsReadOnly(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 			}},
@@ -1348,7 +1348,7 @@ func TestEditorMarksChangesAgainstHead(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 			}},
@@ -1426,7 +1426,7 @@ func TestCommitClearsMarks(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 			}},
@@ -1509,7 +1509,7 @@ func TestEditorGutterClickShowsDiff(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 			}},
@@ -1654,7 +1654,7 @@ func TestEditorCloseConfirmsUnsavedChanges(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 			}},
@@ -1789,7 +1789,7 @@ func TestEachConversationPaneHasItsOwnAgent(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneConversation},
 				{Type: paneConversation},
 			}},
@@ -1865,6 +1865,48 @@ func TestTabConversationAgentUsesItsWorkspace(t *testing.T) {
 	}
 }
 
+func TestClosePaneKeepsSiblingSizes(t *testing.T) {
+	a := newTestApp()
+	dir := t.TempDir()
+	a.setConfig(workspaceConfig{
+		Active: []string{dir},
+		Workspaces: []workspace{{
+			ID: dir,
+			Layout: &layoutNode{Direction: "horizontal", Size: 30, Children: []layoutNode{
+				{ID: "tree", Type: paneTree},
+				{ID: "col", Direction: "vertical", Size: 40, Children: []layoutNode{
+					{ID: "conv", Type: paneConversation},
+					{ID: "term", Type: paneTerminal},
+				}},
+			}},
+		}},
+	})
+	tab := a.Tabs.Peek()[0]
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	treeBefore, ok := tt.AccessByRole(ui.RoleGroup, "tree")
+	if !ok {
+		t.Fatalf("no tree pane in %q", tt.Texts())
+	}
+
+	a.ClosePane(gtlayout.Key{Tab: tab.ID, Cell: "term"}, dir)
+	tt.Frame()
+	treeAfter, ok := tt.AccessByRole(ui.RoleGroup, "tree")
+	if !ok {
+		t.Fatalf("no tree pane after close in %q", tt.Texts())
+	}
+	if d := treeAfter.Bounds.W - treeBefore.Bounds.W; d < -2 || d > 2 {
+		t.Errorf("closing a sibling resized the tree from %v to %v", treeBefore.Bounds, treeAfter.Bounds)
+	}
+	conv, ok := tt.AccessByRole(ui.RoleGroup, "conversation")
+	if !ok {
+		t.Fatalf("no conversation pane after close in %q", tt.Texts())
+	}
+	if conv.Bounds.Y != treeAfter.Bounds.Y || conv.Bounds.H != treeAfter.Bounds.H {
+		t.Errorf("conversation did not take its sibling's room: tree %v, conversation %v", treeAfter.Bounds, conv.Bounds)
+	}
+}
+
 func TestClosePaneAsksThenCloses(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -1874,7 +1916,7 @@ func TestClosePaneAsksThenCloses(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneConversation},
 				{Type: paneTree},
 			}},
@@ -1979,7 +2021,7 @@ func TestSheetSpeaksForThePaneThatRaisedIt(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneConversation},
 				{Type: paneConversation},
 			}},
@@ -2056,7 +2098,7 @@ func TestEditorTagContextMenu(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 			}},
@@ -2164,7 +2206,7 @@ func TestEditorTagContextMenuCloseAllAsksAboutUnsavedChanges(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 			}},

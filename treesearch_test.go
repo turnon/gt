@@ -30,7 +30,7 @@ func treeSearchApp(t *testing.T, files map[string]string) (*app, *ui.Tester, str
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{ID: "tree", Type: paneTree},
 				{ID: "editor", Type: paneEditor},
 			}},

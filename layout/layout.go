@@ -494,20 +494,24 @@ func (s *Layout) ClosePane(key Key, workspace string) {
 		s.FocusedPane.Set(Key{})
 	}
 	list := append([]Workspace(nil), s.Workspaces.Peek()...)
+	var root Node
+	closed := false
 	for i := range list {
 		if list[i].ID != workspace {
 			continue
 		}
-		root := *s.defaultLayout()
+		root = *s.defaultLayout()
 		if list[i].Layout != nil {
 			root = *list[i].Layout
 		}
 		root = Remove(root, key.Cell)
-		ResetSizes(&root)
 		list[i].Layout = &root
+		closed = true
 		break
 	}
-	s.ResetSplitSizes(workspace)
+	if closed {
+		s.pruneSplitSizes(workspace, root)
+	}
 	s.Workspaces.Set(list)
 	if s.opts.OnPaneClosed != nil {
 		s.opts.OnPaneClosed(s, key, workspace)
@@ -516,8 +520,7 @@ func (s *Layout) ClosePane(key Key, workspace string) {
 }
 
 // ResetSplitSizes forgets the divider positions of the tabs showing a
-// workspace, so that after a pane closes the panes left share their room
-// anew instead of keeping the shares the closing pane left behind.
+// workspace, so that after a swap the panes share their room anew.
 func (s *Layout) ResetSplitSizes(workspace string) {
 	for key := range s.SplitSizes {
 		if key.Tab == 0 {
@@ -526,6 +529,47 @@ func (s *Layout) ResetSplitSizes(workspace string) {
 		if t := s.TabByID(key.Tab); t != nil && t.Workspace == workspace {
 			delete(s.SplitSizes, key)
 		}
+	}
+}
+
+// pruneSplitSizes forgets the divider positions of splits that a closing
+// pane removed, keeping the positions of every split that remains, so only
+// the closing pane's sibling takes its room.
+func (s *Layout) pruneSplitSizes(workspace string, root Node) {
+	keys := make(map[string]bool)
+	collectSplitKeys(root, keys)
+	for key := range s.SplitSizes {
+		if key.Tab == 0 {
+			continue
+		}
+		t := s.TabByID(key.Tab)
+		if t == nil || t.Workspace != workspace {
+			continue
+		}
+		if !keys[key.Cell] {
+			delete(s.SplitSizes, key)
+		}
+	}
+}
+
+// collectSplitKeys lists the cache keys renderLayoutChildren uses for the
+// splits in a layout node.
+func collectSplitKeys(n Node, keys map[string]bool) {
+	if n.IsLeaf() || len(n.Children) == 0 {
+		return
+	}
+	collectChildSplitKeys(n.ID, n.Children, keys)
+}
+
+func collectChildSplitKeys(key string, children []Node, keys map[string]bool) {
+	if len(children) > 1 {
+		keys[key] = true
+		if len(children) > 2 {
+			collectChildSplitKeys(key+"/"+children[0].ID, children[1:], keys)
+		}
+	}
+	for _, child := range children {
+		collectSplitKeys(child, keys)
 	}
 }
 

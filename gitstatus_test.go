@@ -111,7 +111,7 @@ func TestTreeMarksChangesAgainstHead(t *testing.T) {
 		Active: []string{dir},
 		Workspaces: []workspace{{
 			ID: dir,
-			Layout: &layoutNode{Layout: "horizontal", Children: []layoutNode{
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
 				{Type: paneTree},
 				{Type: paneEditor},
 			}},

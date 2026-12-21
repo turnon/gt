@@ -64,11 +64,11 @@ started in when it is missing:
     {
       "path": "/path/to/dir1",
       "layout": {
-        "layout": "horizontal",
+        "direction": "horizontal",
         "children": [
           {"type": "tree"},
           {
-            "layout": "vertical",
+            "direction": "vertical",
             "children": [
               {"type": "editor"},
               {"type": "conversation"}
@@ -88,8 +88,8 @@ started in when it is missing:
   and are made absolute.
 - `layout` is a tree of sub-windows. A node with a `type` is a pane; `type` is
   one of `tree`, `conversation`, `editor`, or `terminal`. A node with
-  `"layout": "horizontal"` places its `children` side by side, and
-  `"layout": "vertical"` places them one above the other; children share their
+  `"direction": "horizontal"` places its `children` side by side, and
+  `"direction": "vertical"` places them one above the other; children share their
   room equally unless the split sets `size`, the percentage of the room its
   first child takes (for example `"size": 28` puts the tree at 28% beside the
   conversation). Dragging a divider saves its `size` back to the file, and a
@@ -108,8 +108,8 @@ when clicked and their contents are read off the main thread; hidden entries
 (dotfiles and folders) are listed too. The tree, tab list, and workspaces are
 saved back to the file when tabs or workspaces are added or closed, and when a
 pane is split or closed. Closing a pane re-arranges the panes left: a split
-that loses one of its two children closes up, and the remaining panes share
-their room evenly again. Closing every pane leaves an empty layout, where the
+that loses one of its two children closes up, and the closing pane's sibling
+takes its room while the other panes keep their sizes. Closing every pane leaves an empty layout, where the
 tab offers the pane kinds to open a new sub-window with.
 
 ## Build and run

@@ -4,6 +4,7 @@
 package layout
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -15,11 +16,37 @@ import (
 // where the user put it. Size is the percentage of a split's room its first
 // child takes; zero shares the room evenly between the children.
 type Node struct {
-	ID       string  `json:"id,omitempty"`
-	Type     string  `json:"type,omitempty"`
-	Layout   string  `json:"layout,omitempty"`
-	Size     float32 `json:"size,omitempty"`
-	Children []Node  `json:"children,omitempty"`
+	ID        string  `json:"id,omitempty"`
+	Type      string  `json:"type,omitempty"`
+	Direction string  `json:"direction,omitempty"`
+	Size      float32 `json:"size,omitempty"`
+	Children  []Node  `json:"children,omitempty"`
+}
+
+// UnmarshalJSON reads a node, accepting the legacy "layout" key as its
+// direction when "direction" is absent.
+func (n *Node) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		ID        string  `json:"id,omitempty"`
+		Type      string  `json:"type,omitempty"`
+		Direction string  `json:"direction,omitempty"`
+		Layout    string  `json:"layout,omitempty"`
+		Size      float32 `json:"size,omitempty"`
+		Children  []Node  `json:"children,omitempty"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	direction := raw.Direction
+	if direction == "" {
+		direction = raw.Layout
+	}
+	n.ID = raw.ID
+	n.Type = raw.Type
+	n.Direction = direction
+	n.Size = raw.Size
+	n.Children = raw.Children
+	return nil
 }
 
 // IsLeaf reports whether the node is a pane.
@@ -137,7 +164,7 @@ func Split(root Node, id, kind string, side SplitDirection) (Node, bool) {
 	if side.Vertical() {
 		direction = "vertical"
 	}
-	split := Node{ID: ids.take("", "s"), Layout: direction, Children: children}
+	split := Node{ID: ids.take("", "s"), Direction: direction, Children: children}
 	return Replace(root, id, split)
 }
 
@@ -278,7 +305,7 @@ func Normalize(root *Node, def func() *Node) *Node {
 // normalizeNode is Normalize over one node.
 func normalizeNode(n Node, ids *layoutIDs) Node {
 	kind := NormalizePaneType(n.Type)
-	direction := strings.ToLower(strings.TrimSpace(n.Layout))
+	direction := strings.ToLower(strings.TrimSpace(n.Direction))
 	if direction != "" || len(n.Children) > 0 {
 		if direction != "vertical" {
 			direction = "horizontal"
@@ -297,7 +324,7 @@ func normalizeNode(n Node, ids *layoutIDs) Node {
 		case 1:
 			return children[0]
 		}
-		return Node{ID: ids.take(n.ID, "s"), Layout: direction, Size: NormalizeSize(n.Size), Children: children}
+		return Node{ID: ids.take(n.ID, "s"), Direction: direction, Size: NormalizeSize(n.Size), Children: children}
 	}
 	if kind == "" {
 		return Node{}
@@ -314,8 +341,8 @@ func NormalizeSize(size float32) float32 {
 	return size
 }
 
-// ResetSizes clears every split's saved divider size, so that after a pane
-// closes the panes left share their room evenly.
+// ResetSizes clears every split's saved divider size, so the panes share
+// their room evenly.
 func ResetSizes(n *Node) {
 	if n.IsLeaf() {
 		return

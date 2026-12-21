@@ -111,7 +111,7 @@ func (s *Layout) renderLayoutNode(node Node, tabID int, skippedCell string) {
 	if len(node.Children) == 0 {
 		return
 	}
-	s.renderLayoutChildren(tabID, node.ID, node.ID, node.Size, node.Children, node.Layout == "vertical", skippedCell)
+	s.renderLayoutChildren(tabID, node.ID, node.ID, node.Size, node.Children, node.Direction == "vertical", skippedCell)
 }
 
 // renderLayoutChildren divides the room between children with mygo's Split,

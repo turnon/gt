@@ -38,7 +38,7 @@ var (
 
 // defaultLayout opens a tree beside the conversation.
 func defaultLayout() *layout.Node {
-	return &layout.Node{ID: "root", Layout: "horizontal", Children: []layout.Node{
+	return &layout.Node{ID: "root", Direction: "horizontal", Children: []layout.Node{
 		{ID: "tree", Type: paneTree},
 		{ID: "conversation", Type: paneConversation},
 	}}
