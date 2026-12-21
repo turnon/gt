@@ -47,6 +47,11 @@ type editorPane struct {
 	Tabs      *ui.Signal[[]*editorTab]
 	Active    *ui.Signal[int]
 	TagScroll *ui.ScrollState
+	// back and forward are the places this pane was before jumping: a
+	// definition, a reference, a search match, or another file. Each retains
+	// its own history, so going back in one pane never moves another.
+	back    []editorLocation
+	forward []editorLocation
 }
 
 // activeTab returns the file the pane shows, nil when it has none open.

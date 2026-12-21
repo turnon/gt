@@ -169,6 +169,7 @@ func (a *app) view() {
 	ui.Shortcut(ui.Cmd, ui.KeyM, func() { a.withAgent((*pi.Agent).ShowModelPicker) })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, func() { a.withAgent((*pi.Agent).ShowThinkingPicker) })
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.saveActiveEditor)
+	a.editorNavigationShortcuts()
 	a.watchSelectedFile()
 	a.watchGitStatus()
 	a.refreshGitStatus()
@@ -280,6 +281,9 @@ func (a *app) editorTags(key paneKey) {
 			})
 			el.OnPress(func(down bool) {
 				if down {
+					if p.activeTab() != f {
+						a.recordEditorNavigation(ek)
+					}
 					a.editors.remember(ek)
 				}
 			})

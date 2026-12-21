@@ -133,19 +133,41 @@ func (a *app) newEditorTab(key editorKey, path string) *editorTab {
 
 // openEditorFile shows path in the editor pane the user viewed or edited
 // last, as a new tag when it is not open there yet, and as the one chosen
-// when it is.
+// when it is. The place the pane leaves is kept in its history, for going
+// back to.
 func (a *app) openEditorFile(path string) {
 	key, ok := a.fileEditorKey()
 	if !ok {
 		return
 	}
+	p := a.editors.paneAt(key)
+	tabs := p.Tabs.Peek()
+	active := p.Active.Peek()
+	for i, open := range tabs {
+		if open.Path == path {
+			if i != active {
+				a.recordEditorNavigation(key)
+			}
+			a.editors.remember(key)
+			p.Active.Set(i)
+			return
+		}
+	}
+	a.recordEditorNavigation(key)
+	a.openEditorFileIn(key, path)
+}
+
+// openEditorFileIn shows path in key's editor pane without recording a
+// navigation: a new tag when it is not open there yet, and the one chosen
+// when it is.
+func (a *app) openEditorFileIn(key editorKey, path string) *editorTab {
 	a.editors.remember(key)
 	p := a.editors.paneAt(key)
 	tabs := p.Tabs.Peek()
 	for i, open := range tabs {
 		if open.Path == path {
 			p.Active.Set(i)
-			return
+			return open
 		}
 	}
 	f := a.newEditorTab(key, path)
@@ -159,6 +181,7 @@ func (a *app) openEditorFile(path string) {
 	// last read asked for is the one that applies, as it reads HEAD later.
 	f.baseRead++
 	go a.loadEditorFile(f, f.baseRead)
+	return f
 }
 
 // closeEditorFile closes tag i of an editor pane, choosing the file after
@@ -297,7 +320,7 @@ func (a *app) loadEditorFile(f *editorTab, read int) {
 		a.languageServers.syncDocument(f)
 		if target, ok := a.pendingReveal[f.Path]; ok {
 			delete(a.pendingReveal, f.Path)
-			a.revealEditorPosition(f, target.pos, target.enc)
+			a.applyRevealTarget(f, target)
 		}
 	})
 }

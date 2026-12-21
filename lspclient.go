@@ -20,6 +20,9 @@ type revealTarget struct {
 	enc lsp.PositionEncoding
 	// length is how many bytes to select from pos, 0 for a caret.
 	length int
+	// selection, when set, is a place in the editor to restore instead of
+	// pos and length, as going back in its navigation history does.
+	selection *editorLocation
 }
 
 // languageServers runs the language servers of the editor files, one per
@@ -711,17 +714,67 @@ func editorSeverity(severity lsp.DiagnosticSeverity) editor.Severity {
 // revealDefinition opens the file a definition is in, in the editor pane
 // the user viewed last, and selects line and character there.
 func (a *app) revealDefinition(path string, pos lsp.Position, enc lsp.PositionEncoding) {
-	a.openEditorFile(path)
-	for _, f := range a.editors.tabsAt(path) {
-		if f.loaded {
-			a.revealEditorPosition(f, pos, enc)
-			return
+	a.revealEditorTarget(path, revealTarget{pos: pos, enc: enc})
+}
+
+// revealEditorTarget opens path in the editor pane the user viewed last
+// and selects target in it, keeping where the pane was for going back.
+func (a *app) revealEditorTarget(path string, target revealTarget) {
+	key, ok := a.fileEditorKey()
+	if !ok {
+		for _, f := range a.editors.tabsAt(path) {
+			if f.loaded {
+				a.applyRevealTarget(f, target)
+				return
+			}
 		}
+		a.setPendingReveal(path, target)
+		return
 	}
-	if a.pendingReveal == nil {
-		a.pendingReveal = map[string]revealTarget{}
+	if !a.revealMatchesCurrent(key, path, target) {
+		a.recordEditorNavigation(key)
 	}
-	a.pendingReveal[path] = revealTarget{pos: pos, enc: enc}
+	f := a.openEditorFileIn(key, path)
+	if f != nil && f.loaded {
+		a.applyRevealTarget(f, target)
+		return
+	}
+	a.setPendingReveal(path, target)
+}
+
+// revealMatchesCurrent reports whether target is already the selection of
+// the active file in an editor pane, so a jump to it records no move.
+func (a *app) revealMatchesCurrent(key editorKey, path string, target revealTarget) bool {
+	p := a.editors.pane(key)
+	if p == nil {
+		return false
+	}
+	f := p.activeTab()
+	if f == nil || f.Path != path || !f.loaded {
+		return false
+	}
+	b := f.State.Buffer
+	sel := f.State.Selection()
+	if target.selection != nil {
+		return sel.Anchor == b.Offset(target.selection.Anchor) && sel.Head == b.Offset(target.selection.Head)
+	}
+	text := b.String()
+	offset := lsp.OffsetAt(text, target.enc, target.pos)
+	end := min(offset+max(target.length, 0), len(text))
+	return sel.Anchor == min(offset, len(text)) && sel.Head == end
+}
+
+// applyRevealTarget selects target in a loaded editor.
+func (a *app) applyRevealTarget(f *editorTab, target revealTarget) {
+	if f == nil || !f.loaded {
+		return
+	}
+	if target.selection != nil {
+		b := f.State.Buffer
+		f.State.Select(b.Offset(target.selection.Anchor), b.Offset(target.selection.Head))
+		return
+	}
+	a.revealEditorSelection(f, target.pos, target.enc, target.length)
 }
 
 // revealEditorPosition selects a protocol position of a loaded editor.
@@ -741,19 +794,17 @@ func (a *app) revealEditorSelection(f *editorTab, pos lsp.Position, enc lsp.Posi
 	f.State.Select(min(offset, len(text)), end)
 }
 
+// setPendingReveal remembers target for a file still loading.
+func (a *app) setPendingReveal(path string, target revealTarget) {
+	if a.pendingReveal == nil {
+		a.pendingReveal = map[string]revealTarget{}
+	}
+	a.pendingReveal[path] = target
+}
+
 // openEditorSelection opens path in the editor pane the user viewed last,
 // selecting length bytes from the line and byte column of a search match.
 func (a *app) openEditorSelection(path string, line, col, length int) {
 	pos := lsp.Position{Line: line, Character: col}
-	a.openEditorFile(path)
-	for _, f := range a.editors.tabsAt(path) {
-		if f.loaded {
-			a.revealEditorSelection(f, pos, lsp.UTF8, length)
-			return
-		}
-	}
-	if a.pendingReveal == nil {
-		a.pendingReveal = map[string]revealTarget{}
-	}
-	a.pendingReveal[path] = revealTarget{pos: pos, enc: lsp.UTF8, length: length}
+	a.revealEditorTarget(path, revealTarget{pos: pos, enc: lsp.UTF8, length: length})
 }
