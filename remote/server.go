@@ -273,6 +273,13 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 		text, has := git.HeadText(p.Path)
 		return gitHeadTextResult{Text: text, Has: has}, nil
 
+	case "list_workspace_files":
+		var p filesParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return filesResult{Files: search.ListFiles(p.Roots)}, nil
+
 	case "search_workspace":
 		var p searchParams
 		if err := decodeParams(raw, &p); err != nil {

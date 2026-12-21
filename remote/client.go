@@ -211,6 +211,14 @@ func (rc *Client) GitHeadText(path string) (string, bool) {
 	return res.Text, res.Has
 }
 
+func (rc *Client) ListWorkspaceFiles(roots []string) []search.File {
+	var res filesResult
+	if err := rc.conn.call("list_workspace_files", filesParams{Roots: roots}, &res); err != nil {
+		return nil
+	}
+	return res.Files
+}
+
 func (rc *Client) SearchWorkspace(roots []string, query string, opts search.Options) ([]search.Match, int, error) {
 	var res searchResult
 	err := rc.conn.call("search_workspace", searchParams{

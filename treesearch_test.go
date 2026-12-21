@@ -260,3 +260,88 @@ func TestTreeSearchFileHeaderSticks(t *testing.T) {
 		t.Errorf("file heading moved from %v to %v after scrolling", head.Y, stuck.Y)
 	}
 }
+
+// The file list tag sits between the tree and search tags, lists the
+// workspace's files by relative path, filters them by name, and opens one in
+// the editor when clicked.
+func TestTreeFileListSearchesFilesByName(t *testing.T) {
+	a, tt, dir := treeSearchApp(t, map[string]string{
+		"main.go":     "package main\n",
+		"sub/note.go": "package sub\n",
+		"other.txt":   "text\n",
+		".hidden.go":  "package hidden\n",
+	})
+	if !waitFrames(t, tt, func() bool { return tt.HasText("main.go") }) {
+		t.Fatalf("the tree did not show main.go: %q", tt.Texts())
+	}
+	for _, label := range []string{"File system tree", "File list", "Search and replace"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("tree header missing %q", label)
+		}
+	}
+	tree, _ := tt.Find("File system tree")
+	list, _ := tt.Find("File list")
+	search, _ := tt.Find("Search and replace")
+	if !(tree.X < list.X && list.X < search.X) {
+		t.Errorf("tree tags out of order: %v, %v, %v", tree.X, list.X, search.X)
+	}
+
+	if err := tt.Click("File list"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	// A blank field lists nothing, and waits for a query.
+	if tt.HasText("sub/note.go") || tt.HasText("other.txt") || tt.HasText("main.go") {
+		t.Fatalf("blank file list showed files: %q", tt.Texts())
+	}
+
+	if err := tt.Click("Search files"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("note")
+	tt.Frame()
+	if !tt.HasText("sub/note.go") || tt.HasText("other.txt") || tt.HasText("main.go") {
+		t.Fatalf("file list filter = %q", tt.Texts())
+	}
+	if tt.HasText(".hidden.go") {
+		t.Errorf("file list listed a hidden file: %q", tt.Texts())
+	}
+
+	// The regular-expression toggle sits in the field, and filters by name.
+	field, ok := tt.Find("Search files")
+	if !ok {
+		t.Fatal("file list field missing")
+	}
+	toggle, ok := tt.Find("Use regular expression")
+	if !ok {
+		t.Fatal("file list regex toggle missing")
+	}
+	if toggle.X < field.X || toggle.X+toggle.W > field.X+field.W || toggle.Y < field.Y || toggle.Y+toggle.H > field.Y+field.H {
+		t.Errorf("regex toggle at %v is outside the search field %v", toggle, field)
+	}
+	if err := tt.Click("Use regular expression"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Search files"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Type(`^note\.go$`)
+	tt.Frame()
+	if !tt.HasText("sub/note.go") || tt.HasText("other.txt") || tt.HasText("main.go") {
+		t.Fatalf("regex file list filter = %q", tt.Texts())
+	}
+
+	if err := tt.Click("sub/note.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tab := a.activeEditorTab()
+	if tab == nil || tab.Path != filepath.Join(dir, "sub", "note.go") {
+		t.Fatalf("clicking a listed path did not open it: %+v", tab)
+	}
+	if !waitFrames(t, tt, func() bool { return tab.State.Buffer.String() == "package sub\n" }) {
+		t.Errorf("editor buffer = %q", tab.State.Buffer.String())
+	}
+}

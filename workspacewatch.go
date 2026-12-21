@@ -247,6 +247,11 @@ func (a *app) handleFileEvents(root string, events []mygo.FileEvent) {
 		a.fileEvent(path, old, ev.Op)
 	}
 	a.reloadDirs(dirs)
+	if len(dirs) > 0 {
+		for _, st := range a.treePanes {
+			st.listRev.Set(st.listRev.Peek() + 1)
+		}
+	}
 	a.refreshGitStatus()
 }
 

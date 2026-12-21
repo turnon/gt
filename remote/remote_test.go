@@ -345,3 +345,30 @@ func TestRemoteLSPWithGopls(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRemoteListWorkspaceFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.txt", "sub/b.go", ".hidden"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	url, stop := startTestRemote(t, Config{}, dir)
+	defer stop()
+	rc, _, err := Dial(url, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+
+	files := rc.ListWorkspaceFiles([]string{dir})
+	if len(files) != 2 || files[0].Rel != "a.txt" || files[1].Rel != "sub/b.go" {
+		t.Fatalf("ListWorkspaceFiles = %#v", files)
+	}
+	if files[1].Path != filepath.Join(dir, "sub", "b.go") {
+		t.Errorf("nested path = %q", files[1].Path)
+	}
+}

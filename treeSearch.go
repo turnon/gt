@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,9 +13,11 @@ import (
 	"github.com/turnon/gt/search"
 )
 
-// What a tree pane shows: the workspace's file tree, or search and replace.
+// What a tree pane shows: the workspace's file tree, the files listed by
+// name, or search and replace.
 const (
 	treeModeFiles = iota
+	treeModeList
 	treeModeSearch
 )
 
@@ -30,6 +34,14 @@ type treePane struct {
 	regex       *ui.Signal[bool]
 	collapsed   *ui.Set[string]
 	gen         int
+
+	listQuery *ui.Signal[string]
+	listRegex *ui.Signal[bool]
+	files     *ui.Signal[[]search.File]
+	listing   *ui.Signal[bool]
+	listRev   *ui.Signal[int]
+	filesKey  string
+	filesGen  int
 }
 
 // treeStateAt returns one tree pane's state, making it on first use.
@@ -50,6 +62,11 @@ func (a *app) treeStateAt(key paneKey) *treePane {
 		matchCase:   ui.NewSignal(false),
 		regex:       ui.NewSignal(false),
 		collapsed:   ui.NewSet[string](),
+		listQuery:   ui.NewSignal(""),
+		listRegex:   ui.NewSignal(false),
+		files:       ui.NewSignalFunc[[]search.File](nil, nil),
+		listing:     ui.NewSignal(false),
+		listRev:     ui.NewSignal(0),
 	}
 	a.treePanes[key] = st
 	return st
@@ -116,15 +133,145 @@ func (a *app) activeTreeRootPaths() []string {
 	return paths
 }
 
-// treePaneBody shows the file tree or search and replace, as the pane's
-// header tags choose.
+// treePaneBody shows the file tree, the file list or search and replace, as
+// the pane's header tags choose.
 func (a *app) treePaneBody(key paneKey) {
 	st := a.treeStateAt(key)
 	ui.Show(func() bool { return st.mode.Get() == treeModeFiles }, func() {
 		a.workspaceTree()
 	}, func() {
-		a.treeSearchBody(key, st)
+		ui.Show(func() bool { return st.mode.Get() == treeModeList }, func() {
+			a.treeListBody(key, st)
+		}, func() {
+			a.treeSearchBody(key, st)
+		})
 	})
+}
+
+// treeListBody is the file list view of a tree pane: a field searching the
+// workspace's files by name, and the files found, each showing its relative
+// path and opening in an editor when clicked.
+func (a *app) treeListBody(key paneKey, st *treePane) {
+	ui.Watch(func() string {
+		return fmt.Sprintf("%s\x00%d", a.treeSearchRootsKey(), st.listRev.Get())
+	}, func(string, string) {
+		a.loadTreeFiles(st)
+	})
+	filter := ui.NewMemoFunc(func() treeFileFilter {
+		files, err := filterTreeFiles(st.files.Get(), st.listQuery.Get(), search.Options{Regex: st.listRegex.Get()})
+		if err != nil {
+			return treeFileFilter{err: err.Error()}
+		}
+		return treeFileFilter{files: files}
+	}, func(x, y treeFileFilter) bool {
+		return x.err == y.err && slices.Equal(x.files, y.files)
+	})
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(6), s.Padding(6, 8)).Children(func() {
+		field := ui.TextInput(st.listQuery).Search()
+		field.Label("Search files")
+		field.Placeholder("Search files by name")
+		field.Style(sheetInput, s.Background(s.Transparent), s.Width(s.Fill), s.Padding(7, 34, 7, 10))
+		field.Children(func() {
+			ui.Row().Style(
+				s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(4),
+				s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(0),
+			).Children(func() {
+				ui.ToggleBase(st.listRegex).Style(searchToggle).Label("Use regular expression").Tooltip("Use regular expression").Children(func() {
+					ui.Text(".*").Style(s.FontSize(12))
+				})
+			})
+		})
+		ui.Show(func() bool { return st.listing.Get() && len(st.files.Get()) == 0 }, func() {
+			ui.Text("Loading files…").Style(small)
+		})
+		ui.Show(func() bool { return !st.listing.Get() && filter.Get().err != "" }, func() {
+			ui.Text(func() string { return "Invalid regular expression: " + filter.Get().err }).Style(small)
+		})
+		ui.Show(func() bool {
+			return !st.listing.Get() && filter.Get().err == "" && st.listQuery.Get() != "" && len(filter.Get().files) == 0
+		}, func() {
+			ui.Text("No matching files").Style(small)
+		})
+		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
+				ui.For(func() []search.File { return filter.Get().files }, func(f search.File) string { return f.Path }, func(f search.File) {
+					ui.Button("").Style(pickRow, s.Padding(3, 6)).Label(f.Rel).Tooltip(f.Path).Children(func() {
+						ui.Spans(func() []ui.Span {
+							return highlightFileSpans(f, st.listQuery.Get(), search.Options{Regex: st.listRegex.Get()})
+						}).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
+					}).OnClick(func() {
+						a.openEditorFile(f.Path)
+					})
+				})
+			})
+		})
+	})
+}
+
+// highlightFileSpans highlights the matches of query in a file's name,
+// leaving the folders before the relative path unmarked.
+func highlightFileSpans(f search.File, query string, opts search.Options) []ui.Span {
+	base := filepath.Base(f.Path)
+	prefix := strings.TrimSuffix(f.Rel, base)
+	spans := highlightSpans(base, query, opts)
+	if prefix == "" {
+		return spans
+	}
+	return append([]ui.Span{{Text: prefix}}, spans...)
+}
+
+// treeFileFilter is the files a file list search found, or why its regular
+// expression is invalid.
+type treeFileFilter struct {
+	files []search.File
+	err   string
+}
+
+// filterTreeFiles keeps the files whose name matches query, ignoring case
+// unless query is a regular expression. A blank query matches nothing.
+func filterTreeFiles(files []search.File, query string, opts search.Options) ([]search.File, error) {
+	if query == "" {
+		return nil, nil
+	}
+	re, err := opts.Compile(query)
+	if err != nil {
+		return nil, err
+	}
+	var out []search.File
+	for _, f := range files {
+		if re.MatchString(filepath.Base(f.Path)) {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// loadTreeFiles lists the active workspace's files by name off the main
+// thread, dropping the results of an earlier listing that finish later.
+func (a *app) loadTreeFiles(st *treePane) {
+	roots := a.activeTreeRootPaths()
+	key := strings.Join(roots, "\x00")
+	st.filesGen++
+	gen := st.filesGen
+	if st.filesKey != key {
+		st.filesKey = key
+		st.files.Set(nil)
+	}
+	if len(roots) == 0 {
+		st.listing.Set(false)
+		return
+	}
+	st.listing.Set(true)
+	go func() {
+		files := a.backend.ListWorkspaceFiles(roots)
+		a.post(func() {
+			if st.filesGen != gen {
+				return
+			}
+			st.files.Set(files)
+			st.listing.Set(false)
+		})
+	}()
 }
 
 // treeSearchBody is the search and replace view of a tree pane: fields for

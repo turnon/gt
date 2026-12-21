@@ -40,6 +40,7 @@ type Backend interface {
 	GitStatus(root string) map[string]git.Change
 	GitHeadCommit(root string) string
 	GitHeadText(path string) (string, bool)
+	ListWorkspaceFiles(roots []string) []search.File
 	SearchWorkspace(roots []string, query string, opts search.Options) ([]search.Match, int, error)
 	ReplaceWorkspace(roots []string, query, replacement string, opts search.Options) ([]search.ReplacedFile, int, int, error)
 	ReadReferenceFile(path string) (string, bool)
@@ -83,6 +84,10 @@ func (Local) GitHeadCommit(root string) string {
 
 func (Local) GitHeadText(path string) (string, bool) {
 	return git.HeadText(path)
+}
+
+func (Local) ListWorkspaceFiles(roots []string) []search.File {
+	return search.ListFiles(roots)
 }
 
 func (Local) SearchWorkspace(roots []string, query string, opts search.Options) ([]search.Match, int, error) {

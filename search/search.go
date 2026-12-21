@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -260,6 +261,79 @@ func walkWorkspaceDir(root, dir string, visited map[string]bool, stop *bool, fn 
 		if !fn(path, rel, data) {
 			*stop = true
 			return
+		}
+	}
+}
+
+// File is one file under a workspace root: its absolute path and its path
+// relative to the root, slashed.
+type File struct {
+	Path string `json:"path"`
+	Rel  string `json:"rel"`
+}
+
+// ListFiles lists the regular files under roots by name, skipping hidden
+// entries and node_modules like Search does. It follows symlinks to folders
+// and files, keeping to each folder once so a link back up the tree cannot
+// loop, and sorts the files by relative path, case-insensitively.
+func ListFiles(roots []string) []File {
+	files := []File{}
+	for _, root := range roots {
+		visited := map[string]bool{}
+		walkWorkspaceNames(root, root, visited, func(path, rel string) {
+			files = append(files, File{Path: path, Rel: filepath.ToSlash(rel)})
+		})
+	}
+	sort.SliceStable(files, func(i, j int) bool {
+		a, b := strings.ToLower(files[i].Rel), strings.ToLower(files[j].Rel)
+		if a != b {
+			return a < b
+		}
+		if files[i].Rel != files[j].Rel {
+			return files[i].Rel < files[j].Rel
+		}
+		return files[i].Path < files[j].Path
+	})
+	return files
+}
+
+// walkWorkspaceNames walks one folder of a workspace root, following links
+// to folders and tracking the folders already walked by what they resolve to.
+func walkWorkspaceNames(root, dir string, visited map[string]bool, fn func(path, rel string)) {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || visited[real] {
+		return
+	}
+	visited[real] = true
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
+		rel, rerr := filepath.Rel(root, path)
+		if rerr != nil {
+			rel = path
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			info, err = os.Stat(path)
+			if err != nil {
+				continue
+			}
+		}
+		if Ignored(filepath.ToSlash(rel), info.IsDir()) {
+			continue
+		}
+		if info.IsDir() {
+			walkWorkspaceNames(root, path, visited, fn)
+			continue
+		}
+		if info.Mode().IsRegular() {
+			fn(path, rel)
 		}
 	}
 }

@@ -83,6 +83,13 @@ type referenceFileResult struct {
 	OK   bool   `json:"ok"`
 }
 
+type filesParams struct {
+	Roots []string `json:"roots"`
+}
+type filesResult struct {
+	Files []search.File `json:"files"`
+}
+
 type searchParams struct {
 	Roots     []string `json:"roots"`
 	Query     string   `json:"query"`
