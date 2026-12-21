@@ -45,16 +45,27 @@ type convTag struct {
 }
 
 func newConversation(a *app, key paneKey, path string) *conversation {
+	// A pane makes its conversation while its body runs, where signals may
+	// only be read: the first tag and the initial signal values are set
+	// here rather than through addTag, which activates and bumps.
 	c := &conversation{
 		app:     a,
 		key:     key,
 		path:    path,
-		Active:  ui.NewSignal(""),
-		version: ui.NewSignal(0),
+		version: ui.NewSignal(1),
 		agents:  map[string]*pi.Agent{},
 		Scroll:  ui.NewScrollState(),
 	}
-	c.addTag(c.newAgent(), pi.SessionInfo{}, true, true)
+	c.seq = 1
+	t := &convTag{
+		key:          fmt.Sprintf("tag-%d", c.seq),
+		agent:        c.newAgent(),
+		createdAsNew: true,
+	}
+	c.Active = ui.NewSignal(t.key)
+	c.order = append(c.order, t)
+	c.agents[t.key] = t.agent
+	a.agents[key] = t.agent
 	return c
 }
 

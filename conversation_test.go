@@ -452,3 +452,18 @@ func TestForkSwitchForksSelectedPromptIntoNewTag(t *testing.T) {
 		t.Fatalf("submitted prompt fields = %v", promptFields)
 	}
 }
+
+func TestConversationMadeDuringRenderWritesNoSignal(t *testing.T) {
+	a := newTestApp()
+	delete(a.convs, defaultPaneKey)
+	delete(a.agents, defaultPaneKey)
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if w := tt.OwnedWrites(); len(w) > 0 {
+		t.Errorf("signals written during render at %v", w)
+	}
+	if c := a.primaryConversation(); c == nil || len(c.order) != 1 {
+		t.Fatalf("conversation made during render = %+v", c)
+	}
+}
