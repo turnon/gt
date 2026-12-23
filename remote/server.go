@@ -25,6 +25,7 @@ import (
 	"github.com/turnon/gt/pty"
 
 	"github.com/turnon/gt/search"
+	"github.com/turnon/gt/shellenv"
 )
 
 // Config is what gt's command line decides for a headless server.
@@ -510,7 +511,11 @@ type serverPi struct {
 func (s *serverSession) startPi(p piStartParams) (any, error) {
 	key := fmt.Sprintf("pi-%d", s.nextID.Add(1))
 	cfg := s.srv.cfg
-	client, err := pi.StartRPC(cfg.PiBin, cfg.PiArgs, p.Dir)
+	env, err := shellenv.Run(p.Dir, p.Shell)
+	if err != nil {
+		return nil, err
+	}
+	client, err := pi.StartRPCEnv(cfg.PiBin, cfg.PiArgs, p.Dir, env)
 	if err != nil {
 		return nil, err
 	}
@@ -608,14 +613,22 @@ func (l *serverLSP) close() {
 
 func (s *serverSession) prepareLSP(p lspPrepareParams) (any, error) {
 	language, ok := lsp.LanguageIDForPath(p.Path)
-	if !ok {
+	if !ok || !lsp.SupportsLanguage(language) {
 		return LSPPrepareResult{}, nil
 	}
-	command, args, ok := lsp.ServerCommand(language)
+	root := lsp.ProjectRoot(p.Path, p.Workspace, language)
+	workspace := p.Workspace
+	if workspace == "" {
+		workspace = root
+	}
+	env, err := shellenv.Run(workspace, p.Shell)
+	if err != nil {
+		return nil, err
+	}
+	command, args, ok := lsp.ServerCommandEnv(language, env)
 	if !ok {
 		return LSPPrepareResult{Hint: lsp.ServerHint(language)}, nil
 	}
-	root := lsp.ProjectRoot(p.Path, p.Workspace, language)
 	key := command + "\x00" + root
 	s.mu.Lock()
 	if session := s.lspKeys[key]; session != "" {
@@ -632,6 +645,7 @@ func (s *serverSession) prepareLSP(p lspPrepareParams) (any, error) {
 			Command:       command,
 			Args:          args,
 			Dir:           root,
+			Env:           env,
 			Stderr:        os.Stderr,
 			ClientName:    "gt",
 			ClientVersion: "0.1.0",
@@ -817,7 +831,7 @@ func (t *serverTerm) close() {
 
 func (s *serverSession) startTerm(p termStartParams) (any, error) {
 	id := fmt.Sprintf("term-%d", s.nextID.Add(1))
-	pty, err := pty.StartServerShell(p.Dir, p.Cols, p.Rows)
+	pty, err := pty.StartServerShellWithCommands(p.Dir, p.Shell, p.Cols, p.Rows)
 	if err != nil {
 		return nil, err
 	}

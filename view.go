@@ -179,10 +179,20 @@ func (a *app) view() {
 	a.refreshGitStatus()
 
 	ui.Column().Style(page).Children(func() {
-		a.Header()
 		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+			a.sidebar()
 			ui.Column().Style(mainColumn).Children(func() {
-				a.Body()
+				ui.Show(func() bool { return a.sidebarSection.Get() == sidebarSettings }, func() {
+					a.settingsPage()
+				})
+				ui.Show(func() bool { return a.sidebarSection.Get() != sidebarSettings }, func() {
+					a.Header()
+					ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+						ui.Column().Style(mainColumn).Children(func() {
+							a.Body()
+						})
+					})
+				})
 			})
 		})
 		a.infoDialog()

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/turnon/gt/lsp"
 	"github.com/turnon/gt/remote"
+	"github.com/turnon/gt/shellenv"
 )
 
 // revealTarget is where a definition opens: a position of a file, and the
@@ -54,10 +56,12 @@ func newLanguageServers(a *app) *languageServers {
 // languageServer is one server process, its queue, and the documents the
 // operations open with it.
 type languageServer struct {
-	root     string
-	language string
-	command  string
-	args     []string
+	root      string
+	language  string
+	workspace string
+	shell     string
+	command   string
+	args      []string
 
 	ready chan struct{}
 	stop  chan struct{}
@@ -84,40 +88,65 @@ func (m *languageServers) serverFor(f *editorTab) *languageServer {
 		return m.remoteServerFor(f)
 	}
 	language, ok := lsp.LanguageIDForPath(f.Path)
-	if !ok {
-		return nil
-	}
-	command, args, ok := lsp.ServerCommand(language)
-	if !ok {
-		m.mu.Lock()
-		warned := m.warned[language]
-		m.warned[language] = true
-		m.mu.Unlock()
-		if !warned {
-			m.app.toast(lsp.ServerHint(language))
-		}
+	if !ok || !lsp.SupportsLanguage(language) {
 		return nil
 	}
 	root := lsp.ProjectRoot(f.Path, f.Root, language)
-	key := command + "\x00" + root
+	key := language + "\x00" + root
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s := m.servers[key]; s != nil {
 		return s
 	}
+	workspace := f.Root
+	if workspace == "" {
+		workspace = root
+	}
 	s := &languageServer{
-		root:     root,
-		language: language,
-		command:  command,
-		args:     args,
-		ready:    make(chan struct{}),
-		stop:     make(chan struct{}),
-		wake:     make(chan struct{}, 1),
+		root:      root,
+		language:  language,
+		workspace: workspace,
+		shell:     m.app.workspaceShell(workspace),
+		ready:     make(chan struct{}),
+		stop:      make(chan struct{}),
+		wake:      make(chan struct{}, 1),
 	}
 	m.servers[key] = s
-	go s.run(m.app)
+	go s.run(m.app, m, key)
 	return s
+}
+
+// dropServer forgets a server that could not be resolved or started, so a
+// later file open asks again.
+func (m *languageServers) dropServer(key string, s *languageServer) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	if m.servers[key] == s {
+		delete(m.servers, key)
+	}
+	m.mu.Unlock()
+}
+
+// warnOnce shows a warning once per key.
+func (m *languageServers) warnOnce(key, msg string) {
+	if m == nil || msg == "" {
+		return
+	}
+	m.mu.Lock()
+	warned := m.warned[key]
+	m.warned[key] = true
+	m.mu.Unlock()
+	if warned {
+		return
+	}
+	if m.app != nil {
+		m.app.post(func() { m.app.toast(msg) })
+	} else {
+		fmt.Fprintln(os.Stderr, "gt: "+msg)
+	}
 }
 
 // remoteServerFor finds or makes the client's handle of the remote server
@@ -134,16 +163,13 @@ func (m *languageServers) remoteServerFor(f *editorTab) *languageServer {
 	}
 	m.mu.Unlock()
 
-	res, err := m.app.remote.PrepareLSP(f.Path, f.Root)
+	shell := m.app.workspaceShell(f.Root)
+	res, err := m.app.remote.PrepareLSPWithShell(f.Path, f.Root, shell)
 	if err != nil || !res.OK {
-		if err == nil && res.Hint != "" {
-			m.mu.Lock()
-			warned := m.warned[res.Hint]
-			m.warned[res.Hint] = true
-			m.mu.Unlock()
-			if !warned {
-				m.app.toast(res.Hint)
-			}
+		if err != nil {
+			m.warnOnce("remote-lsp:"+f.Root, err.Error())
+		} else if res.Hint != "" {
+			m.warnOnce("missing:"+res.Hint, res.Hint)
 		}
 		m.mu.Lock()
 		m.remoteNo[f.Path] = true
@@ -168,12 +194,39 @@ func (m *languageServers) remoteServerFor(f *editorTab) *languageServer {
 	return s
 }
 
-// run starts the server, then works through the queue until it stops.
-func (s *languageServer) run(a *app) {
+// run runs the workspace's shell setup, resolves the language server against
+// its environment, starts it, and then works through the queue until it stops.
+func (s *languageServer) run(a *app, m *languageServers, key string) {
+	env, err := shellenv.Run(s.workspace, s.shell)
+	if err != nil {
+		s.mu.Lock()
+		s.err = err
+		s.mu.Unlock()
+		close(s.ready)
+		m.dropServer(key, s)
+		fmt.Fprintf(os.Stderr, "gt: shell setup for %s: %v\n", s.workspace, err)
+		m.warnOnce("shell:"+s.workspace, fmt.Sprintf("Shell setup for %s failed: %v", s.workspace, err))
+		return
+	}
+	command, args, ok := lsp.ServerCommandEnv(s.language, env)
+	if !ok {
+		hint := lsp.ServerHint(s.language)
+		s.mu.Lock()
+		s.err = errors.New(hint)
+		s.mu.Unlock()
+		close(s.ready)
+		m.dropServer(key, s)
+		m.warnOnce("missing:"+s.language, hint)
+		return
+	}
+	s.mu.Lock()
+	s.command, s.args = command, args
+	s.mu.Unlock()
 	client, err := lsp.Start(context.Background(), lsp.Config{
-		Command:       s.command,
-		Args:          s.args,
+		Command:       command,
+		Args:          args,
 		Dir:           s.root,
+		Env:           env,
 		Stderr:        os.Stderr,
 		ClientName:    "gt",
 		ClientVersion: "0.1.0",

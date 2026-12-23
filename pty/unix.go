@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"unsafe"
+
+	"github.com/turnon/gt/shellenv"
 )
 
 // ServerPTY is a shell running in a pseudo-terminal on the server.
@@ -27,6 +29,7 @@ type unixPTY struct {
 	master       *os.File
 	cmd          *exec.Cmd
 	wakeR, wakeW *os.File
+	cleanup      func()
 
 	waitOnce sync.Once
 	code     int
@@ -35,6 +38,13 @@ type unixPTY struct {
 }
 
 func StartServerShell(dir string, cols, rows int) (ServerPTY, error) {
+	return StartServerShellWithCommands(dir, "", cols, rows)
+}
+
+// StartServerShellWithCommands starts the server's shell and runs the
+// workspace's shell commands once during its startup, after the user's own
+// startup files.
+func StartServerShellWithCommands(dir, commands string, cols, rows int) (ServerPTY, error) {
 	if cols <= 0 || rows <= 0 {
 		cols, rows = 80, 24
 	}
@@ -71,7 +81,29 @@ func StartServerShell(dir string, cols, rows int) (ServerPTY, error) {
 	if !hasLang {
 		setEnv("LANG=en_US.UTF-8")
 	}
-	return startUnixPTY(path, []string{"-" + filepath.Base(shell)}, dir, env, cols, rows)
+	setup, err := shellenv.SetupTerminal(path, commands)
+	if err != nil {
+		return nil, err
+	}
+	for _, kv := range setup.Env {
+		if strings.Contains(kv, "=") {
+			setEnv(kv)
+		}
+	}
+	args := []string{"-" + filepath.Base(shell)}
+	if len(setup.Command) > 0 {
+		path = setup.Command[0]
+		args = append([]string(nil), setup.Command...)
+	}
+	p, err := startUnixPTY(path, args, dir, env, cols, rows)
+	if err != nil {
+		if setup.Cleanup != nil {
+			setup.Cleanup()
+		}
+		return nil, err
+	}
+	p.cleanup = setup.Cleanup
+	return p, nil
 }
 
 func startUnixPTY(path string, args []string, dir string, env []string, cols, rows int) (*unixPTY, error) {
@@ -176,6 +208,10 @@ func (p *unixPTY) Close() error {
 	p.wakeW.Close()
 	err := p.master.Close()
 	p.wakeR.Close()
+	if p.cleanup != nil {
+		p.cleanup()
+		p.cleanup = nil
+	}
 	return err
 }
 

@@ -24,6 +24,16 @@ func gtConfigPath() string {
 	return filepath.Join(home, ".gt97", "layout.json")
 }
 
+// gtSettingsPath is ~/.gt97/settings.json, the file that holds gt's own
+// settings, such as each workspace's shell setup commands.
+func gtSettingsPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".gt97", "settings.json")
+}
+
 // gtOpenedPath is ~/.gt97/opened.json, the file that lists what is open in
 // each sub-window by its layout node id.
 func gtOpenedPath() string {

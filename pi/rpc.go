@@ -8,7 +8,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -189,6 +191,13 @@ type Client struct {
 
 // StartRPC launches pi in RPC mode in dir and begins reading its stdout.
 func StartRPC(bin string, args []string, dir string) (*Client, error) {
+	return StartRPCEnv(bin, args, dir, nil)
+}
+
+// StartRPCEnv is StartRPC with an explicit environment, as nil for the
+// process's own. It runs pi with the environment a workspace's shell setup
+// command left behind.
+func StartRPCEnv(bin string, args []string, dir string, env []string) (*Client, error) {
 	c := &Client{
 		pending:  make(map[string]chan *Response),
 		Events:   make(chan Event, 512),
@@ -198,8 +207,18 @@ func StartRPC(bin string, args []string, dir string) (*Client, error) {
 		ReadDone: make(chan struct{}),
 	}
 
-	cmd := exec.Command(bin, args...)
+	binPath := bin
+	if env != nil {
+		binPath = lookPathInEnv(bin, env)
+	}
+	cmd := exec.Command(binPath, args...)
+	if binPath != bin {
+		cmd.Args[0] = bin
+	}
 	cmd.Dir = dir
+	if env != nil {
+		cmd.Env = env
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("open stdin: %w", err)
@@ -221,6 +240,34 @@ func StartRPC(bin string, args []string, dir string) (*Client, error) {
 	go c.readLoop(stdout)
 	go c.waitLoop()
 	return c, nil
+}
+
+// lookPathInEnv finds a command on the PATH of an explicit environment, so
+// a shell setup command that changes PATH changes the pi executable used.
+func lookPathInEnv(name string, env []string) string {
+	if name == "" || strings.ContainsRune(name, '/') || strings.ContainsRune(name, os.PathSeparator) {
+		return name
+	}
+	path := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = v
+		}
+	}
+	if path == "" {
+		return name
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			dir = "."
+		}
+		p := filepath.Join(dir, name)
+		info, err := os.Stat(p)
+		if err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return p
+		}
+	}
+	return name
 }
 
 func (c *Client) waitLoop() {

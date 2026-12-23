@@ -354,8 +354,14 @@ func (rc *Client) handleLSPDiagnostics(raw json.RawMessage) {
 // --- pi --------------------------------------------------------------------
 
 func (rc *Client) StartPi(dir string) (pi.RPCConn, error) {
+	return rc.StartPiWithShell(dir, "")
+}
+
+// StartPiWithShell starts a pi agent on the server after running the
+// workspace's shell setup command there.
+func (rc *Client) StartPiWithShell(dir, shell string) (pi.RPCConn, error) {
 	var res piStartResult
-	if err := rc.conn.call("pi_start", piStartParams{Dir: dir}, &res); err != nil {
+	if err := rc.conn.call("pi_start", piStartParams{Dir: dir, Shell: shell}, &res); err != nil {
 		return nil, err
 	}
 	p := newRemotePiClient(rc, res.Key)
@@ -414,8 +420,14 @@ func (rc *Client) handlePiClosed(raw json.RawMessage) {
 // --- terminals -------------------------------------------------------------
 
 func (rc *Client) NewTerminal(dir string) (*terminal.Terminal, error) {
+	return rc.NewTerminalWithShell(dir, "")
+}
+
+// NewTerminalWithShell starts a terminal on the server after running the
+// workspace's shell setup command there.
+func (rc *Client) NewTerminalWithShell(dir, shell string) (*terminal.Terminal, error) {
 	var res termStartResult
-	if err := rc.conn.call("term_start", termStartParams{Dir: dir}, &res); err != nil {
+	if err := rc.conn.call("term_start", termStartParams{Dir: dir, Shell: shell}, &res); err != nil {
 		return nil, err
 	}
 	tc := newRemoteTermConn(rc, res.ID)

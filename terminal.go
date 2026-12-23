@@ -8,6 +8,8 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/turnon/gt/shellenv"
 )
 
 // termView fills the room a pane gives its terminal, and termErrText wraps
@@ -64,10 +66,23 @@ func (a *app) initTerminals() {
 		// The font matches the panes' other output, and no theme leaves the
 		// terminal the colors of the window's appearance. Shell integration
 		// makes zsh report its working directory and shell status for the tag.
+		setup, err := shellenv.SetupTerminal(shellenv.DefaultShell(), a.workspaceShell(dir))
+		if err != nil {
+			return nil, err
+		}
 		opts := terminal.Options{
 			Dir:              dir,
 			Font:             terminal.Font{Size: 12},
 			ShellIntegration: true,
+		}
+		if len(setup.Env) > 0 {
+			opts.Env = setup.Env
+		}
+		if len(setup.Command) > 0 {
+			opts.Command = setup.Command
+		}
+		if setup.Cleanup != nil {
+			opts.OnExit = func(int) { setup.Cleanup() }
 		}
 		if sink != nil {
 			opts.OnDirChange = sink
@@ -75,7 +90,11 @@ func (a *app) initTerminals() {
 		if statusSink != nil {
 			opts.OnShellStatus = statusSink
 		}
-		return terminal.New(opts)
+		term, err := terminal.New(opts)
+		if err != nil && setup.Cleanup != nil {
+			setup.Cleanup()
+		}
+		return term, err
 	}
 }
 

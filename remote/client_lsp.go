@@ -8,8 +8,14 @@ import (
 // language server process and its document state; the client keeps the
 // editor logic and calls these in the order its queue asks.
 func (rc *Client) PrepareLSP(path, workspace string) (LSPPrepareResult, error) {
+	return rc.PrepareLSPWithShell(path, workspace, "")
+}
+
+// PrepareLSPWithShell prepares a language server on the server after running
+// the workspace's shell setup commands there.
+func (rc *Client) PrepareLSPWithShell(path, workspace, shell string) (LSPPrepareResult, error) {
 	var res LSPPrepareResult
-	err := rc.conn.call("lsp_prepare", lspPrepareParams{Path: path, Workspace: workspace}, &res)
+	err := rc.conn.call("lsp_prepare", lspPrepareParams{Path: path, Workspace: workspace, Shell: shell}, &res)
 	return res, err
 }
 

@@ -4,28 +4,96 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
+
+// SupportsLanguage reports whether a language has a language server gt knows
+// how to start.
+func SupportsLanguage(language string) bool {
+	switch language {
+	case "go", "python":
+		return true
+	}
+	return false
+}
 
 // ServerCommand is the server of a language, when it is on PATH. GT_GOPLS
 // names the gopls to run, and GT_TY the ty.
 func ServerCommand(language string) (string, []string, bool) {
-	var command, env string
+	return ServerCommandEnv(language, nil)
+}
+
+// ServerCommandEnv is ServerCommand with an explicit environment, such as
+// one a workspace's shell setup commands leave behind. Its PATH and GT_GOPLS
+// / GT_TY decide where the server is found.
+func ServerCommandEnv(language string, env []string) (string, []string, bool) {
+	var command, envKey string
 	var args []string
 	switch language {
 	case "go":
-		command, env = "gopls", "GT_GOPLS"
+		command, envKey = "gopls", "GT_GOPLS"
 	case "python":
-		command, env, args = "ty", "GT_TY", []string{"server"}
+		command, envKey, args = "ty", "GT_TY", []string{"server"}
 	default:
 		return "", nil, false
 	}
-	if v := os.Getenv(env); v != "" {
+	if env == nil {
+		if v := os.Getenv(envKey); v != "" {
+			command = v
+		}
+		if _, err := exec.LookPath(command); err != nil {
+			return "", nil, false
+		}
+		return command, args, true
+	}
+	if v := envValue(env, envKey); v != "" {
 		command = v
 	}
-	if _, err := exec.LookPath(command); err != nil {
+	resolved, ok := lookPathInEnv(command, env)
+	if !ok {
 		return "", nil, false
 	}
-	return command, args, true
+	return resolved, args, true
+}
+
+func envValue(env []string, key string) string {
+	for i := len(env) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(env[i], key+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+func lookPathInEnv(command string, env []string) (string, bool) {
+	if command == "" {
+		return "", false
+	}
+	if strings.ContainsRune(command, '/') || strings.ContainsRune(command, os.PathSeparator) {
+		if executable(command) {
+			return command, true
+		}
+		return "", false
+	}
+	path := envValue(env, "PATH")
+	if path == "" {
+		return "", false
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			dir = "."
+		}
+		p := filepath.Join(dir, command)
+		if executable(p) {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+func executable(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
 }
 
 // ServerHint says what to install when a language has no server.

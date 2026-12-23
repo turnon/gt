@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/turnon/gt/lsp"
@@ -103,5 +105,49 @@ func TestGoModuleRoot(t *testing.T) {
 	}
 	if got := lsp.ProjectRoot(file, sub, "go"); got != root {
 		t.Errorf("ProjectRoot above the workspace = %q, want %q", got, root)
+	}
+}
+
+func TestWorkspaceShellRunsBeforeLanguageServer(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	order := filepath.Join(dir, "order")
+	fakeGopls := filepath.Join(dir, "fake-gopls")
+	script := "#!/bin/sh\necho \"gopls:$GT97_LSP_ENV\" >> " + order + "\n"
+	if err := os.WriteFile(fakeGopls, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestSettings(t, settingsConfig{Workspaces: []workspaceSettings{{
+		ID: dir,
+		Shell: `echo shell >> ` + order + "\n" +
+			`export GT97_LSP_ENV=yes` + "\n" +
+			`export GT_GOPLS=` + fakeGopls,
+	}}})
+
+	a := newTestApp()
+	a.languageServers.disabled = false
+	defer a.languageServers.closeAll()
+	file := filepath.Join(dir, "main.go")
+	f := &editorTab{
+		Path:      file,
+		Root:      dir,
+		Truncated: ui.NewSignal(false),
+		loaded:    true,
+	}
+	if s := a.languageServers.serverFor(f); s == nil {
+		t.Fatal("no language server was prepared")
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		data, _ := os.ReadFile(order)
+		if string(data) == "shell\ngopls:yes\n" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("order = %q, want shell setup before the language server", data)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

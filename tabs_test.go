@@ -324,8 +324,8 @@ func TestLayoutPanesShareOneDivider(t *testing.T) {
 	if gap := r.X - (l.X + l.W); gap != 1 {
 		t.Errorf("the panes are %v DIPs apart, want the 1 DIP divider: tree %v, conversation %v", gap, l, r)
 	}
-	if l.X != 0 || r.X+r.W != 980 {
-		t.Errorf("the panes do not reach the window's edges: tree %v, conversation %v", l, r)
+	if l.X != sidebarWidth || r.X+r.W != 980 {
+		t.Errorf("the panes do not fill the area right of the sidebar: tree %v, conversation %v", l, r)
 	}
 	if l.Y != r.Y || l.H != r.H {
 		t.Errorf("side by side panes differ: tree %v, conversation %v", l, r)

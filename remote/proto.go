@@ -132,6 +132,7 @@ type gitEvent struct {
 type lspPrepareParams struct {
 	Path      string `json:"path"`
 	Workspace string `json:"workspace"`
+	Shell     string `json:"shell,omitempty"`
 }
 type LSPPrepareResult struct {
 	OK       bool   `json:"ok"`
@@ -197,7 +198,8 @@ type lspSessionParams struct {
 }
 
 type piStartParams struct {
-	Dir string `json:"dir"`
+	Dir   string `json:"dir"`
+	Shell string `json:"shell,omitempty"`
 }
 type piStartResult struct {
 	Key string `json:"key"`
@@ -234,9 +236,10 @@ type piSessionsResult struct {
 }
 
 type termStartParams struct {
-	Dir  string `json:"dir"`
-	Cols int    `json:"cols"`
-	Rows int    `json:"rows"`
+	Dir   string `json:"dir"`
+	Shell string `json:"shell,omitempty"`
+	Cols  int    `json:"cols"`
+	Rows  int    `json:"rows"`
 }
 type termStartResult struct {
 	ID string `json:"id"`

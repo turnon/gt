@@ -10,6 +10,8 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/egoist/mygo/plugins/terminal"
+
 	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/remote"
 )
@@ -76,7 +78,9 @@ func runRemoteClient(cfg config) error {
 	a.Layout.ConfigPath = configPath
 	a.configuredModels = hello.ConfiguredModels
 	a.modelsConfigPath = ""
-	a.newTerminal = rc.NewTerminal
+	a.newTerminal = func(dir string) (*terminal.Terminal, error) {
+		return rc.NewTerminalWithShell(dir, a.workspaceShell(dir))
+	}
 	if workspaceErr != nil {
 		a.workspaceErr = workspaceErr.Error()
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
 	"github.com/turnon/gt/remote"
+	"github.com/turnon/gt/shellenv"
 
 	"github.com/turnon/gt/git"
 )
@@ -151,6 +152,18 @@ type app struct {
 	autoStart bool
 	closing   bool
 
+	// sidebarSection is the left sidebar's selected view, folder or settings.
+	// shellDrafts hold the settings page's fields, keyed by workspace ID, so
+	// typing keeps its signal across redraws.
+	sidebarSection *ui.Signal[string]
+	shellDrafts    map[string]*ui.Signal[string]
+
+	// settingsFile is ~/.gt97/settings.json, settings its contents, and
+	// settingsErr why they could not be read.
+	settingsFile string
+	settings     settingsConfig
+	settingsErr  string
+
 	// Overlays.
 	infoOpen  *ui.Signal[bool]
 	infoTitle *ui.Signal[string]
@@ -241,6 +254,8 @@ type uiAsk struct {
 
 func newApp(cfg config) *app {
 	configPath := cfg.configFile()
+	settingsFile := gtSettingsPath()
+	settings, settingsErr := loadSettings(settingsFile)
 	a := &app{
 		cfg:                   cfg,
 		backend:               backend.Local{},
@@ -250,6 +265,10 @@ func newApp(cfg config) *app {
 		convs:                 map[paneKey]*conversation{},
 		lists:                 map[*pi.Agent]*ui.ListElement[*pi.Entry, int]{},
 		composers:             map[*pi.Agent]*ui.TextAreaElement{},
+		sidebarSection:        ui.NewSignal(sidebarFolder),
+		shellDrafts:           map[string]*ui.Signal[string]{},
+		settingsFile:          settingsFile,
+		settings:              settings,
 		infoOpen:              ui.NewSignal(false),
 		infoTitle:             ui.NewSignal(""),
 		infoBody:              ui.NewSignal(""),
@@ -285,6 +304,9 @@ func newApp(cfg config) *app {
 		gitStatus:             ui.NewSignalFunc[map[string]git.Change](map[string]git.Change{}, nil),
 		watches:               map[string]*workspaceWatch{},
 		pending:               ui.NewSignal[*uiAsk](nil),
+	}
+	if settingsErr != nil {
+		a.settingsErr = settingsErr.Error()
 	}
 	if cwd, err := os.Getwd(); err == nil {
 		a.defaultPath = cwd
@@ -355,10 +377,21 @@ func newApp(cfg config) *app {
 // startPi opens the conversation of a workspace folder: a local pi child
 // process, or an agent on the remote server.
 func (a *app) startPi(dir string) (pi.RPCConn, error) {
+	shell := a.workspaceShell(dir)
 	if a.remote != nil {
-		return a.remote.StartPi(dir)
+		return a.remote.StartPiWithShell(dir, shell)
 	}
-	return pi.StartRPC(a.cfg.piBin, a.cfg.piArgs, dir)
+	env, err := shellenv.Run(dir, shell)
+	if err != nil {
+		return nil, err
+	}
+	return pi.StartRPCEnv(a.cfg.piBin, a.cfg.piArgs, dir, env)
+}
+
+// workspaceShell returns the shell setup commands configured for a
+// workspace folder.
+func (a *app) workspaceShell(dir string) string {
+	return a.settings.shell(dir)
 }
 
 // convAt returns the conversation of one conversation pane, making it on
