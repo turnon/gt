@@ -379,16 +379,23 @@ func (a *app) editorBody(key paneKey) {
 // activeTreeRoots is the tab's workspace root, or every root when no tab
 // is open.
 func (a *app) activeTreeRoots() []*fileNode {
-	tabs := a.Tabs.Get()
-	roots := a.workspaceRoots.Get()
+	return activeTreeRootsOf(a.Tabs.Get(), a.ActiveTab.Get(), a.workspaceRoots.Get())
+}
+
+// activeTreeRootsPeek is activeTreeRoots without reading the signals
+// reactively, for callbacks and menus that run outside the view's bindings.
+func (a *app) activeTreeRootsPeek() []*fileNode {
+	return activeTreeRootsOf(a.Tabs.Peek(), a.ActiveTab.Peek(), a.workspaceRoots.Peek())
+}
+
+func activeTreeRootsOf(tabs []layout.Tab, active int, roots []*fileNode) []*fileNode {
 	if len(tabs) == 0 {
 		return roots
 	}
-	i := a.ActiveTab.Get()
-	if i < 0 || i >= len(tabs) {
+	if active < 0 || active >= len(tabs) {
 		return nil
 	}
-	path := tabs[i].Workspace
+	path := tabs[active].Workspace
 	for _, root := range roots {
 		if root.Path == path {
 			return []*fileNode{root}
@@ -448,11 +455,12 @@ func (a *app) workspaceRow(n *fileNode, r ui.TreeRow) {
 			a.loadDir(n)
 		}
 	})
+	r.Element().PopoverMenu(a.treePathMenu(n.Path, a.treeRelativePath(n.Path)))
 	switch {
 	case n.Root:
-		ui.Text(n.Name).Style(workspaceRoot, s.MinWidth(0.01)).Tooltip(n.Path)
+		ui.Text(n.Name).Style(workspaceRoot, s.MinWidth(0.01))
 	case n.Dir:
-		ui.Text(n.Name).Style(workspaceDir, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.Text)).Tooltip(n.Path)
+		ui.Text(n.Name).Style(workspaceDir, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.Text))
 	default:
 		r.Element().OnPointer(func(ev ui.PointerEvent) {
 			// A click on the file already chosen changes no signal, so the
@@ -463,7 +471,7 @@ func (a *app) workspaceRow(n *fileNode, r ui.TreeRow) {
 				a.openEditorFile(n.Path)
 			}
 		})
-		ui.Text(n.Name).Style(workspaceFile, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.TextMuted)).Tooltip(n.Path)
+		ui.Text(n.Name).Style(workspaceFile, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.TextMuted))
 	}
 }
 

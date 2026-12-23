@@ -345,3 +345,84 @@ func TestTreeFileListSearchesFilesByName(t *testing.T) {
 		t.Errorf("editor buffer = %q", tab.State.Buffer.String())
 	}
 }
+
+// Right-clicking an entry in the file tree, the file list, or the search
+// results offers Copy Path and Copy Relative Path, and the two put the
+// entry's absolute and workspace-relative paths on the clipboard.
+func TestTreeEntryContextMenuCopiesPaths(t *testing.T) {
+	a, tt, dir := treeSearchApp(t, map[string]string{
+		"main.go":     "package main\n// needle\n",
+		"sub/note.go": "package sub\n// needle\n",
+	})
+	if !waitFrames(t, tt, func() bool { return tt.HasText("main.go") && tt.HasText("sub") }) {
+		t.Fatalf("the tree did not show the workspace: %q", tt.Texts())
+	}
+
+	copyFrom := func(target, item, want string) {
+		t.Helper()
+		if err := tt.RightClick(target); err != nil {
+			t.Fatalf("right-click %q: %v", target, err)
+		}
+		settle(tt)
+		if tt.SystemMenu() != nil || tt.Menu() != nil {
+			t.Fatalf("%q menu is the system's, want one drawn in the window", target)
+		}
+		for _, label := range []string{"Copy Path", "Copy Relative Path"} {
+			if !tt.HasExactText(label) {
+				t.Fatalf("%q menu missing %q: %q", target, label, tt.Texts())
+			}
+		}
+		if err := tt.Click(item); err != nil {
+			t.Fatalf("choosing %q for %q: %v", item, target, err)
+		}
+		settle(tt)
+		if got := tt.Clipboard(); got != want {
+			t.Errorf("%q %s on %q = %q, want %q", target, item, target, got, want)
+		}
+	}
+
+	// The folder tree: a folder, and a file inside it.
+	copyFrom("sub", "Copy Path", filepath.Join(dir, "sub"))
+	a.filesExpanded.Add(filepath.Join(dir, "sub"))
+	tt.Frame()
+	if !waitFrames(t, tt, func() bool { return tt.HasText("note.go") }) {
+		t.Fatalf("the folder did not open: %q", tt.Texts())
+	}
+	copyFrom("note.go", "Copy Path", filepath.Join(dir, "sub", "note.go"))
+	copyFrom("note.go", "Copy Relative Path", "sub/note.go")
+
+	// The file list.
+	if err := tt.Click("File list"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Search files"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("note")
+	if !waitFrames(t, tt, func() bool { return tt.HasText("sub/note.go") }) {
+		t.Fatalf("file list results missing: %q", tt.Texts())
+	}
+	copyFrom("sub/note.go", "Copy Path", filepath.Join(dir, "sub", "note.go"))
+	copyFrom("sub/note.go", "Copy Relative Path", "sub/note.go")
+
+	// The search results, on a file's heading only, not on a match.
+	if err := tt.Click("Search and replace"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	key := paneKey{Tab: a.Tabs.Peek()[0].ID, Cell: "tree"}
+	a.treeStateAt(key).query.Set("needle")
+	if !waitFrames(t, tt, func() bool { return tt.HasText("2 matches in 2 files") }) {
+		t.Fatalf("search results missing: %q", tt.Texts())
+	}
+	copyFrom("sub/note.go", "Copy Relative Path", "sub/note.go")
+	_ = tt.RightClick("sub/note.go:2")
+	tt.Frame()
+	if tt.HasExactText("Copy Path") || tt.HasExactText("Copy Relative Path") {
+		t.Error("a matched line opened the path context menu")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}

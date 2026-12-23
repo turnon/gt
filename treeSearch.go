@@ -195,7 +195,8 @@ func (a *app) treeListBody(key paneKey, st *treePane) {
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
 				ui.For(func() []search.File { return filter.Get().files }, func(f search.File) string { return f.Path }, func(f search.File) {
-					ui.Button("").Style(pickRow, s.Padding(3, 6)).Label(f.Rel).Tooltip(f.Path).Children(func() {
+					ui.Button("").Style(pickRow, s.Padding(3, 6)).Label(f.Rel).
+						PopoverMenu(a.treePathMenu(f.Path, f.Rel)).Children(func() {
 						ui.Spans(func() []ui.Span {
 							return highlightFileSpans(f, st.listQuery.Get(), search.Options{Regex: st.listRegex.Get()})
 						}).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
@@ -218,6 +219,44 @@ func highlightFileSpans(f search.File, query string, opts search.Options) []ui.S
 		return spans
 	}
 	return append([]ui.Span{{Text: prefix}}, spans...)
+}
+
+// treePathMenu is the context menu of a tree pane entry: copying its
+// absolute path or its path relative to the workspace root.
+func (a *app) treePathMenu(path, rel string) func(*ui.Menu) {
+	return func(m *ui.Menu) {
+		m.Style(s.Radius(0))
+		m.Item("Copy Path").OnClick(func() { a.copyText(path) })
+		m.Item("Copy Relative Path").OnClick(func() { a.copyText(rel) })
+	}
+}
+
+// copyText puts text on the window's clipboard.
+func (a *app) copyText(text string) {
+	if a.c != nil {
+		a.c.WriteClipboard(text)
+	}
+}
+
+// treeRelativePath is path relative to the workspace root that holds it,
+// slashed as the file list and search results show their paths.
+func (a *app) treeRelativePath(path string) string {
+	bestLen := -1
+	best := ""
+	for _, root := range a.activeTreeRootsPeek() {
+		rel, err := filepath.Rel(root.Path, path)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		if len(root.Path) > bestLen {
+			bestLen = len(root.Path)
+			best = filepath.ToSlash(rel)
+		}
+	}
+	if bestLen < 0 {
+		return filepath.ToSlash(path)
+	}
+	return best
 }
 
 // treeFileFilter is the files a file list search found, or why its regular
@@ -346,7 +385,8 @@ func (a *app) treeSearchBody(key paneKey, st *treePane) {
 									return chevronDownIcon
 								}).Style(s.Width(12), s.Height(12))
 							})
-							ui.Text(g.Rel).Style(s.FontSize(12), s.FontWeight(s.Bold), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1)).Tooltip(g.Path)
+							ui.Text(g.Rel).Style(s.FontSize(12), s.FontWeight(s.Bold), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1)).
+								PopoverMenu(a.treePathMenu(g.Path, g.Rel))
 							ui.Text(strconv.Itoa(len(g.Matches))).Style(small, s.NoShrink(true))
 						})
 						ui.Show(func() bool { return !st.collapsed.Has(g.Path) }, func() {
