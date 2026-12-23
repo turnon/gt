@@ -18,7 +18,7 @@ var (
 	pane             = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Background(s.Palette.Background))
 	layoutHost       = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
 	focusedPaneStyle = s.Of(s.Direction(s.Vertical), s.Position(s.Absolute), s.Left(focusInset), s.Right(focusInset), s.Top(focusInset), s.Bottom(focusInset), s.MinWidth(0), s.MinHeight(0), s.ZIndex(1), s.Background(s.Palette.Background), s.BorderWidth(0, 1, 1, 1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.RGBA(0, 0, 0, 0.28)}))
-	paneMenuButton   = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.AlignSelf(s.Center))
+	paneMenuButton   = s.Of(s.FontSize(12), s.Padding(1, 4), s.MarginRight(4), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Accent)), s.AlignSelf(s.Center))
 	mainEmpty        = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
 	emptyHead        = s.Of(s.FontSize(13), s.MaxLines(1))
 	emptySub         = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
