@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -142,18 +143,73 @@ func TestRobotPageHidesEmptyNewSessionPlaceholder(t *testing.T) {
 		t.Fatalf("robot page does not show its empty state: %q", tt.Texts())
 	}
 
-	// Once the session runs it is listed, even before any prompt row shows.
+	// Running with no message is still blank.
 	g := testAgent(a)
 	g.Busy.Set(true)
 	settle(tt)
-	if !tt.HasText("New session") || !tt.HasText("Streaming") {
-		t.Fatalf("running session is not listed: %q", tt.Texts())
+	if tt.HasText("New session") {
+		t.Fatalf("robot page lists a session with no message: %q", tt.Texts())
 	}
-	g.Busy.Set(false)
-	g.Done.Set(true)
+
+	// The first message makes it appear.
+	g.Entries.Set([]*pi.Entry{{
+		ID: 1, Kind: pi.EntryUser, At: time.Now(),
+		Text: ui.NewSignal("First prompt"), Done: ui.NewSignal(true),
+	}})
 	settle(tt)
-	if !tt.HasText("New session") || !tt.HasText("Done") {
-		t.Fatalf("settled session is no longer listed: %q", tt.Texts())
+	if !tt.HasText("First prompt") || !tt.HasText("Streaming") {
+		t.Fatalf("session with a message is not listed: %q", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
+
+func TestRobotPageSortsByLastMessageTimeDesc(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	base := time.Now().Add(-3 * time.Hour)
+
+	oldest := c.CurrentAgent()
+	oldest.Entries.Set([]*pi.Entry{{
+		ID: 1, Kind: pi.EntryUser, At: base,
+		Text: ui.NewSignal("Oldest prompt"), Done: ui.NewSignal(true),
+	}})
+	newest := c.newAgent()
+	newest.Entries.Set([]*pi.Entry{{
+		ID: 1, Kind: pi.EntryUser, At: base.Add(2 * time.Hour),
+		Text: ui.NewSignal("Newest prompt"), Done: ui.NewSignal(true),
+	}})
+	middle := c.newAgent()
+	middle.Entries.Set([]*pi.Entry{{
+		ID: 1, Kind: pi.EntryUser, At: base.Add(time.Hour),
+		Text: ui.NewSignal("Middle prompt"), Done: ui.NewSignal(true),
+	}})
+	c.addTag(newest, pi.SessionInfo{}, true, false)
+	c.addTag(middle, pi.SessionInfo{}, true, false)
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if err := tt.Click("Robot"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+
+	newestRect, ok := tt.Find("Newest prompt")
+	if !ok {
+		t.Fatalf("newest session is missing: %q", tt.Texts())
+	}
+	middleRect, ok := tt.Find("Middle prompt")
+	if !ok {
+		t.Fatalf("middle session is missing: %q", tt.Texts())
+	}
+	oldestRect, ok := tt.Find("Oldest prompt")
+	if !ok {
+		t.Fatalf("oldest session is missing: %q", tt.Texts())
+	}
+	if !(newestRect.Y < middleRect.Y && middleRect.Y < oldestRect.Y) {
+		t.Fatalf("sessions are not sorted newest first: newest %v, middle %v, oldest %v",
+			newestRect.Y, middleRect.Y, oldestRect.Y)
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once at %v", u)

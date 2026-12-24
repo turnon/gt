@@ -27,6 +27,9 @@ const (
 type Entry struct {
 	ID   int
 	Kind EntryKind
+	// At is when this row arrived: the message time for loaded history, or
+	// now for a live row.
+	At time.Time
 
 	Text *ui.Signal[string]
 	Done *ui.Signal[bool]
@@ -98,6 +101,7 @@ func (g *Agent) newEntry(kind EntryKind) *Entry {
 	e := &Entry{
 		ID:       g.next,
 		Kind:     kind,
+		At:       time.Now(),
 		Text:     ui.NewSignal(""),
 		Done:     ui.NewSignal(true),
 		Failed:   ui.NewSignal(false),

@@ -508,16 +508,41 @@ func (g *Agent) currentTagInfoPeek() SessionInfo {
 	return info
 }
 
+// isConversationEntry reports whether a row is part of the conversation's
+// messages and runs, rather than a notice or error about them.
+func isConversationEntry(kind EntryKind) bool {
+	switch kind {
+	case EntryUser, EntryAssistant, EntryThinking, EntryTool, EntryCommand:
+		return true
+	}
+	return false
+}
+
 // HasConversation reports whether anything has been said or run in this
 // agent's conversation yet, ignoring connection notices.
 func (g *Agent) HasConversation() bool {
 	for _, e := range g.Entries.Peek() {
-		switch e.Kind {
-		case EntryUser, EntryAssistant, EntryThinking, EntryTool, EntryCommand:
+		if isConversationEntry(e.Kind) {
 			return true
 		}
 	}
 	return false
+}
+
+// LastMessageTime is the time of the latest conversation message this agent
+// shows, or zero when it has no message yet.
+func (g *Agent) LastMessageTime() time.Time {
+	entries := g.Entries.Get()
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		if !isConversationEntry(e.Kind) {
+			continue
+		}
+		if !e.At.IsZero() {
+			return e.At
+		}
+	}
+	return time.Time{}
 }
 
 // TagInfo is this agent's current session as the conversation's tag shows it,
@@ -1037,11 +1062,21 @@ func (g *Agent) renderHistory(items []any) {
 		if msg.Usage != nil {
 			g.sessionReasoning += msg.Usage.Reasoning
 		}
+		at := time.Time{}
+		if msg.Timestamp > 0 {
+			at = time.UnixMilli(int64(msg.Timestamp))
+		}
+		stamp := func(e *Entry) *Entry {
+			if !at.IsZero() {
+				e.At = at
+			}
+			return e
+		}
 
 		switch msg.Role {
 		case "user":
 			if text := strings.TrimSpace(msg.Text()); text != "" {
-				e := g.newEntry(EntryUser)
+				e := stamp(g.newEntry(EntryUser))
 				e.Text.Set(text)
 				g.appendEntry(e)
 			}
@@ -1053,7 +1088,7 @@ func (g *Agent) renderHistory(items []any) {
 					if block.Thinking == "" {
 						continue
 					}
-					e := g.newEntry(EntryThinking)
+					e := stamp(g.newEntry(EntryThinking))
 					e.Text.Set(block.Thinking)
 					e.Done.Set(true)
 					g.appendEntry(e)
@@ -1062,13 +1097,13 @@ func (g *Agent) renderHistory(items []any) {
 					if strings.TrimSpace(block.Text) == "" {
 						continue
 					}
-					e := g.newEntry(EntryAssistant)
+					e := stamp(g.newEntry(EntryAssistant))
 					e.Text.Set(block.Text)
 					e.Done.Set(true)
 					g.appendEntry(e)
 
 				case "toolCall":
-					e := g.toolEntry(block.ID)
+					e := stamp(g.toolEntry(block.ID))
 					e.Name = block.Name
 					e.Args = strings.TrimSpace(formatArgs(block.Arguments))
 					e.Done.Set(true)
@@ -1079,7 +1114,7 @@ func (g *Agent) renderHistory(items []any) {
 		case "toolResult":
 			e := g.toolEntries[msg.ToolCallID]
 			if e == nil {
-				e = g.newEntry(EntryTool)
+				e = stamp(g.newEntry(EntryTool))
 				e.Name = msg.ToolName
 				g.appendEntry(e)
 			}
@@ -1090,7 +1125,7 @@ func (g *Agent) renderHistory(items []any) {
 			e.Done.Set(true)
 
 		case "bashExecution":
-			e := g.newEntry(EntryCommand)
+			e := stamp(g.newEntry(EntryCommand))
 			e.Name = "bash"
 			e.Args = msg.Command
 			if msg.Output != "" {

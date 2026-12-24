@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,6 +17,7 @@ type robotSession struct {
 	Agent     *pi.Agent
 	Prompt    string
 	Workspace string
+	Modified  time.Time
 	Streaming bool
 	Done      bool
 }
@@ -74,24 +76,29 @@ func (a *app) robotSessions() []robotSession {
 		c.version.Get()
 		for _, t := range c.order {
 			info := c.tagInfo(t)
-			streaming := t.agent.Busy.Get()
-			done := t.agent.Done.Get()
-			// An untouched placeholder tag is where a session will start, not
-			// a session yet; hide it until it has a conversation, a name, or
-			// has actually run.
-			if c.emptyNew(t) && !streaming && !done {
+			// A session with no message yet is still blank: hide it until it
+			// has something to show.
+			if !t.agent.HasConversation() && info.FirstMessage == "" && info.LastMessage == "" {
 				continue
+			}
+			modified := info.Modified
+			if at := t.agent.LastMessageTime(); at.After(modified) {
+				modified = at
 			}
 			sessions = append(sessions, robotSession{
 				Key:       fmt.Sprintf("%d:%s:%s", key.Tab, key.Cell, t.key),
 				Agent:     t.agent,
 				Prompt:    pi.SessionPrompt(info),
 				Workspace: c.path,
-				Streaming: streaming,
-				Done:      done,
+				Modified:  modified,
+				Streaming: t.agent.Busy.Get(),
+				Done:      t.agent.Done.Get(),
 			})
 		}
 	}
+	sort.SliceStable(sessions, func(i, j int) bool {
+		return sessions[i].Modified.After(sessions[j].Modified)
+	})
 	return sessions
 }
 
@@ -113,8 +120,6 @@ func (a *app) robotPage() {
 	sessions := ui.NewMemoFunc(a.robotSessions, robotSessionEqual)
 	ui.Column().Style(robotPage).Label("Sessions").Children(func() {
 		ui.Text("Sessions").Style(dialogTitle)
-		ui.Text("Every conversation session in this window, including those running in the background.").Style(small)
-		ui.Divider()
 		ui.Show(func() bool { return len(sessions.Get()) == 0 }, func() {
 			ui.Text("No sessions yet.").Style(small)
 		})
