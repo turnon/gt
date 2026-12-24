@@ -534,7 +534,7 @@ func TestStatusThinkingChipOpensMenuAndPicks(t *testing.T) {
 	if tt.HasText("low") {
 		t.Errorf("menu still open: %q", tt.Texts())
 	}
-	if !tt.HasText("thinking: high") {
+	if !tt.HasText("high") {
 		t.Errorf("composer does not show the level: %q", tt.Texts())
 	}
 }

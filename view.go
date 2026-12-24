@@ -817,7 +817,7 @@ func (a *app) modelSelector(g *pi.Agent) {
 func (a *app) thinkingSelector(g *pi.Agent) {
 	ui.Button(func() string {
 		if t := g.Thinking.Get(); t != "" {
-			return "thinking: " + t
+			return t
 		}
 		return "thinking"
 	}).Style(statusChip).Label("Thinking").Tooltip("Thinking level (⌘⇧M)").OnClick(g.ShowThinkingSheet)
