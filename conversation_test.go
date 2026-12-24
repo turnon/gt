@@ -574,3 +574,38 @@ func TestRestoringClosedBusySessionReclaimsLiveAgent(t *testing.T) {
 		t.Fatalf("restored agent still closing=%v retiring=%+v", g.Closing, a.retiring)
 	}
 }
+
+func TestSessionListClosesWhenAnotherSessionTagIsClicked(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	first := c.CurrentAgent()
+	mockSessionAgent(first)
+	one := pi.SessionInfo{Path: "/tmp/old1.jsonl", ID: "old1", FirstMessage: "First conversation", Modified: time.Now(), Messages: 1}
+	two := pi.SessionInfo{Path: "/tmp/old2.jsonl", ID: "old2", FirstMessage: "Second conversation", Modified: time.Now(), Messages: 1}
+	first.Sessions.Set([]pi.SessionInfo{one, two})
+	c.OpenSession(one)
+	c.OpenSession(two)
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if err := tt.Click("Session"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasText("Switch session") {
+		t.Fatalf("session list did not open: %q", tt.Texts())
+	}
+	if err := tt.Click("First conversation"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if c.CurrentAgent() != first {
+		t.Fatal("clicking the first tag did not show its agent")
+	}
+	if tt.HasText("Switch session") {
+		t.Fatalf("session list stayed open after clicking another tag: %q", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}

@@ -163,8 +163,18 @@ func (c *conversation) ActivateSessionTag(key string) {
 	if _, ok := c.agents[key]; !ok {
 		return
 	}
+	c.dismissSessionSheet()
 	c.activateTag(key)
 	c.app.saveOpened()
+}
+
+// dismissSessionSheet closes this pane's session menu, as a press on one of
+// its header tags would: the tag sits inside the menu's anchor, so the
+// popover does not see the press as outside and would otherwise stay open.
+func (c *conversation) dismissSessionSheet() {
+	if sh := c.app.sheets[c.key]; sh != nil && sh.session.Peek() {
+		sh.session.Set(false)
+	}
 }
 
 func (c *conversation) activateTag(key string) {
@@ -490,6 +500,7 @@ func (c *conversation) closeSessionTags(remove func(key string) bool) {
 	if len(removed) == 0 {
 		return
 	}
+	c.dismissSessionSheet()
 	activeKey := c.Active.Peek()
 	activeRemoved := false
 	for _, t := range removed {
