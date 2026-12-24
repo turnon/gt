@@ -900,3 +900,38 @@ func TestConversationSessionTagsScrollSidewaysWithScrollBar(t *testing.T) {
 		t.Errorf("signals read once at %v", u)
 	}
 }
+
+func TestSessionListHighlightsOpenSessionState(t *testing.T) {
+	a := newTestApp()
+	g := testAgent(a)
+	c := a.primaryConversation()
+	mockSessionAgent(g)
+	s := pi.SessionInfo{Path: "/tmp/state.jsonl", ID: "state", Name: "State session", Modified: time.Now(), Messages: 1}
+	g.Sessions.Set([]pi.SessionInfo{s})
+	c.OpenSession(s)
+	g.SessionID.Set(s.ID)
+	g.SessionPath.Set(s.Path)
+
+	if streaming, done := a.sessionAgentState(s); streaming || done {
+		t.Fatalf("idle session state = streaming %v, done %v", streaming, done)
+	}
+	g.HandleEvent(pi.Event{Type: "agent_start"})
+	if streaming, done := a.sessionAgentState(s); !streaming || done {
+		t.Fatalf("streaming session state = streaming %v, done %v", streaming, done)
+	}
+	g.HandleEvent(pi.Event{Type: "agent_settled"})
+	if streaming, done := a.sessionAgentState(s); streaming || !done {
+		t.Fatalf("settled session state = streaming %v, done %v", streaming, done)
+	}
+
+	// Closing a busy tag keeps its session highlighted until the run settles.
+	g.HandleEvent(pi.Event{Type: "agent_start"})
+	c.CloseSessionTag(c.order[0].key)
+	if streaming, done := a.sessionAgentState(s); !streaming || done {
+		t.Fatalf("retiring session state = streaming %v, done %v", streaming, done)
+	}
+	g.HandleEvent(pi.Event{Type: "agent_settled"})
+	if streaming, done := a.sessionAgentState(s); streaming || done {
+		t.Fatalf("shut down session state = streaming %v, done %v", streaming, done)
+	}
+}

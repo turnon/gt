@@ -64,6 +64,10 @@ type app struct {
 	// convs are the conversation panes' tags: each tag owns one of the
 	// agents, and switching a tag switches which agent its pane shows.
 	convs map[paneKey]*conversation
+	// retiring are agents whose tags closed while a run was in progress:
+	// they keep running until the run settles, then pi shuts down. Their
+	// session info stays listed in the session menu with its status dot.
+	retiring map[*pi.Agent]pi.SessionInfo
 
 	// lists and composers are the conversation views of each agent: the
 	// transcript list commands scroll, and the field shortcuts focus.
@@ -263,6 +267,7 @@ func newApp(cfg config) *app {
 		md:                    markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
 		agents:                map[paneKey]*pi.Agent{},
 		convs:                 map[paneKey]*conversation{},
+		retiring:              map[*pi.Agent]pi.SessionInfo{},
 		lists:                 map[*pi.Agent]*ui.ListElement[*pi.Entry, int]{},
 		composers:             map[*pi.Agent]*ui.TextAreaElement{},
 		sidebarSection:        ui.NewSignal(sidebarFolder),
@@ -656,25 +661,45 @@ func (a *app) stopAgent(key paneKey) {
 	delete(a.sheets, key)
 	if c != nil {
 		for _, t := range c.order {
-			a.releaseAgent(t.agent)
+			a.releaseAgent(t.agent, c.tagInfo(t))
 		}
 		return
 	}
 	if g != nil {
-		a.releaseAgent(g)
+		a.releaseAgent(g, g.TagInfoPeek())
 	}
 }
 
+// reclaimAgent returns a retiring agent still running session s, cancelling
+// its deferred close so a reopened tag gets its live stream and transcript
+// back instead of starting a second pi on the same session.
+func (a *app) reclaimAgent(s pi.SessionInfo) *pi.Agent {
+	for g, info := range a.retiring {
+		if !pi.SameSession(info, s) {
+			continue
+		}
+		if g.Reopen() {
+			delete(a.retiring, g)
+			return g
+		}
+		delete(a.retiring, g)
+	}
+	return nil
+}
+
 // releaseAgent forgets one tag's agent and closes its pi process off the
-// main thread, leaving the pane and its other tags running.
-func (a *app) releaseAgent(g *pi.Agent) {
+// main thread, leaving the pane and its other tags running. A run in
+// progress finishes and settles before pi is closed, so its reply and the
+// session write are not cut short.
+func (a *app) releaseAgent(g *pi.Agent, info pi.SessionInfo) {
 	delete(a.lists, g)
 	delete(a.composers, g)
 	if a.sheetAgent == g {
 		a.sheetAgent = nil
 	}
-	g.Closing = true
-	go g.Shutdown()
+	if g.ShutdownWhenSettled() {
+		a.retiring[g] = info
+	}
 }
 
 // closeTabProcesses stops the agents, terminals, and tree panes of a tab
@@ -745,7 +770,8 @@ func (a *app) PiCommand() (string, []string) { return a.cfg.piBin, a.cfg.piArgs 
 // ListSessions lists the saved sessions of a workspace, on the server for a
 // remote window.
 // SessionsChanged saves opened.json after an agent's session changed.
-func (a *app) SessionsChanged() { a.saveOpened() }
+func (a *app) SessionsChanged()         { a.saveOpened() }
+func (a *app) AgentSettled(g *pi.Agent) { delete(a.retiring, g) }
 
 func (a *app) ListSessions(cwd string) []pi.SessionInfo {
 	if a.remote != nil {
@@ -974,6 +1000,13 @@ func (a *app) shutdown() {
 				t.agent.Closing = true
 				list = append(list, t.agent)
 			}
+		}
+	}
+	for g := range a.retiring {
+		if g != nil && !seen[g] {
+			seen[g] = true
+			g.Closing = true
+			list = append(list, g)
 		}
 	}
 	var wg sync.WaitGroup

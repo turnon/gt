@@ -467,3 +467,110 @@ func TestConversationMadeDuringRenderWritesNoSignal(t *testing.T) {
 		t.Fatalf("conversation made during render = %+v", c)
 	}
 }
+
+func TestClosingBusySessionTagWaitsForSettle(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	first := c.CurrentAgent()
+	mockSessionAgent(first)
+
+	old := pi.SessionInfo{Path: "/tmp/old.jsonl", ID: "old", FirstMessage: "Old", Modified: time.Now(), Messages: 1}
+	c.OpenSession(old)
+	c.NewSession()
+	second := c.CurrentAgent()
+	key := c.order[1].key
+
+	second.HandleEvent(pi.Event{Type: "agent_start"})
+	c.CloseSessionTag(key)
+	if len(c.order) != 1 || c.order[0].agent != first {
+		t.Fatalf("closing busy tag left tags %+v", c.order)
+	}
+	if second.Closing {
+		t.Fatal("closing a busy tag shut its pi down before the run settled")
+	}
+	if _, ok := a.retiring[second]; !ok {
+		t.Fatal("busy closed tag is not tracked as retiring")
+	}
+
+	second.HandleEvent(pi.Event{Type: "agent_settled"})
+	if !second.Closing {
+		t.Fatal("settled retiring tag did not start pi shutdown")
+	}
+	if _, ok := a.retiring[second]; ok {
+		t.Fatal("settled retiring tag is still tracked")
+	}
+}
+
+func TestReopeningClosedBusySessionReclaimsLiveAgent(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	g := c.CurrentAgent()
+	mockSessionAgent(g)
+	s := pi.SessionInfo{Path: "/tmp/live.jsonl", ID: "live", FirstMessage: "Live", Modified: time.Now(), Messages: 1}
+	g.Sessions.Set([]pi.SessionInfo{s})
+	c.OpenSession(s)
+	g.SessionID.Set(s.ID)
+	g.SessionPath.Set(s.Path)
+
+	g.HandleEvent(pi.Event{Type: "agent_start"})
+	g.HandleEvent(pi.Event{Type: "message_start", Message: raw(map[string]any{"role": "assistant"})})
+	g.HandleEvent(pi.Event{Type: "message_update", AssistantMessageEvt: &pi.AssistantMessageEvent{Type: "text_start", ContentIndex: 0}})
+	g.HandleEvent(pi.Event{Type: "message_update", AssistantMessageEvt: &pi.AssistantMessageEvent{Type: "text_delta", ContentIndex: 0, Delta: "first "}})
+
+	c.CloseSessionTag(c.order[0].key)
+	if _, ok := a.retiring[g]; !ok {
+		t.Fatal("closing the busy tag did not leave its agent retiring")
+	}
+
+	c.OpenSession(s)
+	if c.CurrentAgent() != g {
+		t.Fatal("reopening the running session started a second pi instead of reclaiming the agent")
+	}
+	if len(c.order) != 1 || c.order[0].key != c.Active.Peek() {
+		t.Fatalf("reopened tags = %+v, active %q", c.order, c.Active.Peek())
+	}
+	if g.Closing {
+		t.Fatal("reclaimed agent is still closing")
+	}
+	if _, ok := a.retiring[g]; ok {
+		t.Fatal("reclaimed agent is still retiring")
+	}
+
+	g.HandleEvent(pi.Event{Type: "message_update", AssistantMessageEvt: &pi.AssistantMessageEvent{Type: "text_delta", ContentIndex: 0, Delta: "second"}})
+	var text string
+	for _, e := range g.Entries.Peek() {
+		if e.Kind == pi.EntryAssistant {
+			text = e.Text.Peek()
+		}
+	}
+	if text != "first second" {
+		t.Fatalf("stream after reopening = %q, want %q", text, "first second")
+	}
+}
+
+func TestRestoringClosedBusySessionReclaimsLiveAgent(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	g := c.CurrentAgent()
+	mockSessionAgent(g)
+	s := pi.SessionInfo{Path: "/tmp/live-restore.jsonl", ID: "live-restore", FirstMessage: "Live", Modified: time.Now(), Messages: 1}
+	g.Sessions.Set([]pi.SessionInfo{s})
+	c.OpenSession(s)
+	g.SessionID.Set(s.ID)
+	g.SessionPath.Set(s.Path)
+
+	g.HandleEvent(pi.Event{Type: "agent_start"})
+	c.CloseSessionTag(c.order[0].key)
+
+	c2 := newConversation(a, paneKey{Tab: 0, Cell: "restored"}, c.path)
+	c2.RestoreSessions([]pi.SessionInfo{s}, s.ID)
+	if c2.CurrentAgent() != g {
+		t.Fatal("restoring the running session started a second pi instead of reclaiming the agent")
+	}
+	if len(c2.order) != 1 || c2.order[0].agent != g {
+		t.Fatalf("restored tags = %+v", c2.order)
+	}
+	if _, ok := a.retiring[g]; ok || g.Closing {
+		t.Fatalf("restored agent still closing=%v retiring=%+v", g.Closing, a.retiring)
+	}
+}

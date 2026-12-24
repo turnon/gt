@@ -183,7 +183,8 @@ func (c *conversation) emptyNew(t *convTag) bool {
 }
 
 // RestoreSessions fills a freshly made conversation pane with the sessions
-// opened.json saved for it, binding each agent to its session once it starts.
+// opened.json saved for it, reclaiming agents still running those sessions
+// and binding new agents to their sessions once they start.
 func (c *conversation) RestoreSessions(infos []pi.SessionInfo, activeID string) {
 	if len(infos) == 0 {
 		return
@@ -192,9 +193,17 @@ func (c *conversation) RestoreSessions(infos []pi.SessionInfo, activeID string) 
 	start := 0
 	if t := c.activeTag(); t != nil && c.emptyNew(t) {
 		s := infos[0]
+		if g := c.app.reclaimAgent(s); g != nil {
+			old := t.agent
+			t.agent = g
+			c.agents[t.key] = g
+			c.app.agents[c.key] = g
+			c.app.releaseAgent(old, pi.SessionInfo{})
+		} else {
+			t.agent.InitialSession = &s
+		}
 		t.info = s
 		t.createdAsNew = false
-		t.agent.InitialSession = &s
 		if s.ID != "" {
 			tagsByID[s.ID] = t.key
 		}
@@ -203,8 +212,11 @@ func (c *conversation) RestoreSessions(infos []pi.SessionInfo, activeID string) 
 	var last *convTag
 	for _, info := range infos[start:] {
 		info := info
-		g := c.newAgent()
-		g.InitialSession = &info
+		g := c.app.reclaimAgent(info)
+		if g == nil {
+			g = c.newAgent()
+			g.InitialSession = &info
+		}
 		last = c.addTag(g, info, false, false)
 		if info.ID != "" {
 			tagsByID[info.ID] = last.key
@@ -224,7 +236,8 @@ func (c *conversation) RestoreSessions(infos []pi.SessionInfo, activeID string) 
 }
 
 // OpenSession shows a saved session in this pane, activating its tag if it
-// is already open and otherwise starting a separate pi for it.
+// is already open, reclaiming its retiring agent when still running, and
+// otherwise starting a separate pi for it.
 func (c *conversation) OpenSession(s pi.SessionInfo) {
 	defer c.app.saveOpened()
 	for _, t := range c.order {
@@ -232,6 +245,22 @@ func (c *conversation) OpenSession(s pi.SessionInfo) {
 			c.activateTag(t.key)
 			return
 		}
+	}
+	if g := c.app.reclaimAgent(s); g != nil {
+		if t := c.activeTag(); t != nil && c.emptyNew(t) {
+			old := t.agent
+			oldInfo := c.tagInfo(t)
+			t.agent = g
+			t.info = s
+			t.createdAsNew = false
+			c.agents[t.key] = g
+			c.activateTag(t.key)
+			c.app.releaseAgent(old, oldInfo)
+			c.bump()
+			return
+		}
+		c.addTag(g, s, false, true)
+		return
 	}
 	if t := c.activeTag(); t != nil && c.emptyNew(t) {
 		t.info = s
@@ -471,7 +500,7 @@ func (c *conversation) closeSessionTags(remove func(key string) bool) {
 	}
 	c.order = kept
 	for _, t := range removed {
-		c.app.releaseAgent(t.agent)
+		c.app.releaseAgent(t.agent, c.tagInfo(t))
 	}
 	if activeRemoved {
 		if len(c.order) == 0 {

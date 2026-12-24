@@ -904,7 +904,11 @@ type sheetItem struct {
 	label   string
 	detail  string
 	current bool
-	choose  func()
+	// streaming and done color the item's prompt like the conversation
+	// header's session tag dots: warning while streaming, accent when settled.
+	streaming bool
+	done      bool
+	choose    func()
 }
 
 // menuWidth is how wide a conversation pane's menu is: as wide as the
@@ -970,7 +974,10 @@ func (a *app) paneMenuPanel(anchor, pane ui.Element, side ui.Side, open *ui.Sign
 			}
 			return filterSheetItems(list, query.Get())
 		}, func(x, y []sheetItem) bool {
-			return slices.EqualFunc(x, y, func(p, q sheetItem) bool { return p.key == q.key })
+			return slices.EqualFunc(x, y, func(p, q sheetItem) bool {
+				return p.key == q.key && p.label == q.label && p.detail == q.detail &&
+					p.current == q.current && p.streaming == q.streaming && p.done == q.done
+			})
 		})
 		if query != nil {
 			ui.Show(func() bool { return len(matches.Get()) == 0 }, func() {
@@ -1002,7 +1009,9 @@ func choiceRow(open *ui.Signal[bool], it sheetItem) {
 				}
 				return ""
 			}).Style(s.Width(14), s.FontSize(12), s.TextColor(s.Palette.Accent))
-			ui.Text(it.label).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0.01), s.MaxLines(2))
+			ui.Text(it.label).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0.01), s.MaxLines(2),
+				s.When(it.done, s.TextColor(s.Palette.Accent)),
+				s.When(it.streaming, s.TextColor(s.Palette.Warning)))
 			if it.detail != "" {
 				ui.Text(it.detail).Style(small, s.NoShrink(true))
 			}
@@ -1075,10 +1084,46 @@ func (a *app) thinkingSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signa
 	})
 }
 
+// sessionAgentState reports whether a live agent owns session s in any
+// conversation, including one still retiring after its tag closed, and
+// whether its run is streaming or settled.
+func (a *app) sessionAgentState(s pi.SessionInfo) (streaming, done bool) {
+	for _, c := range a.convs {
+		for _, t := range c.order {
+			info := pi.MergeSessionInfo(t.info, pi.SessionInfo{
+				ID:   t.agent.SessionID.Peek(),
+				Path: t.agent.SessionPath.Peek(),
+				Name: t.agent.SessionName.Peek(),
+			})
+			if !pi.SameSession(info, s) {
+				continue
+			}
+			if t.agent.Busy.Get() {
+				streaming = true
+			}
+			if t.agent.Done.Get() {
+				done = true
+			}
+		}
+	}
+	for g, info := range a.retiring {
+		if !pi.SameSession(info, s) {
+			continue
+		}
+		if g.Busy.Get() {
+			streaming = true
+		}
+		if g.Done.Get() {
+			done = true
+		}
+	}
+	return
+}
+
 // sessionSheet raises the session menu below a conversation pane's header
 // plus: this project's saved sessions, newest first, with the one in use
-// marked, and a row to start another. Choosing one adds its tag to the
-// header.
+// marked, prompts of sessions with a live agent highlighted, and a row to
+// start another. Choosing one adds its tag to the header.
 func (a *app) sessionSheet(c *conversation, g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
 	a.paneMenuPanel(anchor, pane, ui.SideBottom, open, nil, "Switch session", "", "", nil, func() []sheetItem {
 		list := g.Sessions.Get()
@@ -1096,12 +1141,15 @@ func (a *app) sessionSheet(c *conversation, g *pi.Agent, anchor, pane ui.Element
 			if key == "" {
 				key = s.Path
 			}
+			streaming, done := a.sessionAgentState(s)
 			items = append(items, sheetItem{
-				key:     key,
-				label:   pi.SessionTitle(s),
-				detail:  pi.SessionMeta(s),
-				current: id != "" && s.ID == id || path != "" && s.Path == path,
-				choose:  func() { c.OpenSession(s) },
+				key:       key,
+				label:     pi.SessionTitle(s),
+				detail:    pi.SessionMeta(s),
+				current:   id != "" && s.ID == id || path != "" && s.Path == path,
+				streaming: streaming,
+				done:      done,
+				choose:    func() { c.OpenSession(s) },
 			})
 		}
 		return items

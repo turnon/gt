@@ -326,9 +326,11 @@ a Windows server reports them as unsupported.
   newest first, with the current one checked and a row to start another.
   Choosing one adds a tag to the header showing the session's last prompt, cut
   short with the whole prompt on hover, and a cross that closes the tag and
-  stops its pi agent; its context menu offers **Close**, **Close Others**,
-  **Close to the Right**, and **Close All**. The tag gets its own pi process, which is pointed at
-  that session and redraws its history. Clicking a tag switches to its agent,
+  stops its pi agent once a running reply settles; its context menu offers
+  **Close**, **Close Others**, **Close to the Right**, and **Close All**.
+  The menu highlights a live session's prompt in warning while streaming and
+  accent when settled, and the tag gets its own pi process, which is pointed
+  at that session and redraws its history. Clicking a tag switches to its agent,
   and the tags scroll sideways with a horizontal scroll bar when they outgrow
   the header. Sessions come from
   pi's session directory (`$PI_CODING_AGENT_SESSION_DIR`, or

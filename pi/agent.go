@@ -30,6 +30,7 @@ type Host interface {
 	ConfiguredModels() []string
 	ListSessions(cwd string) []SessionInfo
 	SessionsChanged()
+	AgentSettled(*Agent)
 
 	OpenPicker(title string, items []PickItem)
 	SetSheetAgent(*Agent)
@@ -47,10 +48,14 @@ type Agent struct {
 	Path string
 
 	// started guards the RPC child and its goroutines; Closing says the app
-	// is shutting down, so the child's exit is expected.
-	started bool
-	Closing bool
-	client  RPCConn
+	// is shutting down, so the child's exit is expected. pendingClose says a
+	// close was requested while a run was in progress, so shutdown waits for
+	// agent_settled so the reply can finish first.
+	started      bool
+	Closing      bool
+	pendingClose bool
+	client       RPCConn
+	shutdownOnce sync.Once
 
 	// InitialSession, when set before Start, binds this pi process to a saved
 	// session once it is running instead of using the default new session.
@@ -187,7 +192,7 @@ func NewAgent(host Host, path string) *Agent {
 // Start launches pi in this workspace and the goroutines that deliver its
 // records to the main thread. It runs once, from the view.
 func (g *Agent) Start() {
-	if g.started || g.Closing || g.host.ClosingApp() || !g.host.AutoStart() {
+	if g.started || g.Closing || g.pendingClose || g.host.ClosingApp() || !g.host.AutoStart() {
 		return
 	}
 	g.started = true
@@ -248,6 +253,13 @@ func (g *Agent) readEvents() {
 }
 
 func (g *Agent) disconnected() {
+	if g.pendingClose {
+		g.pendingClose = false
+		g.Closing = true
+		go g.Shutdown()
+		g.host.AgentSettled(g)
+		return
+	}
 	if g.Closing || g.host.ClosingApp() {
 		return
 	}
@@ -331,20 +343,48 @@ func (g *Agent) MoveConversationTo(dst *Agent) {
 	dst.ScrollToEnd = g.ScrollToEnd
 }
 
+// ShutdownWhenSettled closes pi once its current run settles, or right away
+// when it is idle. It reports whether shutdown was deferred until the run
+// settles.
+func (g *Agent) ShutdownWhenSettled() bool {
+	if g.Closing || g.pendingClose {
+		return false
+	}
+	if g.Busy.Peek() {
+		g.pendingClose = true
+		return true
+	}
+	g.Closing = true
+	go g.Shutdown()
+	return false
+}
+
+// Reopen cancels a deferred close so the agent keeps running in a tag that
+// is shown again. It reports whether the agent was still openable.
+func (g *Agent) Reopen() bool {
+	if !g.pendingClose || g.Closing {
+		return false
+	}
+	g.pendingClose = false
+	return true
+}
+
 // Shutdown stops taking work, lets queued commands finish, and closes pi.
 func (g *Agent) Shutdown() {
-	g.queueMu.Lock()
-	if !g.queueClosed {
-		g.queueClosed = true
-		close(g.queue)
-	}
-	g.queueMu.Unlock()
+	g.shutdownOnce.Do(func() {
+		g.queueMu.Lock()
+		if !g.queueClosed {
+			g.queueClosed = true
+			close(g.queue)
+		}
+		g.queueMu.Unlock()
 
-	select {
-	case <-g.drained:
-	case <-time.After(5 * time.Second):
-	}
-	if g.client != nil {
-		g.client.Close()
-	}
+		select {
+		case <-g.drained:
+		case <-time.After(5 * time.Second):
+		}
+		if g.client != nil {
+			g.client.Close()
+		}
+	})
 }

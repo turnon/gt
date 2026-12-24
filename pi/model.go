@@ -155,6 +155,12 @@ func (g *Agent) HandleEvent(ev Event) {
 		g.printRunSummary()
 		g.refreshStats()
 		g.refreshSessions()
+		if g.pendingClose {
+			g.pendingClose = false
+			g.Closing = true
+			go g.Shutdown()
+		}
+		g.host.AgentSettled(g)
 
 	case "message_start":
 		// A prompt joins the conversation only when pi delivers it, so
