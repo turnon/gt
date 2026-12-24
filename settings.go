@@ -10,14 +10,16 @@ import (
 // The sidebar's views.
 const (
 	sidebarFolder   = "folder"
+	sidebarRobot    = "robot"
 	sidebarSettings = "settings"
 	sidebarWidth    = 44
 )
 
-// folderIcon and gearIcon are the sidebar's two icons: the current layout
-// view and the settings page.
+// folderIcon, robotIcon and gearIcon are the sidebar's icons: the current
+// layout view, the sessions page, and the settings page.
 var (
 	folderIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>`))
+	robotIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>`))
 	gearIcon   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>`))
 )
 
@@ -47,10 +49,12 @@ var (
 )
 
 // sidebar is the left rail outside the layout: the icons that switch the
-// right side between the current layout view and the settings page.
+// right side between the current layout view, the sessions page and the
+// settings page.
 func (a *app) sidebar() {
 	ui.Column().Style(sidebarRail).Label("Sidebar").Children(func() {
 		a.sidebarButton("Folder", "Layout", folderIcon, sidebarFolder)
+		a.sidebarButton("Robot", "Sessions", robotIcon, sidebarRobot)
 		a.sidebarButton("Settings", "Settings", gearIcon, sidebarSettings)
 	})
 }

@@ -181,11 +181,19 @@ func (a *app) view() {
 	ui.Column().Style(page).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			a.sidebar()
-			ui.Column().Style(mainColumn).Children(func() {
+			ui.Column().Style(mainColumn).Blur(func() float64 {
+				if a.robotOpen.Get() {
+					return robotBlur
+				}
+				return 0
+			}).Children(func() {
 				ui.Show(func() bool { return a.sidebarSection.Get() == sidebarSettings }, func() {
 					a.settingsPage()
 				})
-				ui.Show(func() bool { return a.sidebarSection.Get() != sidebarSettings }, func() {
+				ui.Show(func() bool { return a.sidebarSection.Get() == sidebarRobot }, func() {
+					a.robotPage()
+				})
+				ui.Show(func() bool { return a.sidebarSection.Get() == sidebarFolder }, func() {
 					a.Header()
 					ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 						ui.Column().Style(mainColumn).Children(func() {
@@ -198,6 +206,7 @@ func (a *app) view() {
 		a.infoDialog()
 		a.nameDialog()
 		a.pickerDialog()
+		a.robotDialog()
 		a.AddTabDialog()
 		a.CloseTabDialog()
 		a.ClosePaneDialog()
@@ -665,7 +674,13 @@ func (a *app) widgetArea(g *pi.Agent) {
 }
 
 func (a *app) composerArea(g *pi.Agent, key paneKey, pane ui.Element) {
-	sh := a.sheetsAt(key)
+	a.composerAreaWith(g, key, pane, a.sheetsAt(key))
+}
+
+// composerAreaWith draws the composer of g using sh for its model, thinking
+// and prompt menus, so the conversation pane and the robot page's dialog
+// keep separate menu state while sharing the agent.
+func (a *app) composerAreaWith(g *pi.Agent, key paneKey, pane ui.Element, sh *paneSheets) {
 	var footer ui.Element
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(composerWrap).Children(func() {

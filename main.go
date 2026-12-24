@@ -94,8 +94,13 @@ type app struct {
 
 	// sheets are the menus of each conversation pane, raised from its
 	// header: the model menu and its filter, the thinking levels, and the
-	// session panel.
-	sheets map[paneKey]*paneSheets
+	// session panel. robotSheets are the same menus for the session shown in
+	// the robot page's dialog, and robotAgent is the session that dialog
+	// shows, nil while it is closed.
+	sheets      map[paneKey]*paneSheets
+	robotAgent  *ui.Signal[*pi.Agent]
+	robotOpen   *ui.Signal[bool]
+	robotSheets *paneSheets
 
 	// treePanes are the tree panes' state: whether each shows the file tree
 	// or search and replace, and the search fields and results.
@@ -283,6 +288,9 @@ func newApp(cfg config) *app {
 		pickTitle:             ui.NewSignal(""),
 		pickItems:             ui.NewSignalFunc[[]pi.PickItem](nil, nil),
 		sheets:                map[paneKey]*paneSheets{},
+		robotAgent:            ui.NewSignal[*pi.Agent](nil),
+		robotOpen:             ui.NewSignal(false),
+		robotSheets:           newPaneSheets(),
 		treePanes:             map[paneKey]*treePane{},
 		closeFileOpen:         ui.NewSignal(false),
 		closeFileTitle:        ui.NewSignal(""),
@@ -475,7 +483,13 @@ func (a *app) sheetsAt(key paneKey) *paneSheets {
 	if sh := a.sheets[key]; sh != nil {
 		return sh
 	}
-	sh := &paneSheets{
+	sh := newPaneSheets()
+	a.sheets[key] = sh
+	return sh
+}
+
+func newPaneSheets() *paneSheets {
+	return &paneSheets{
 		model:      ui.NewSignal(false),
 		query:      ui.NewSignal(""),
 		thinking:   ui.NewSignal(false),
@@ -483,8 +497,6 @@ func (a *app) sheetsAt(key paneKey) *paneSheets {
 		prompts:    ui.NewSignal(false),
 		promptFork: ui.NewSignal(false),
 	}
-	a.sheets[key] = sh
-	return sh
 }
 
 // paneOf finds the conversation pane an agent speaks for, whether or not its
@@ -516,11 +528,16 @@ const (
 // openSheet raises one of a conversation pane's menus, and closes the
 // others, so that one shows at a time.
 func (a *app) openSheet(g *pi.Agent, kind sheetKind) {
-	key, ok := a.paneOf(g)
-	if !ok {
-		return
+	var sh *paneSheets
+	if a.robotAgent != nil && a.robotAgent.Peek() == g && a.robotSheets != nil {
+		sh = a.robotSheets
+	} else {
+		key, ok := a.paneOf(g)
+		if !ok {
+			return
+		}
+		sh = a.sheetsAt(key)
 	}
-	sh := a.sheetsAt(key)
 	sh.model.Set(kind == sheetModel)
 	sh.thinking.Set(kind == sheetThinking)
 	sh.session.Set(kind == sheetSession)
