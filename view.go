@@ -338,40 +338,41 @@ func (a *app) editorBody(key paneKey) {
 	// it the editor viewed last; the editor itself says so on its own presses.
 	body.OnPointer(func(ui.PointerEvent) { a.editors.remember(ek) })
 	body.Children(func() {
-		tab := p.activeTab()
-		if tab == nil {
-			ui.Text("Select a file in the tree.").Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted), s.Padding(6, 10))
-			return
-		}
-		ui.Text(tab.Path).Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted), s.Padding(6, 10, 0, 10), editorTagDeleted(tab, s.Palette.TextMuted))
-		ui.Show(func() bool { return tab.Err.Get() != "" }, func() {
-			ui.Text(tab.Err).Style(errorText, s.Padding(0, 10))
-		})
-		ui.Show(func() bool { return tab.Truncated.Get() }, func() {
-			ui.Text("This file is larger than 512 KiB; showing a read-only copy.").Style(small, s.Padding(0, 10))
-		})
-		ui.Show(tab.Deleted, func() {
-			ui.Text("This file was deleted from disk; saving writes it again.").Style(errorText, s.Padding(0, 10))
-		})
-		// The tag's mark follows the buffer's saved text, as undo can take an
-		// edit back to it. Moving the caret or editing also makes the pane the
-		// one viewed last, where the next file opened shows.
-		used := false
-		ui.Watch(func() uint64 { return tab.State.Version() }, func(_, _ uint64) {
-			tab.Modified.Set(tab.State.Buffer.Modified())
-			a.languageServers.syncDocument(tab)
-			if used {
-				a.editors.remember(ek)
-			}
-			used = true
-		})
+		// The body follows the pane's chosen file here, not by the layout's
+		// Dynamic around the panes: that would remake the whole layout, the
+		// tree included, and lose its scroll.
 		ui.Dynamic(func() {
-			if tab := a.editors.paneAt(ek).activeTab(); tab != nil {
-				ed := editor.View(tab.State).Style(editorBox)
-				// A press anywhere in the editor makes its pane the last one
-				// viewed, even before the caret moves.
-				ed.OnPointer(func(ui.PointerEvent) { a.editors.remember(ek) })
+			tab := p.activeTab()
+			if tab == nil {
+				ui.Text("Select a file in the tree.").Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted), s.Padding(6, 10))
+				return
 			}
+			ui.Text(tab.Path).Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted), s.Padding(6, 10, 0, 10), editorTagDeleted(tab, s.Palette.TextMuted))
+			ui.Show(func() bool { return tab.Err.Get() != "" }, func() {
+				ui.Text(tab.Err).Style(errorText, s.Padding(0, 10))
+			})
+			ui.Show(func() bool { return tab.Truncated.Get() }, func() {
+				ui.Text("This file is larger than 512 KiB; showing a read-only copy.").Style(small, s.Padding(0, 10))
+			})
+			ui.Show(tab.Deleted, func() {
+				ui.Text("This file was deleted from disk; saving writes it again.").Style(errorText, s.Padding(0, 10))
+			})
+			// The tag's mark follows the buffer's saved text, as undo can take an
+			// edit back to it. Moving the caret or editing also makes the pane the
+			// one viewed last, where the next file opened shows.
+			used := false
+			ui.Watch(func() uint64 { return tab.State.Version() }, func(_, _ uint64) {
+				tab.Modified.Set(tab.State.Buffer.Modified())
+				a.languageServers.syncDocument(tab)
+				if used {
+					a.editors.remember(ek)
+				}
+				used = true
+			})
+			ed := editor.View(tab.State).Style(editorBox)
+			// A press anywhere in the editor makes its pane the last one
+			// viewed, even before the caret moves.
+			ed.OnPointer(func(ui.PointerEvent) { a.editors.remember(ek) })
 		})
 	})
 }

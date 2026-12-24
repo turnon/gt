@@ -858,6 +858,69 @@ func TestEditorPaneShowsSelectedFile(t *testing.T) {
 	}
 }
 
+// Opening a file from the tree updates the editor pane alone, without remaking
+// the layout around it: the tree keeps its scroll position.
+func TestTreeKeepsScrollWhenFileOpened(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	a := newTestApp()
+	dir := t.TempDir()
+	const content = "// tree scroll probe\n"
+	for i := 0; i < 100; i++ {
+		name := fmt.Sprintf("f%03d.txt", i)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.setConfig(workspaceConfig{
+		Active: []string{dir},
+		Workspaces: []workspace{{
+			ID: dir,
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
+				{ID: "tree", Type: paneTree},
+				{ID: "editor", Type: paneEditor},
+			}},
+		}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 420)
+	for i := 0; i < 200 && !tt.HasText("f000.txt"); i++ {
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	tree, ok := tt.AccessByRole(ui.RoleTree, "Workspaces")
+	if !ok {
+		t.Fatalf("no tree in %v", tt.AccessAll())
+	}
+	tt.Scroll(tree.Bounds.Center(), 0, 600)
+	tt.Frame()
+	if r, ok := tt.Find("f000.txt"); ok && r.H > 0 {
+		t.Fatalf("tree did not scroll: f000 at %v", r)
+	}
+	marker, ok := tt.Find("f022.txt")
+	if !ok || marker.H == 0 {
+		t.Fatalf("f022 not in view after scrolling: %v, %v", marker, ok)
+	}
+
+	const clicked = "f030.txt"
+	if r, ok := tt.Find(clicked); !ok || r.H == 0 {
+		t.Fatalf("%s not in view: %v, %v", clicked, r, ok)
+	}
+	if err := tt.Click(clicked); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := a.fileSel.Peek(); got != filepath.Join(dir, clicked) {
+		t.Fatalf("tree selection = %q, want %s", got, clicked)
+	}
+	waitForAccessText(t, tt, content)
+	if got, ok := tt.Find("f022.txt"); !ok || got != marker {
+		t.Fatalf("tree moved after opening a file: f022 %v -> %v", marker, got)
+	}
+	if r, ok := tt.Find("f000.txt"); ok && r.H > 0 {
+		t.Fatalf("tree scrolled back to top: f000 at %v", r)
+	}
+}
+
 // A file chosen in the tree before there is an editor pane opens when it is
 // clicked again after one is split open: the click leaves the selection as
 // it was, so the selection watcher alone does not hear it.
