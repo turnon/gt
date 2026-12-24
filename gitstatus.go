@@ -85,7 +85,7 @@ func (a *app) reloadEditorBases(root string) {
 	at.read++
 	read := at.read
 	go func() {
-		commit := a.backend.GitHeadCommit(root)
+		commit := a.backend.GitHeadState(root)
 		a.post(func() {
 			// A read asked for later reads HEAD no earlier than this one,
 			// and is the base that applies: this one would put the marks the

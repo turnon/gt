@@ -39,6 +39,7 @@ type Backend interface {
 	WriteFileAtomic(path string, data []byte) error
 	GitStatus(root string) map[string]git.Change
 	GitHeadCommit(root string) string
+	GitHeadState(root string) string
 	GitHeadText(path string) (string, bool)
 	ListWorkspaceFiles(roots []string) []search.File
 	SearchWorkspace(roots []string, query string, opts search.Options) ([]search.Match, int, error)
@@ -80,6 +81,10 @@ func (Local) GitStatus(root string) map[string]git.Change {
 
 func (Local) GitHeadCommit(root string) string {
 	return git.HeadCommit(root)
+}
+
+func (Local) GitHeadState(root string) string {
+	return git.HeadState(root)
 }
 
 func (Local) GitHeadText(path string) (string, bool) {

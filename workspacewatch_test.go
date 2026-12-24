@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -285,6 +286,88 @@ func TestWatchesFollowWriteAndCommit(t *testing.T) {
 	}
 	if got := tab.State.Buffer.String(); got != "two\n" {
 		t.Errorf("the commit changed the open text: %q", got)
+	}
+}
+
+// A folder reached through a symlink is watched too: changes in its target
+// arrive under the path through the link, which is how the tree and an editor
+// opened on it know the file.
+func TestWatchesFollowSymlinkedFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "target")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	targetFile := filepath.Join(target, "one.go")
+	write(t, targetFile, "package one\n")
+
+	a, tt := watchApp(t, dir)
+	a.syncWatches()
+	defer a.stopWatches()
+	skipWithoutFileWatch(t, a, tt, dir)
+	links := a.watches[dir].links
+	if !waitWatches(t, tt, func() bool { return len(links.activeAliases()) == 1 }) {
+		t.Fatal("the symlinked folder was not watched")
+	}
+	path := filepath.Join(dir, "link", "one.go")
+	a.openEditorFile(path)
+	if !waitWatches(t, tt, func() bool {
+		tab := a.activeEditorTab()
+		return tab != nil && tab.State.Buffer.String() == "package one\n"
+	}) {
+		t.Fatal("the file through the link did not open in an editor")
+	}
+	tab := a.activeEditorTab()
+
+	write(t, targetFile, "package two\n")
+	if !waitWatches(t, tt, func() bool { return tab.State.Buffer.String() == "package two\n" }) {
+		t.Fatalf("the change in the symlink target did not reach the editor: %q", tab.State.Buffer.String())
+	}
+}
+
+// A symlink made after the watch starts is followed too.
+func TestWatchesFollowNewSymlinkedFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "target")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	targetFile := filepath.Join(target, "one.go")
+	write(t, targetFile, "package one\n")
+
+	a, tt := watchApp(t, dir)
+	a.syncWatches()
+	defer a.stopWatches()
+	skipWithoutFileWatch(t, a, tt, dir)
+	links := a.watches[dir].links
+	if err := os.Symlink(target, filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if !waitWatches(t, tt, func() bool { return len(links.activeAliases()) == 1 }) {
+		t.Fatal("the new symlinked folder was not watched")
+	}
+	path := filepath.Join(dir, "link", "one.go")
+	a.openEditorFile(path)
+	if !waitWatches(t, tt, func() bool {
+		tab := a.activeEditorTab()
+		return tab != nil && tab.State.Buffer.String() == "package one\n"
+	}) {
+		t.Fatal("the file through the link did not open in an editor")
+	}
+	tab := a.activeEditorTab()
+
+	write(t, targetFile, "package two\n")
+	if !waitWatches(t, tt, func() bool { return tab.State.Buffer.String() == "package two\n" }) {
+		t.Fatalf("the change in the new symlink target did not reach the editor: %q", tab.State.Buffer.String())
 	}
 }
 

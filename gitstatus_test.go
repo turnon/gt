@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -46,6 +47,80 @@ func write(t *testing.T, path, text string) {
 	}
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A tracked file reachable through a symlinked folder is marked under the
+// path through the link too, as the tree shows it there, whether the link's
+// folder is inside the workspace or elsewhere in the repository.
+func TestGitStatusFollowsSymlinkedFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	dir := t.TempDir()
+	runGit := gitRepo(t, dir)
+	write(t, filepath.Join(dir, "sub", "one.txt"), "one\n")
+	write(t, filepath.Join(dir, "libs", "two.txt"), "two\n")
+	runGit("add", "-A")
+	runGit("commit", "-qm", "one")
+	if err := os.Symlink("sub", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(dir, "app")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "libs"), filepath.Join(workspace, "lib")); err != nil {
+		t.Fatal(err)
+	}
+
+	write(t, filepath.Join(dir, "sub", "one.txt"), "changed\n")
+	write(t, filepath.Join(dir, "libs", "two.txt"), "changed\n")
+
+	changes := git.Status(dir)
+	if got := changes[filepath.Join(dir, "link", "one.txt")]; got != git.Modified {
+		t.Errorf("path through link = %v, want %v", got, git.Modified)
+	}
+	inside := git.Status(workspace)
+	if got := inside[filepath.Join(workspace, "lib", "two.txt")]; got != git.Modified {
+		t.Errorf("path through link outside workspace = %v, want %v", got, git.Modified)
+	}
+}
+
+// A workspace that is not itself a repository still marks the changes of a
+// repository reached through a symlinked folder, under the path through the
+// link, and follows its HEAD.
+func TestGitStatusFollowsSymlinkedRepository(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	repo := t.TempDir()
+	runGit := gitRepo(t, repo)
+	write(t, filepath.Join(repo, "one.txt"), "one\n")
+	runGit("add", "-A")
+	runGit("commit", "-qm", "one")
+	workspace := t.TempDir()
+	if err := os.Symlink(repo, filepath.Join(workspace, "link")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(repo, "one.txt"), "changed\n")
+	write(t, filepath.Join(repo, "new.txt"), "new\n")
+
+	changes := git.Status(workspace)
+	if got := changes[filepath.Join(workspace, "link", "one.txt")]; got != git.Modified {
+		t.Errorf("modified file through link = %v, want %v", got, git.Modified)
+	}
+	if got := changes[filepath.Join(workspace, "link", "new.txt")]; got != git.Untracked {
+		t.Errorf("new file through link = %v, want %v", got, git.Untracked)
+	}
+	if got := git.Dirs(workspace); len(got) == 0 {
+		t.Error("the linked repository's git dirs are not followed")
+	}
+	before := git.HeadState(workspace)
+	runGit("add", "-A")
+	runGit("commit", "-qm", "two")
+	if after := git.HeadState(workspace); after == before {
+		t.Errorf("the linked repository's HEAD moving is not seen: %q", after)
 	}
 }
 

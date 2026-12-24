@@ -75,6 +75,9 @@ type gitStatusResult struct {
 type gitHeadCommitResult struct {
 	Commit string `json:"commit"`
 }
+type gitHeadStateResult struct {
+	State string `json:"state"`
+}
 type gitHeadTextResult struct {
 	Text string `json:"text"`
 	Has  bool   `json:"has"`

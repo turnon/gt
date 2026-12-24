@@ -21,6 +21,9 @@ import (
 // workspaceWatch is one workspace root being followed.
 type workspaceWatch struct {
 	cancel context.CancelFunc
+	// links follows the folders symlinked under the root, which the root's
+	// own watch does not follow.
+	links *symlinkWatchManager
 }
 
 // syncWatches follows the files of every workspace root, starting a watch
@@ -83,7 +86,10 @@ func (a *app) watchWorkspace(root string) *workspaceWatch {
 		return watch
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	watch := &workspaceWatch{cancel: cancel}
+	links := newSymlinkWatchManager(ctx, root, func(events []mygo.FileEvent) {
+		a.post(func() { a.handleFileEvents(root, events) })
+	})
+	watch := &workspaceWatch{cancel: cancel, links: links}
 	go func() {
 		w, err := mygo.WatchFiles(ctx, root, mygo.FileWatchOptions{
 			Recursive: true,
@@ -103,10 +109,14 @@ func (a *app) watchWorkspace(root string) *workspaceWatch {
 			return
 		}
 		defer w.Close()
+		links.refresh()
 		for {
 			events, err := w.Next(ctx)
 			if err == nil {
 				a.post(func() { a.handleFileEvents(root, events) })
+				if links.needsRefresh(events) {
+					go links.refresh()
+				}
 				continue
 			}
 			// The app stops its watches when it quits, which is no failure.
@@ -244,7 +254,7 @@ func (a *app) handleFileEvents(root string, events []mygo.FileEvent) {
 			old = filepath.Join(root, filepath.FromSlash(ev.OldPath))
 			dirs[filepath.Dir(old)] = true
 		}
-		a.fileEvent(path, old, ev.Op)
+		a.fileEvent(path, old, ev.Op, ev.IsDir)
 	}
 	a.reloadDirs(dirs)
 	if len(dirs) > 0 {
@@ -257,8 +267,9 @@ func (a *app) handleFileEvents(root string, events []mygo.FileEvent) {
 
 // fileEvent refreshes what the app shows of one watched file: the editors
 // open on it read it again when it changed, and mark it gone when it went or
-// moved away as old.
-func (a *app) fileEvent(path, old string, op mygo.FileOp) {
+// moved away as old. A folder that appears again brings back the editors
+// open under it, as removing one marks them deleted.
+func (a *app) fileEvent(path, old string, op mygo.FileOp, isDir bool) {
 	switch op {
 	case mygo.FileRemove:
 		for _, f := range a.editors.tabsWithin(path) {
@@ -270,7 +281,19 @@ func (a *app) fileEvent(path, old string, op mygo.FileOp) {
 				a.setEditorDeleted(f, true)
 			}
 		}
-	case mygo.FileCreate, mygo.FileWrite:
+	case mygo.FileCreate:
+		if isDir {
+			for _, f := range a.editors.tabsWithin(path) {
+				a.setEditorDeleted(f, false)
+				a.reloadEditorTab(f)
+			}
+			return
+		}
+		for _, f := range a.editors.tabsAt(path) {
+			a.setEditorDeleted(f, false)
+			a.reloadEditorTab(f)
+		}
+	case mygo.FileWrite:
 		for _, f := range a.editors.tabsAt(path) {
 			a.setEditorDeleted(f, false)
 			a.reloadEditorTab(f)

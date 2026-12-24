@@ -203,6 +203,14 @@ func (rc *Client) GitHeadCommit(root string) string {
 	return res.Commit
 }
 
+func (rc *Client) GitHeadState(root string) string {
+	var res gitHeadStateResult
+	if err := rc.conn.call("git_head_state", gitRootParams{Root: root}, &res); err != nil {
+		return ""
+	}
+	return res.State
+}
+
 func (rc *Client) GitHeadText(path string) (string, bool) {
 	var res gitHeadTextResult
 	if err := rc.conn.call("git_head_text", pathParams{Path: path}, &res); err != nil {

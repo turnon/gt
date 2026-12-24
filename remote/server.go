@@ -275,6 +275,13 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 		}
 		return gitHeadCommitResult{Commit: git.HeadCommit(p.Root)}, nil
 
+	case "git_head_state":
+		var p gitRootParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return gitHeadStateResult{State: git.HeadState(p.Root)}, nil
+
 	case "git_head_text":
 		var p pathParams
 		if err := decodeParams(raw, &p); err != nil {
@@ -948,40 +955,74 @@ type watchEntry struct {
 
 func snapshotTree(root string) (map[string]watchEntry, error) {
 	out := map[string]watchEntry{}
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return out, err
+	}
+	// ancestors are the folders on the walk's path, so a link back up the
+	// tree cannot loop; a link to another folder is followed as the tree and
+	// search follow it, with its files under the path through the link.
+	ancestors := map[string]bool{}
+	var walk func(realDir, rel string)
+	walk = func(realDir, rel string) {
+		if ancestors[realDir] {
+			return
+		}
+		ancestors[realDir] = true
+		defer delete(ancestors, realDir)
+		entries, err := os.ReadDir(realDir)
 		if err != nil {
-			if d != nil && d.IsDir() && path != root {
-				return filepath.SkipDir
+			return
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			relSlash := name
+			if rel != "" {
+				relSlash = rel + "/" + name
 			}
-			return nil
-		}
-		if path == root {
-			return nil
-		}
-		rel, rerr := filepath.Rel(root, path)
-		if rerr != nil {
-			rel = path
-		}
-		relSlash := filepath.ToSlash(rel)
-		if search.Ignored(relSlash, d.IsDir()) {
-			if d.IsDir() {
-				return filepath.SkipDir
+			full := filepath.Join(realDir, name)
+			isLink := entry.Type()&os.ModeSymlink != 0
+			info, err := entry.Info()
+			if isLink {
+				info, err = os.Stat(full)
 			}
-			return nil
+			if err != nil {
+				if isLink {
+					// A dangling link is still listed, as a file.
+					if linfo, lerr := os.Lstat(full); lerr == nil && !search.Ignored(relSlash, false) {
+						out[relSlash] = watchEntry{rel: relSlash, size: linfo.Size(), mod: linfo.ModTime().UnixNano()}
+					}
+				}
+				continue
+			}
+			isDir := info.IsDir()
+			if search.Ignored(relSlash, isDir) {
+				continue
+			}
+			out[relSlash] = watchEntry{
+				rel:  relSlash,
+				dir:  isDir,
+				size: info.Size(),
+				mod:  info.ModTime().UnixNano(),
+			}
+			if !isDir {
+				continue
+			}
+			if isLink {
+				resolved, err := filepath.EvalSymlinks(full)
+				if err != nil || ancestors[resolved] {
+					continue
+				}
+				walk(resolved, relSlash)
+				continue
+			}
+			if !ancestors[full] {
+				walk(full, relSlash)
+			}
 		}
-		info, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		out[path] = watchEntry{
-			rel:  relSlash,
-			dir:  d.IsDir(),
-			size: info.Size(),
-			mod:  info.ModTime().UnixNano(),
-		}
-		return nil
-	})
-	return out, err
+	}
+	walk(realRoot, "")
+	return out, nil
 }
 
 func diffTree(prev, next map[string]watchEntry) []mygo.FileEvent {
@@ -1013,7 +1054,7 @@ func (s *serverSession) watchLoop(ctx context.Context, root string, w *serverWat
 		}
 		s.mu.Unlock()
 	}()
-	lastCommit := git.HeadCommit(root)
+	lastCommit := git.HeadState(root)
 	ticker := time.NewTicker(300 * time.Millisecond)
 	defer ticker.Stop()
 	ticks := 0
@@ -1031,7 +1072,7 @@ func (s *serverSession) watchLoop(ctx context.Context, root string, w *serverWat
 			if events := diffTree(prev, next); len(events) > 0 {
 				prev = next
 				s.push("file_events", fileEventsEvent{Root: root, Events: events})
-				if commit := git.HeadCommit(root); commit != lastCommit {
+				if commit := git.HeadState(root); commit != lastCommit {
 					lastCommit = commit
 					s.push("git_event", gitEvent{Root: root})
 				}
@@ -1039,7 +1080,7 @@ func (s *serverSession) watchLoop(ctx context.Context, root string, w *serverWat
 			}
 			prev = next
 			if ticks%4 == 0 {
-				if commit := git.HeadCommit(root); commit != lastCommit {
+				if commit := git.HeadState(root); commit != lastCommit {
 					lastCommit = commit
 					s.push("git_event", gitEvent{Root: root})
 				}

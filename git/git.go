@@ -7,8 +7,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"time"
+
+	"github.com/turnon/gt/symlinkdir"
 )
 
 // gitStatusTimeout bounds one git command, so a repository on a stalled disk
@@ -41,11 +44,68 @@ func HeadCommit(root string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// HeadState says where the HEADs of the repositories under root point, the
+// work tree at root and the repositories reached through symlinked folders:
+// the same text while none of them moves, and another once one commits,
+// checks out or resets.
+func HeadState(root string) string {
+	var lines []string
+	seen := map[string]bool{}
+	var add func(dir string)
+	add = func(dir string) {
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			resolved = filepath.Clean(dir)
+		}
+		if seen[resolved] {
+			return
+		}
+		seen[resolved] = true
+		if commit := HeadCommit(resolved); commit != "" {
+			lines = append(lines, resolved+"\x00"+commit)
+		}
+		for _, d := range symlinkdir.Scan(resolved) {
+			add(d.Target)
+		}
+	}
+	add(root)
+	sort.Strings(lines)
+	return strings.Join(lines, "\n")
+}
+
 // Dirs are the folders holding the repository's HEAD and the refs it names,
 // for the work tree at root: the work tree's own git dir, and the common dir
-// a linked worktree, as `git worktree add` makes one, keeps its refs in. None
-// when root is outside a work tree.
+// a linked worktree, as `git worktree add` makes one, keeps its refs in, and
+// those of repositories reached through symlinked folders under root. None
+// when root and what it links to are outside work trees.
 func Dirs(root string) []string {
+	var dirs []string
+	seen := map[string]bool{}
+	var add func(dir string)
+	add = func(dir string) {
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			resolved = filepath.Clean(dir)
+		}
+		if seen[resolved] {
+			return
+		}
+		seen[resolved] = true
+		for _, d := range dirsOf(dir) {
+			if !slices.Contains(dirs, d) {
+				dirs = append(dirs, d)
+			}
+		}
+		for _, d := range symlinkdir.Scan(resolved) {
+			add(d.Target)
+		}
+	}
+	add(root)
+	return dirs
+}
+
+// dirsOf returns the git dirs of the work tree holding root, or none.
+func dirsOf(root string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "--absolute-git-dir", "--git-common-dir").Output()
@@ -76,28 +136,70 @@ func Dirs(root string) []string {
 
 // Status reads the files of the work tree at root that differ from HEAD,
 // keyed by the paths the tree knows them by: under root, which may be a
-// folder of the repository rather than its top. It returns nil when root is
-// not in a work tree, or git fails.
+// folder of the repository rather than its top, and under the paths through
+// symlinked folders leading to other repositories or other folders of it. It
+// returns nil when root and what it links to are outside work trees, or git
+// fails.
 func Status(root string) map[string]Change {
-	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "--show-toplevel").Output()
-	if err != nil {
-		return nil
-	}
-	top := strings.TrimSpace(string(out))
-	out, err = exec.CommandContext(ctx, "git", "-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all").Output()
-	if err != nil {
-		return nil
-	}
-	// git resolves the paths it prints, and the tree's come from the folder
-	// gt opened, which may be a symlink: the change of a path, not its
-	// spelling, is what the tree marks.
 	resolved, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		resolved = root
 	}
+	changes, inRepo := collectStatus(root, resolved, map[string]bool{})
+	if !inRepo {
+		return nil
+	}
+	return changes
+}
+
+// collectStatus reads the changes under root, then adds those under the
+// folders symlinked from it, mapped through the link. ancestors keeps a link
+// back up the walk from looping, and inRepo reports whether any work tree was
+// read.
+func collectStatus(root, resolved string, ancestors map[string]bool) (map[string]Change, bool) {
+	changes, inRepo := statusRoot(root, resolved)
+	if ancestors[resolved] {
+		return changes, inRepo
+	}
+	ancestors[resolved] = true
+	defer delete(ancestors, resolved)
+	sep := string(filepath.Separator)
+	for aliasRel, d := range symlinkdir.Scan(root) {
+		if ancestors[d.Target] {
+			continue
+		}
+		sub, subRepo := collectStatus(d.Target, d.Target, ancestors)
+		inRepo = inRepo || subRepo
+		for abs, c := range sub {
+			rel, err := filepath.Rel(d.Target, abs)
+			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+sep) {
+				continue
+			}
+			changes[filepath.Join(root, filepath.FromSlash(aliasRel), rel)] = c
+		}
+	}
+	return changes, inRepo
+}
+
+// statusRoot reads the changes of the one work tree holding root, under
+// root's own path spelling.
+func statusRoot(root, resolved string) (map[string]Change, bool) {
 	changes := map[string]Change{}
+	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return changes, false
+	}
+	top := strings.TrimSpace(string(out))
+	if resolvedTop, err := filepath.EvalSymlinks(top); err == nil {
+		top = resolvedTop
+	}
+	out, err = exec.CommandContext(ctx, "git", "-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all").Output()
+	if err != nil {
+		return changes, true
+	}
+	raw := map[string]Change{}
 	fields := strings.Split(string(out), "\x00")
 	for i := 0; i < len(fields); i++ {
 		entry := fields[i]
@@ -109,14 +211,17 @@ func Status(root string) map[string]Change {
 			// The path the file had follows, which the tree does not show.
 			i++
 		}
-		abs := filepath.Join(top, name)
+		raw[filepath.Join(top, filepath.FromSlash(name))] = changeOf(x, y)
+	}
+	sep := string(filepath.Separator)
+	for abs, c := range raw {
 		rel, err := filepath.Rel(resolved, abs)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+sep) {
 			continue
 		}
-		changes[filepath.Join(root, rel)] = changeOf(x, y)
+		changes[filepath.Join(root, rel)] = c
 	}
-	return changes
+	return changes, true
 }
 
 // changeOf is how git status's two letters say a file differs from HEAD: its

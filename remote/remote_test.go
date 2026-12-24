@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -179,6 +180,56 @@ func TestRemoteWatchNotifiesFileChanges(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no file event from server watch")
+	}
+	rc.StopWatch(dir)
+}
+
+func TestRemoteWatchFollowsSymlinkedFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "target")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "one.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	url, stop := startTestRemote(t, Config{}, dir)
+	defer stop()
+	rc, _, err := Dial(url, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+
+	events := make(chan []mygo.FileEvent, 4)
+	errs := make(chan error, 1)
+	if err := rc.Watch(dir, func(evs []mygo.FileEvent) { events <- evs }, func() {}, func(err error) { errs <- err }); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "new.txt"), []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-errs:
+		t.Fatal(err)
+	case evs := <-events:
+		found := false
+		for _, ev := range evs {
+			if ev.Path == "link/new.txt" && ev.Op == mygo.FileCreate {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("events = %#v", evs)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no file event from symlinked folder")
 	}
 	rc.StopWatch(dir)
 }
