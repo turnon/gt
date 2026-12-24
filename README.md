@@ -27,7 +27,7 @@ picker.
 
 ## Requirements
 
-- Go 1.27+ and MyGo 1.0.0-beta.10 (the `go.mod` pins them)
+- Go 1.27+ and MyGo 1.0.0-beta.15 (the `go.mod` pins them)
 - `pi2` on `PATH` (override with `-pi <path>` or `GT_PI`)
 
 Each tag in a conversation pane starts its own RPC child, with the pane's

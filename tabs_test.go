@@ -1828,8 +1828,8 @@ func waitForAccessText(t *testing.T, tt *ui.Tester, want string) {
 // accessHasText reports whether the accessibility tree shows a text, as an
 // editor's value is not an element of its own in the tester's Texts.
 func accessHasText(tt *ui.Tester, want string) bool {
-	for _, node := range tt.Access().Nodes {
-		if strings.Contains(node.Value, want) || strings.Contains(node.Label, want) {
+	for _, node := range tt.AccessAll() {
+		if strings.Contains(node.Value, want) || strings.Contains(node.Name, want) {
 			return true
 		}
 	}
