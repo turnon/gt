@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -106,6 +107,16 @@ func (a *app) newEditorTab(key editorKey, path string) *editorTab {
 	f.State.OnCompletion = func(req editor.CompletionRequest) { a.languageServers.complete(f, req) }
 	f.State.OnHover = func(req editor.HoverRequest) { a.languageServers.hover(f, req) }
 	f.State.OnDefinition = func(offset int) { a.languageServers.definition(f, key, offset) }
+	// A hover can be longer than the window, as a long definition is:
+	// scroll it inside a bounded panel instead of running past the edge.
+	f.State.RenderHover = func(panel ui.Element, h *editor.HoverCard) {
+		ui.ScrollView().Style(s.MaxHeight(360), s.Width(s.Fill)).Children(func() {
+			body := ui.Column()
+			body.Children(func() {
+				editor.DefaultHover(body, h)
+			})
+		})
+	}
 	f.State.OnInput = func(ev editor.InputEvent) bool {
 		// A double click in the references preview goes to the caller it
 		// shows, closing the layer.
