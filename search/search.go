@@ -157,7 +157,18 @@ func Replace(roots []string, query, replacement string, opts Options) ([]Replace
 	var changed []ReplacedFile
 	matches, files := 0, 0
 	var firstErr error
+	replaced := map[string]bool{}
 	walkWorkspaceFiles(roots, func(path, rel string, data []byte) bool {
+		// The same file may be reached through more than one linked folder;
+		// rewrite it once, so a replacement holding the query cannot stack.
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			real = path
+		}
+		if replaced[real] {
+			return true
+		}
+		replaced[real] = true
 		content := string(data)
 		count := len(re.FindAllStringIndex(content, -1))
 		if count == 0 {
@@ -200,7 +211,8 @@ const (
 // walkWorkspaceFiles reads the regular files under roots for search and
 // replace, skipping what the tree hides and files that are binary or too
 // large. It follows symlinks to folders and files, as the tree lists them,
-// and keeps to each folder once so a link back up the tree cannot loop.
+// and keeps to the folders on the walk's path so a link back up the tree
+// cannot loop while a folder linked under another name is walked too.
 // fn returns false to stop walking.
 func walkWorkspaceFiles(roots []string, fn func(path, rel string, data []byte) bool) {
 	stop := false
@@ -208,19 +220,21 @@ func walkWorkspaceFiles(roots []string, fn func(path, rel string, data []byte) b
 		if stop {
 			break
 		}
-		visited := map[string]bool{}
-		walkWorkspaceDir(root, root, visited, &stop, fn)
+		ancestors := map[string]bool{}
+		walkWorkspaceDir(root, root, ancestors, &stop, fn)
 	}
 }
 
 // walkWorkspaceDir walks one folder of a workspace root, following links to
-// folders and tracking the folders already walked by what they resolve to.
-func walkWorkspaceDir(root, dir string, visited map[string]bool, stop *bool, fn func(path, rel string, data []byte) bool) {
+// folders and tracking the folders on the walk's path by what they resolve
+// to.
+func walkWorkspaceDir(root, dir string, ancestors map[string]bool, stop *bool, fn func(path, rel string, data []byte) bool) {
 	real, err := filepath.EvalSymlinks(dir)
-	if err != nil || visited[real] {
+	if err != nil || ancestors[real] {
 		return
 	}
-	visited[real] = true
+	ancestors[real] = true
+	defer delete(ancestors, real)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -248,7 +262,7 @@ func walkWorkspaceDir(root, dir string, visited map[string]bool, stop *bool, fn 
 			continue
 		}
 		if info.IsDir() {
-			walkWorkspaceDir(root, path, visited, stop, fn)
+			walkWorkspaceDir(root, path, ancestors, stop, fn)
 			continue
 		}
 		if !info.Mode().IsRegular() || info.Size() > treeSearchFileLimit {
@@ -274,13 +288,14 @@ type File struct {
 
 // ListFiles lists the regular files under roots by name, skipping hidden
 // entries and node_modules like Search does. It follows symlinks to folders
-// and files, keeping to each folder once so a link back up the tree cannot
-// loop, and sorts the files by relative path, case-insensitively.
+// and files, keeping to the folders on the walk's path so a link back up the
+// tree cannot loop while a folder linked under another name is listed too,
+// and sorts the files by relative path, case-insensitively.
 func ListFiles(roots []string) []File {
 	files := []File{}
 	for _, root := range roots {
-		visited := map[string]bool{}
-		walkWorkspaceNames(root, root, visited, func(path, rel string) {
+		ancestors := map[string]bool{}
+		walkWorkspaceNames(root, root, ancestors, func(path, rel string) {
 			files = append(files, File{Path: path, Rel: filepath.ToSlash(rel)})
 		})
 	}
@@ -298,13 +313,15 @@ func ListFiles(roots []string) []File {
 }
 
 // walkWorkspaceNames walks one folder of a workspace root, following links
-// to folders and tracking the folders already walked by what they resolve to.
-func walkWorkspaceNames(root, dir string, visited map[string]bool, fn func(path, rel string)) {
+// to folders and tracking the folders on the walk's path by what they resolve
+// to.
+func walkWorkspaceNames(root, dir string, ancestors map[string]bool, fn func(path, rel string)) {
 	real, err := filepath.EvalSymlinks(dir)
-	if err != nil || visited[real] {
+	if err != nil || ancestors[real] {
 		return
 	}
-	visited[real] = true
+	ancestors[real] = true
+	defer delete(ancestors, real)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -329,7 +346,7 @@ func walkWorkspaceNames(root, dir string, visited map[string]bool, fn func(path,
 			continue
 		}
 		if info.IsDir() {
-			walkWorkspaceNames(root, path, visited, fn)
+			walkWorkspaceNames(root, path, ancestors, fn)
 			continue
 		}
 		if info.Mode().IsRegular() {
