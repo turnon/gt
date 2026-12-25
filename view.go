@@ -270,6 +270,50 @@ func (a *app) conversationBody(key paneKey, pane ui.Element) {
 	}
 }
 
+// tagActivation numbers each activation of a tag, so the tag strip reveals
+// the active tag once per activation. Its signal wakes the tags' watches even
+// when the same tag is activated again, and pending tells which activation
+// still needs revealing so a tag row rebuilt as its state changes does not
+// scroll back after the user scrolled away.
+type tagActivation struct {
+	signal  *ui.Signal[uint64]
+	seq     uint64
+	pending map[string]uint64
+}
+
+func newTagActivation() *tagActivation {
+	return &tagActivation{signal: ui.NewSignal(uint64(0)), pending: map[string]uint64{}}
+}
+
+func (t *tagActivation) activate(key string) {
+	t.seq++
+	t.pending = map[string]uint64{key: t.seq}
+	t.signal.Set(t.seq)
+}
+
+type tagActivationState struct {
+	active bool
+	seq    uint64
+}
+
+// revealActiveTag scrolls the tag strip around el to show el as little as
+// it takes when the tag is activated. It watches the tag's active state and
+// the activation number, not the tag's changing state, so scrolling away
+// from an active tag later is left alone.
+func revealActiveTag(el ui.Element, key string, active func() bool, act *tagActivation) {
+	ui.Watch(func() tagActivationState {
+		if !active() {
+			return tagActivationState{}
+		}
+		return tagActivationState{active: true, seq: act.signal.Get()}
+	}, func(state, prev tagActivationState) {
+		if state.active && state.seq != prev.seq && act.pending[key] == state.seq {
+			delete(act.pending, key)
+			el.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+		}
+	})
+}
+
 // editorTags is the strip of open files in an editor pane's header: one
 // tag per file, as wide as its name and cross together, the chosen one
 // sharing the pane's background and marked with the accent along its top,
@@ -333,6 +377,7 @@ func (a *app) editorTags(key paneKey) {
 						})
 				})
 			})
+			revealActiveTag(el, f.Path, func() bool { return p.activeTab() == f }, p.reveal)
 		})
 	})
 }
@@ -896,6 +941,7 @@ func (a *app) sessionTags(c *conversation) {
 							})
 					})
 				})
+				revealActiveTag(el, key, func() bool { return c.TagActive(key) }, c.reveal)
 			})
 		})
 	})

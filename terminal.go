@@ -39,6 +39,8 @@ type terminalPane struct {
 
 	// Scroll is where the header's tags scroll sideways.
 	Scroll *ui.ScrollState
+
+	reveal *tagActivation
 }
 
 // terminalTag is one tag in a terminal pane's header and the shell it runs.
@@ -117,6 +119,7 @@ func (a *app) termPaneAt(key paneKey) *terminalPane {
 		version: ui.NewSignal(1),
 		tags:    map[string]*terminalTag{},
 		Scroll:  ui.NewScrollState(),
+		reveal:  newTagActivation(),
 	}
 	p.seq = 1
 	t := &terminalTag{
@@ -220,6 +223,7 @@ func (p *terminalPane) activate(key string) {
 	if _, ok := p.tags[key]; !ok {
 		return
 	}
+	p.reveal.activate(key)
 	p.Active.Set(key)
 	p.app.syncActiveTerminal(p)
 }
@@ -484,6 +488,7 @@ func (a *app) terminalTags(p *terminalPane) {
 							})
 					})
 				})
+				revealActiveTag(el, key, func() bool { return p.TagActive(key) }, p.reveal)
 			})
 		})
 	})

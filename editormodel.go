@@ -52,6 +52,7 @@ type editorPane struct {
 	Tabs      *ui.Signal[[]*editorTab]
 	Active    *ui.Signal[int]
 	TagScroll *ui.ScrollState
+	reveal    *tagActivation
 	// back and forward are the places this pane was before jumping: a
 	// definition, a reference, a search match, or another file. Each retains
 	// its own history, so going back in one pane never moves another.
@@ -67,6 +68,15 @@ func (p *editorPane) activeTab() *editorTab {
 		return nil
 	}
 	return tabs[i]
+}
+
+// activate chooses the tab at i and marks it to be scrolled into view.
+func (p *editorPane) activate(i int) {
+	tabs := p.Tabs.Peek()
+	if i >= 0 && i < len(tabs) && tabs[i] != nil {
+		p.reveal.activate(tabs[i].Path)
+	}
+	p.Active.Set(i)
 }
 
 // editorModel is the editor panes' state: the files open in each pane, and
@@ -100,6 +110,7 @@ func (m *editorModel) paneAt(key editorKey) *editorPane {
 		Tabs:      ui.NewSignalFunc[[]*editorTab](nil, nil),
 		Active:    ui.NewSignal(-1),
 		TagScroll: ui.NewScrollState(),
+		reveal:    newTagActivation(),
 	}
 	m.panes[key] = p
 	return p

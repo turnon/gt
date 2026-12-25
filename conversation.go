@@ -28,6 +28,8 @@ type conversation struct {
 
 	// Scroll is where the header's tags scroll sideways.
 	Scroll *ui.ScrollState
+
+	reveal *tagActivation
 }
 
 // convTag is one tag in a conversation pane's header and the pi agent it
@@ -55,6 +57,7 @@ func newConversation(a *app, key paneKey, path string) *conversation {
 		version: ui.NewSignal(1),
 		agents:  map[string]*pi.Agent{},
 		Scroll:  ui.NewScrollState(),
+		reveal:  newTagActivation(),
 	}
 	c.seq = 1
 	t := &convTag{
@@ -182,6 +185,7 @@ func (c *conversation) activateTag(key string) {
 	if !ok {
 		return
 	}
+	c.reveal.activate(key)
 	c.Active.Set(key)
 	c.app.agents[c.key] = g
 }

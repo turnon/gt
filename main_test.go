@@ -901,6 +901,58 @@ func TestConversationSessionTagsScrollSidewaysWithScrollBar(t *testing.T) {
 	}
 }
 
+func TestActivatingHiddenSessionTagScrollsItIntoViewOnce(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	c.order = nil
+	c.agents = map[string]*pi.Agent{}
+	tags := make([]pi.SessionTag, 0, 16)
+	for i := 0; i < 16; i++ {
+		prompt := fmt.Sprintf("Session %d with a prompt long enough to fill the header", i)
+		info := pi.SessionInfo{ID: fmt.Sprintf("s%d", i), LastMessage: prompt}
+		tag := c.addTag(c.newAgent(), info, false, i == 0)
+		tags = append(tags, pi.SessionTag{Key: tag.key, Info: info})
+	}
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if c.Scroll.MaxX() <= 0 {
+		t.Fatalf("session tags do not overflow their strip: max x = %v", c.Scroll.MaxX())
+	}
+
+	// Activating the last tag scrolled it into the strip, even though it was
+	// off its right edge before.
+	lastTag := tags[len(tags)-1]
+	c.ActivateSessionTag(lastTag.Key)
+	tt.Frame()
+	if got := c.Scroll.X(); got <= 0 || got > c.Scroll.MaxX() {
+		t.Fatalf("session tags scrolled to %v, want in (0, %v]", got, c.Scroll.MaxX())
+	}
+	last, ok := tt.Find(sessionTagPromptLabel(lastTag.Info.LastMessage))
+	if !ok {
+		t.Fatal("last session tag missing")
+	}
+	if last.X < 0 || last.X+last.W > 980 {
+		t.Fatalf("active session tag is out of view: %+v", last)
+	}
+
+	// Scrolling away from the active tag stays put, even when its own state
+	// rebuilds its tag.
+	c.Scroll.ScrollTo(0, 0)
+	tt.Frame()
+	if got := c.Scroll.X(); got != 0 {
+		t.Fatalf("session tags scrolled to %v after scrolling back, want 0", got)
+	}
+	c.CurrentAgent().Busy.Set(true)
+	tt.Frame()
+	if got := c.Scroll.X(); got != 0 {
+		t.Fatalf("active tag state change scrolled the strip back to %v", got)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
+
 func TestSessionListHighlightsOpenSessionState(t *testing.T) {
 	a := newTestApp()
 	g := testAgent(a)

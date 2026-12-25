@@ -341,7 +341,7 @@ func (a *app) restoreOpened() {
 					for i, f := range p.Tabs.Peek() {
 						rel, err := filepath.Rel(ws.ID, f.Path)
 						if err == nil && filepath.ToSlash(rel) == active {
-							p.Active.Set(i)
+							p.activate(i)
 							break
 						}
 					}

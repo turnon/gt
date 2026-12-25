@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"fmt"
-	"math"
 	"path/filepath"
 	"strings"
 
@@ -168,7 +167,11 @@ func (a *app) openEditorFile(path string) {
 				a.recordEditorNavigation(key)
 			}
 			a.editors.remember(key)
-			p.Active.Set(i)
+			if i != active {
+				p.activate(i)
+			} else {
+				p.Active.Set(i)
+			}
 			a.saveOpened()
 			return
 		}
@@ -186,7 +189,7 @@ func (a *app) openEditorFileIn(key editorKey, path string) *editorTab {
 	tabs := p.Tabs.Peek()
 	for i, open := range tabs {
 		if open.Path == path {
-			p.Active.Set(i)
+			p.activate(i)
 			return open
 		}
 	}
@@ -195,8 +198,7 @@ func (a *app) openEditorFileIn(key editorKey, path string) *editorTab {
 	next = append(next, tabs...)
 	next = append(next, f)
 	p.Tabs.Set(next)
-	p.Active.Set(len(next) - 1)
-	p.TagScroll.ScrollTo(math.MaxFloat32, 0)
+	p.activate(len(next) - 1)
 	a.saveOpened()
 	// The base its gutter marks changes against is read with the file: the
 	// last read asked for is the one that applies, as it reads HEAD later.
@@ -218,6 +220,7 @@ func (a *app) closeEditorFile(key editorKey, i int) {
 	}
 	f := tabs[i]
 	active := p.Active.Peek()
+	oldActive := p.activeTab()
 	next := make([]*editorTab, 0, len(tabs)-1)
 	next = append(next, tabs[:i]...)
 	next = append(next, tabs[i+1:]...)
@@ -230,7 +233,11 @@ func (a *app) closeEditorFile(key editorKey, i int) {
 	case active == i && active >= len(next):
 		active = len(next) - 1
 	}
-	p.Active.Set(active)
+	if len(next) > 0 && active >= 0 && active < len(next) && next[active] != oldActive {
+		p.activate(active)
+	} else {
+		p.Active.Set(active)
+	}
 	a.saveOpened()
 	// The file the tag showed goes with it: no editor shows it any more,
 	// so its language server closes the document.
