@@ -357,6 +357,9 @@ func (a *app) editorTags(key paneKey) {
 				m.Item("Close Others").OnClick(func() { a.askCloseOtherEditorFiles(ek, f) })
 				m.Item("Close to the Right").OnClick(func() { a.askCloseEditorFilesToRight(ek, f) })
 				m.Item("Close All").OnClick(func() { a.askCloseAllEditorFiles(ek) })
+				m.Separator()
+				m.Item("Copy Path").OnClick(func() { a.copyText(f.Path) })
+				m.Item("Copy Relative Path").OnClick(func() { a.copyText(a.treeRelativePath(f.Path)) })
 			})
 			el.OnPress(func(down bool) {
 				if down {

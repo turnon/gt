@@ -252,7 +252,8 @@ a Windows server reports them as unsupported.
   editing; larger files show a read-only copy. Every file opened there gets a
   tag in the pane's header: choosing a tag shows that file again, its `×`
   closes it, its context menu offers **Close**, **Close Others**,
-  **Close to the Right**, and **Close All**, and the tags scroll sideways with a horizontal scroll bar when they
+  **Close to the Right**, and **Close All**, then **Copy Path** and
+  **Copy Relative Path** below a divider, and the tags scroll sideways with a horizontal scroll bar when they
   outgrow the pane. Each tag keeps its own carets, folds, and scroll, and a dot
   marks unsaved changes. `⌘S` saves the file showing in the remembered editor;
   closing an edited tag asks whether to save, discard, or cancel. The gutter

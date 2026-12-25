@@ -2186,12 +2186,32 @@ func TestEditorTagContextMenu(t *testing.T) {
 	if tt.SystemMenu() != nil || tt.Menu() != nil {
 		t.Fatal("editor tag menu is the system's, want one drawn in the window")
 	}
-	wantMenu := []string{"Close", "Close Others", "Close to the Right", "Close All"}
+	wantMenu := []string{"Close", "Close Others", "Close to the Right", "Close All", "Copy Path", "Copy Relative Path"}
 	for _, label := range wantMenu {
 		if !tt.HasExactText(label) {
 			t.Fatalf("editor tag menu missing %q: %q", label, tt.Texts())
 		}
 	}
+	if err := tt.Click("Copy Path"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := tt.Clipboard(), filepath.Join(dir, "two.go"); got != want {
+		t.Errorf("Copy Path copied %q, want %q", got, want)
+	}
+	if err := tt.RightClick("Open two.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Copy Relative Path"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := tt.Clipboard(), "two.go"; got != want {
+		t.Errorf("Copy Relative Path copied %q, want %q", got, want)
+	}
+	if err := tt.RightClick("Open two.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
 	if err := tt.Click("Close Others"); err != nil {
 		t.Fatal(err)
 	}
