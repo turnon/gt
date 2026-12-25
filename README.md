@@ -390,7 +390,7 @@ prompt templates are handled by pi itself.
 | `remote_run.go` | the client mode window |
 | `pty_server_*.go` | pseudo-terminals for server-side terminal panes |
 | `treeSearch.go` | tree pane views: search and replace across the workspace |
-| `tabs.go` | tabs: opening, closing with confirmation, persistence, and the editor load |
+| `editortabs.go` | editor file tabs: opening, closing with confirmation, persistence, and the editor load |
 | `references.go` | go-to-references: the callers tree and preview layer |
 | `layout.go` | layout tree: splits, ids, normalization, and removing a pane |
 | `view.go` | native UI: tabs, panes, transcript, composer, bars, dialogs |
