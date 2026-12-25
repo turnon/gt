@@ -249,6 +249,82 @@ func TestConversationGroupsLoopAndSteering(t *testing.T) {
 	}
 }
 
+func TestRestoredHistoryGroupsQueuedSteeringPrompt(t *testing.T) {
+	a := newTestApp()
+	c := a.primaryConversation()
+	g := c.CurrentAgent()
+
+	base := time.Date(2026, 12, 25, 6, 0, 0, 0, time.UTC)
+	baseMs := base.UnixMilli()
+	entryTime := func(ms int64) string { return base.Add(time.Duration(ms) * time.Millisecond).Format(time.RFC3339Nano) }
+	userMsg := func(text string, ts int64) map[string]any {
+		return map[string]any{
+			"role":      "user",
+			"content":   []any{map[string]any{"type": "text", "text": text}},
+			"timestamp": float64(baseMs + ts),
+		}
+	}
+	assistantMsg := func(text string, ts int64) map[string]any {
+		return map[string]any{
+			"role":       "assistant",
+			"content":    []any{map[string]any{"type": "text", "text": text}},
+			"stopReason": "stop",
+			"timestamp":  float64(baseMs + ts),
+		}
+	}
+	msgs := []any{
+		userMsg("first", 1000),
+		assistantMsg("first answer", 1100),
+		userMsg("steer this", 1300),
+		assistantMsg("steered answer", 1700),
+		userMsg("next prompt", 2000),
+		assistantMsg("next answer", 2100),
+	}
+	// Steering after an assistant answer leaves no trace in the message
+	// itself, so the session entry times tell it from a new prompt.
+	entries := []any{
+		map[string]any{"type": "message", "timestamp": entryTime(1001), "message": msgs[0]},
+		map[string]any{"type": "message", "timestamp": entryTime(1600), "message": msgs[1]},
+		map[string]any{"type": "message", "timestamp": entryTime(1601), "message": msgs[2]},
+		map[string]any{"type": "message", "timestamp": entryTime(1800), "message": msgs[3]},
+		map[string]any{"type": "message", "timestamp": entryTime(2001), "message": msgs[4]},
+		map[string]any{"type": "message", "timestamp": entryTime(2200), "message": msgs[5]},
+	}
+	g.Exec = func(cmdType string, fields map[string]any, done func(*pi.Response, error)) {
+		if done == nil {
+			return
+		}
+		switch cmdType {
+		case "switch_session":
+			done(okResponse(cmdType, map[string]any{"cancelled": false}), nil)
+		case "get_messages":
+			done(okResponse(cmdType, map[string]any{"messages": msgs}), nil)
+		case "get_entries":
+			done(okResponse(cmdType, map[string]any{"entries": entries}), nil)
+		default:
+			done(okResponse(cmdType, nil), nil)
+		}
+	}
+
+	c.OpenSession(pi.SessionInfo{Path: "/tmp/steer.jsonl", ID: "s1", FirstMessage: "first", Modified: time.Now(), Messages: 4})
+
+	groupOf := map[string]int{}
+	for _, e := range g.Entries.Peek() {
+		if e.Kind == pi.EntryUser || e.Kind == pi.EntryAssistant {
+			groupOf[e.Text.Peek()] = e.Group
+		}
+	}
+	for _, text := range []string{"first", "first answer", "steer this", "steered answer"} {
+		if groupOf[text] != groupOf["first"] {
+			t.Errorf("%q is in group %d, want %d", text, groupOf[text], groupOf["first"])
+		}
+	}
+	if groupOf["next prompt"] == groupOf["first"] || groupOf["next answer"] != groupOf["next prompt"] {
+		t.Errorf("next run groups: first=%d next prompt=%d next answer=%d",
+			groupOf["first"], groupOf["next prompt"], groupOf["next answer"])
+	}
+}
+
 func TestConversationGroupsEntriesWithoutGroupIDs(t *testing.T) {
 	entries := []*pi.Entry{
 		{ID: 1, Kind: pi.EntryUser, Text: ui.NewSignal("one")},

@@ -117,6 +117,7 @@ type Message struct {
 	Summary      string          `json:"summary"`
 	TokensBefore int             `json:"tokensBefore"`
 	Timestamp    float64         `json:"timestamp"`
+	DurationMs   int64           `json:"durationMs"`
 }
 
 // Block is a content block inside a message.

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -1039,19 +1040,125 @@ func (g *Agent) loadHistory() {
 			return
 		}
 		raw, _ := data["messages"].([]any)
-		g.renderHistory(raw)
-		if g.ScrollToEnd != nil {
-			g.ScrollToEnd()
-		}
+		g.loadHistoryTimes(func(times historyTiming) {
+			g.renderHistory(raw, times)
+			if g.ScrollToEnd != nil {
+				g.ScrollToEnd()
+			}
+		})
 	})
 }
 
-func (g *Agent) renderHistory(items []any) {
+// historyTiming maps each message to the time its session entry was
+// persisted. That is when the previous message finished, which tells a prompt
+// queued while that message ran (a steering or follow-up prompt) from one
+// typed after the run settled.
+type historyTiming struct {
+	byKey map[string][]time.Time
+}
+
+func historyTimingKey(role string, timestampMs int64) string {
+	return role + "\x00" + strconv.FormatInt(timestampMs, 10)
+}
+
+func (h historyTiming) take(msg *Message) time.Time {
+	if len(h.byKey) == 0 || msg.Timestamp <= 0 {
+		return time.Time{}
+	}
+	key := historyTimingKey(msg.Role, int64(msg.Timestamp))
+	times := h.byKey[key]
+	if len(times) == 0 {
+		return time.Time{}
+	}
+	h.byKey[key] = times[1:]
+	return times[0]
+}
+
+// loadHistoryTimes reads the timestamps of the active session's message
+// entries, falling back to none when pi cannot report entries.
+func (g *Agent) loadHistoryTimes(done func(historyTiming)) {
+	g.Exec("get_entries", nil, func(resp *Response, err error) {
+		timing := historyTiming{byKey: map[string][]time.Time{}}
+		if err == nil && resp != nil && resp.Success {
+			var data struct {
+				Entries []struct {
+					Type      string          `json:"type"`
+					Timestamp string          `json:"timestamp"`
+					Message   json.RawMessage `json:"message"`
+				} `json:"entries"`
+			}
+			if json.Unmarshal(resp.Data, &data) == nil {
+				for _, entry := range data.Entries {
+					at := parseEntryTime(entry.Timestamp)
+					if at.IsZero() {
+						continue
+					}
+					var role string
+					var timestamp float64
+					switch entry.Type {
+					case "message":
+						var m struct {
+							Role      string  `json:"role"`
+							Timestamp float64 `json:"timestamp"`
+						}
+						if json.Unmarshal(entry.Message, &m) != nil || m.Role == "" || m.Timestamp <= 0 {
+							continue
+						}
+						role, timestamp = m.Role, m.Timestamp
+					case "compaction":
+						role, timestamp = "compactionSummary", float64(at.UnixMilli())
+					case "branch_summary":
+						role, timestamp = "branchSummary", float64(at.UnixMilli())
+					case "custom_message":
+						role, timestamp = "custom", float64(at.UnixMilli())
+					default:
+						continue
+					}
+					key := historyTimingKey(role, int64(timestamp))
+					timing.byKey[key] = append(timing.byKey[key], at)
+				}
+			}
+		}
+		done(timing)
+	})
+}
+
+// queuedUserPrompt reports whether a user prompt was typed while the previous
+// message was still running or looping, so it belongs to the same box.
+func queuedUserPrompt(prev *Message, prevAt time.Time, prevQueued bool, timestamp float64) bool {
+	if prev == nil {
+		return false
+	}
+	if prev.Role == "user" {
+		return prevQueued
+	}
+	if prev.Role == "toolResult" {
+		return true
+	}
+	if prev.Role != "assistant" {
+		return false
+	}
+	if prev.StopReason == "toolUse" {
+		return true
+	}
+	end := int64(0)
+	if !prevAt.IsZero() {
+		end = prevAt.UnixMilli()
+	} else if prev.DurationMs > 0 {
+		end = int64(prev.Timestamp) + prev.DurationMs
+	}
+	return end > 0 && timestamp > 0 && int64(timestamp) < end
+}
+
+func (g *Agent) renderHistory(items []any, times historyTiming) {
 	g.toolEntries = map[string]*Entry{}
 	g.sessionReasoning = 0
 	g.group = 0
 	g.loopActive = false
 
+	var prev *Message
+	var prevAt time.Time
+	prevQueued := false
 	for _, item := range items {
 		payload, err := json.Marshal(item)
 		if err != nil {
@@ -1061,6 +1168,7 @@ func (g *Agent) renderHistory(items []any) {
 		if err := json.Unmarshal(payload, &msg); err != nil {
 			continue
 		}
+		entryAt := times.take(&msg)
 		if msg.Usage != nil {
 			g.sessionReasoning += msg.Usage.Reasoning
 		}
@@ -1078,10 +1186,16 @@ func (g *Agent) renderHistory(items []any) {
 		switch msg.Role {
 		case "user":
 			if text := strings.TrimSpace(msg.Text()); text != "" {
-				g.group = 0
+				queued := queuedUserPrompt(prev, prevAt, prevQueued, msg.Timestamp)
+				if !queued || g.group == 0 {
+					g.group = 0
+				}
 				e := stamp(g.newEntry(EntryUser))
 				e.Text.Set(text)
 				g.appendEntry(e)
+				prevQueued = queued
+			} else {
+				prevQueued = false
 			}
 
 		case "assistant":
@@ -1154,6 +1268,11 @@ func (g *Agent) renderHistory(items []any) {
 				g.pushNotice("Branch summary: %s", truncate(firstLine(msg.Summary), 120))
 			}
 		}
+		if msg.Role != "user" {
+			prevQueued = false
+		}
+		prev = &msg
+		prevAt = entryAt
 	}
 	g.group = 0
 	g.loopActive = false

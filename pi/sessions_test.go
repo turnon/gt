@@ -43,3 +43,30 @@ func TestListSessionsKeepsWholeLastPrompt(t *testing.T) {
 		t.Errorf("session prompt = %q", got)
 	}
 }
+
+func TestQueuedUserPromptRecognizesSteering(t *testing.T) {
+	at := time.UnixMilli(10_000)
+	cases := []struct {
+		name       string
+		prev       *Message
+		prevAt     time.Time
+		prevQueued bool
+		userAt     float64
+		want       bool
+	}{
+		{"first prompt", nil, time.Time{}, false, 10_000, false},
+		{"after tool result", &Message{Role: "toolResult"}, time.Time{}, false, 2_000, true},
+		{"typed while assistant answered", &Message{Role: "assistant", StopReason: "stop", Timestamp: 3_000}, at, false, 9_500, true},
+		{"typed after assistant answered", &Message{Role: "assistant", StopReason: "stop", Timestamp: 3_000}, at, false, 10_500, false},
+		{"duration fallback", &Message{Role: "assistant", StopReason: "stop", Timestamp: 9_000, DurationMs: 2_000}, time.Time{}, false, 10_500, true},
+		{"after tool use", &Message{Role: "assistant", StopReason: "toolUse"}, time.Time{}, false, 10_500, true},
+		{"second queued prompt", &Message{Role: "user"}, time.Time{}, true, 10_500, true},
+		{"new prompt after prompt", &Message{Role: "user"}, time.Time{}, false, 10_500, false},
+		{"after system", &Message{Role: "system"}, time.Time{}, false, 9_000, false},
+	}
+	for _, tc := range cases {
+		if got := queuedUserPrompt(tc.prev, tc.prevAt, tc.prevQueued, tc.userAt); got != tc.want {
+			t.Errorf("%s = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
