@@ -88,6 +88,10 @@ type Agent struct {
 
 	// next numbers this conversation's rows, so its list has stable keys.
 	next int
+	// group is the box rows now belong to, and loopActive keeps prompts
+	// sent while a loop runs (steering or follow-up) in that same box.
+	group      int
+	loopActive bool
 
 	Connected *ui.Signal[bool]
 	Fatal     *ui.Signal[string]
@@ -327,6 +331,8 @@ func (g *Agent) MoveConversationTo(dst *Agent) {
 	dst.SessionTagScroll, g.SessionTagScroll = g.SessionTagScroll, dst.SessionTagScroll
 
 	dst.next, g.next = g.next, 0
+	dst.group, g.group = g.group, 0
+	dst.loopActive, g.loopActive = g.loopActive, false
 	dst.textEntries, g.textEntries = g.textEntries, map[int]*Entry{}
 	dst.thinkEntries, g.thinkEntries = g.thinkEntries, map[int]*Entry{}
 	dst.toolEntries, g.toolEntries = g.toolEntries, map[string]*Entry{}

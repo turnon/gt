@@ -71,7 +71,7 @@ type app struct {
 
 	// lists and composers are the conversation views of each agent: the
 	// transcript list commands scroll, and the field shortcuts focus.
-	lists     map[*pi.Agent]*ui.ListElement[*pi.Entry, int]
+	lists     map[*pi.Agent]*ui.ListElement[int, int]
 	composers map[*pi.Agent]*ui.TextAreaElement
 
 	// terms and termErrs mirror each terminal pane's active tag: its shell,
@@ -273,7 +273,7 @@ func newApp(cfg config) *app {
 		agents:                map[paneKey]*pi.Agent{},
 		convs:                 map[paneKey]*conversation{},
 		retiring:              map[*pi.Agent]pi.SessionInfo{},
-		lists:                 map[*pi.Agent]*ui.ListElement[*pi.Entry, int]{},
+		lists:                 map[*pi.Agent]*ui.ListElement[int, int]{},
 		composers:             map[*pi.Agent]*ui.TextAreaElement{},
 		sidebarSection:        ui.NewSignal(sidebarFolder),
 		shellDrafts:           map[string]*ui.Signal[string]{},

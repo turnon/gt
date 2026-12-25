@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -183,6 +184,197 @@ func TestConversationTagDoneState(t *testing.T) {
 	tags = c.DisplayTags()
 	if tags[0].Done || tags[0].Streaming {
 		t.Fatalf("resumed tag should be idle: %+v", tags)
+	}
+}
+
+func TestConversationGroupsLoopAndSteering(t *testing.T) {
+	a := newTestApp()
+	g := testAgent(a)
+	user := func(text string) {
+		g.HandleEvent(pi.Event{Type: "message_start", Message: raw(map[string]any{"role": "user", "content": text})})
+	}
+	assistant := func(text string) {
+		g.HandleEvent(pi.Event{Type: "message_start", Message: raw(map[string]any{"role": "assistant"})})
+		g.HandleEvent(pi.Event{Type: "message_update", AssistantMessageEvt: &pi.AssistantMessageEvent{Type: "text_delta", ContentIndex: 0, Delta: text}})
+		g.HandleEvent(pi.Event{Type: "message_end", Message: raw(map[string]any{
+			"role": "assistant", "content": []map[string]any{{"type": "text", "text": text}}, "stopReason": "stop",
+		})})
+	}
+
+	g.HandleEvent(pi.Event{Type: "agent_start"})
+	user("first prompt")
+	assistant("first answer")
+	g.HandleEvent(pi.Event{Type: "tool_execution_start", ToolCallID: "t1", ToolName: "bash", Args: raw(map[string]any{"command": "ls"})})
+	g.HandleEvent(pi.Event{Type: "tool_execution_end", ToolCallID: "t1", ToolName: "bash"})
+	user("steer this")
+	assistant("steered answer")
+	g.HandleEvent(pi.Event{Type: "agent_settled"})
+
+	// A new loop after settling starts a new box.
+	g.HandleEvent(pi.Event{Type: "agent_start"})
+	user("next loop")
+	assistant("next answer")
+	g.HandleEvent(pi.Event{Type: "agent_settled"})
+
+	groups := conversationGroups(g.Entries.Peek())
+	if len(groups) != 2 {
+		t.Fatalf("groups = %d, want 2: %+v", len(groups), groups)
+	}
+	for i, gr := range groups {
+		if !gr.boxed {
+			t.Errorf("group %d is not boxed", i)
+		}
+	}
+	if groups[0].key == groups[1].key {
+		t.Fatalf("two loops share box key %d", groups[0].key)
+	}
+	for _, gr := range groups {
+		for _, e := range gr.entries {
+			if e.Group != gr.key {
+				t.Errorf("entry %d (%q) is in group %d, want %d", e.ID, e.Text.Peek(), e.Group, gr.key)
+			}
+		}
+	}
+	if len(groups[0].entries) != 6 {
+		t.Fatalf("first box has %d entries, want prompt, answer, tool, steering, answer, summary", len(groups[0].entries))
+	}
+	if got := groups[0].entries[3].Text.Peek(); got != "steer this" {
+		t.Errorf("steering prompt = %q, want it in the first box", got)
+	}
+	if len(groups[1].entries) != 3 {
+		t.Fatalf("second box has %d entries, want prompt, answer, summary", len(groups[1].entries))
+	}
+	if got := groups[1].entries[0].Text.Peek(); got != "next loop" {
+		t.Errorf("second box starts with %q, want next loop", got)
+	}
+}
+
+func TestConversationGroupsEntriesWithoutGroupIDs(t *testing.T) {
+	entries := []*pi.Entry{
+		{ID: 1, Kind: pi.EntryUser, Text: ui.NewSignal("one")},
+		{ID: 2, Kind: pi.EntryAssistant, Text: ui.NewSignal("answer one")},
+		{ID: 3, Kind: pi.EntryTool, Text: ui.NewSignal("tool")},
+		{ID: 4, Kind: pi.EntryUser, Text: ui.NewSignal("two")},
+		{ID: 5, Kind: pi.EntryAssistant, Text: ui.NewSignal("answer two")},
+	}
+	groups := conversationGroups(entries)
+	if len(groups) != 2 {
+		t.Fatalf("groups = %d, want 2", len(groups))
+	}
+	if len(groups[0].entries) != 3 || len(groups[1].entries) != 2 {
+		t.Fatalf("group sizes = %d, %d, want 3, 2", len(groups[0].entries), len(groups[1].entries))
+	}
+	for i, gr := range groups {
+		if !gr.boxed {
+			t.Errorf("group %d is not boxed", i)
+		}
+	}
+}
+
+func TestEntryBlocksGroupsSequentialThinkingAndTools(t *testing.T) {
+	entries := []*pi.Entry{
+		{ID: 1, Kind: pi.EntryUser},
+		{ID: 2, Kind: pi.EntryThinking},
+		{ID: 3, Kind: pi.EntryTool},
+		{ID: 4, Kind: pi.EntryCommand},
+		{ID: 5, Kind: pi.EntryAssistant},
+		{ID: 6, Kind: pi.EntryThinking},
+		{ID: 7, Kind: pi.EntryTool},
+		{ID: 8, Kind: pi.EntryUser},
+		{ID: 9, Kind: pi.EntryThinking},
+		{ID: 10, Kind: pi.EntryTool},
+	}
+	blocks := entryBlocks(entries)
+	want := []struct {
+		key       int
+		n         int
+		thinkTool bool
+	}{
+		{1, 1, false},
+		{2, 3, true},
+		{5, 1, false},
+		{6, 2, true},
+		{8, 1, false},
+		{9, 2, true},
+	}
+	if len(blocks) != len(want) {
+		t.Fatalf("blocks = %d, want %d: %+v", len(blocks), len(want), blocks)
+	}
+	for i, w := range want {
+		if blocks[i].key != w.key || len(blocks[i].entries) != w.n || blocks[i].thinkTool != w.thinkTool {
+			t.Errorf("block %d = key %d n=%d thinkTool=%v, want %+v",
+				i, blocks[i].key, len(blocks[i].entries), blocks[i].thinkTool, w)
+		}
+	}
+}
+
+func TestThinkToolBoxFoldsEntireBoxAndEntries(t *testing.T) {
+	a := newTestApp()
+	g := testAgent(a)
+	entry := func(id int, kind pi.EntryKind, text string) *pi.Entry {
+		return &pi.Entry{
+			ID: id, Kind: kind, Group: 1,
+			Text: ui.NewSignal(text), Done: ui.NewSignal(true),
+			Failed: ui.NewSignal(false), Status: ui.NewSignal(""), Expanded: ui.NewSignal(false),
+		}
+	}
+	tool := entry(3, pi.EntryTool, "tool output")
+	tool.Name = "bash"
+	tool.Args = "ls"
+	g.Entries.Set([]*pi.Entry{
+		entry(1, pi.EntryUser, "run"),
+		entry(2, pi.EntryThinking, "earlier thought"),
+		tool,
+		entry(4, pi.EntryThinking, "latest thought"),
+		entry(5, pi.EntryUser, "steer"),
+		entry(6, pi.EntryThinking, "after steering"),
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if tt.HasText("Thinking & tools") {
+		t.Fatalf("think/tool box still has its title: %q", tt.Texts())
+	}
+	if !tt.HasText("latest thought") || !tt.HasText("after steering") {
+		t.Fatalf("folded boxes do not preview their last message: %q", tt.Texts())
+	}
+	for _, hidden := range []string{"earlier thought", "bash", "tool output"} {
+		if tt.HasText(hidden) {
+			t.Errorf("folded box shows earlier entry %q: %q", hidden, tt.Texts())
+		}
+	}
+	if n := strings.Count(strings.Join(tt.Texts(), "\n"), "Unfold thinking and tools"); n != 4 {
+		t.Errorf("unfold arrows = %d, want 4: %q", n, tt.Texts())
+	}
+
+	if err := tt.Click("Unfold thinking and tools"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"earlier thought", "bash", "tool output", "latest thought", "after steering"} {
+		if !tt.HasText(want) {
+			t.Errorf("unfolded box is missing %q in %q", want, tt.Texts())
+		}
+	}
+	if !tt.HasText("Fold thinking and tools") {
+		t.Fatalf("unfolded box has no fold arrows: %q", tt.Texts())
+	}
+	text := strings.Join(tt.Texts(), "\n")
+	if n := strings.Count(text, "Show thinking"); n != 2 {
+		t.Errorf("folded thinking entries = %d, want 2: %q", n, tt.Texts())
+	}
+	if n := strings.Count(text, "Show output"); n != 1 {
+		t.Errorf("folded tool entries = %d, want 1: %q", n, tt.Texts())
+	}
+	if err := tt.Click("Show thinking"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Hide thinking") {
+		t.Fatalf("clicking a folded thinking entry did not expand it: %q", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
 	}
 }
 

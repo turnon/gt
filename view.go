@@ -37,79 +37,88 @@ var (
 	searchIcon       = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`))
 	chevronRightIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`))
 	chevronDownIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`))
+	chevronUpIcon    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>`))
 	replaceAllIcon   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></svg>`))
 )
 
 var (
-	page             = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
-	tabClose         = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
-	statusRow        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Grow(1), s.MinWidth(0), s.Padding(0, 10))
-	editorTagList    = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
-	editorTag        = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
-	editorTagFace    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(1, 6, 4, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
-	editorTagText    = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
-	editorTagDirty   = s.Of(s.FontSize(9), s.TextColor(s.Palette.Accent), s.MaxLines(1))
-	editorTagClose   = s.Of(s.Padding(3, 4, 1), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
-	treeTagList      = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false))
-	treeTag          = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(32), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
-	treeTagFace      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Grow(1), s.MinWidth(0), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
-	sessionAddButton = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.AlignSelf(s.Center), s.Width(26), s.Height(26), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Accent)), s.Focused(s.BorderColor(s.Palette.Border)))
-	sessionTagList   = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
-	sessionTagBar    = s.Of(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(s.Palette.Border))
-	sessionTag       = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.MaxWidth(240), s.Padding(0), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
-	sessionTagFace   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(1, 6, 4, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
-	sessionTagDot    = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(s.Palette.TextMuted), s.Margin(0, 3, 0, 0), s.Translate(0, 2))
-	sessionTagText   = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
-	treeGroupToggle  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(18), s.Height(18), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
-	searchToggle     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(24), s.Height(24), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)), s.Checked(s.TextColor(s.Palette.Accent)))
-	replaceAllButton = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(28), s.Height(28), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
-	mainEmpty        = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
-	workspaceList    = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
-	workspaceRoot    = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
-	workspaceDir     = s.Of(s.FontSize(12), s.MaxLines(1))
-	workspaceFile    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
-	emptyHead        = s.Of(s.FontSize(13), s.MaxLines(1))
-	emptySub         = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
-	mainColumn       = s.Of(s.Grow(1), s.MinWidth(0.01), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Vertical))
-	muted            = s.TextColor(s.Palette.TextMuted)
-	small            = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	body             = s.Of(s.Grow(1), s.MinHeight(0))
-	welcome          = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(40, 24))
-	greeting         = s.Of(s.FontSize(30), s.FontWeight(s.Bold))
-	chips            = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Justify(s.Center), s.Padding(16, 0, 0, 0))
-	chip             = s.Of(s.Padding(9, 14), s.Radius(0), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(13), s.Hover(s.Background(s.Palette.SurfaceHover)))
-	listStyle        = s.Of(s.Grow(1), s.Padding(18, 20, 8, 20), s.Gap(14))
-	rowStyle         = s.Of(s.Width(s.Fill))
-	columnStyle      = s.Of(s.Width(s.Fill), s.MaxWidth(760), s.Gap(6))
-	userBubble       = s.Of(s.Padding(9, 13), s.Radius(0), s.Background(s.Palette.Surface), s.MaxWidth(560))
-	noticeText       = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
-	errorText        = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
-	thinkingBox      = s.Of(s.Padding(8, 10), s.Radius(0), s.Background(s.Palette.Surface), s.Gap(6))
-	thinkingTxt      = s.Of(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
-	card             = s.Of(s.Padding(8, 10), s.Radius(0), s.Background(s.Palette.Surface), s.Gap(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	toolName         = s.Of(s.FontSize(13), s.FontWeight(s.Bold))
-	outputTxt        = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(0))
-	editorBox        = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Background), s.Radius(0))
-	entryToggle      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(18), s.Height(18), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
-	composerWrap     = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
-	composerBox      = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Palette.Surface))
-	composerRow      = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill))
-	composerFooter   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Width(s.Fill), s.MinWidth(0), s.Padding(4, 10, 0, 2))
-	inputStyle       = s.Of(s.Grow(1), s.MinHeight(0), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
-	statusChip       = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(0), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
-	statsChip        = s.Of(statusChip, s.Underline(false), s.Hover(s.Background(s.Palette.SurfaceHover), s.Underline(false)))
-	promptForkSwitch = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-	pickRow          = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
-	menuPanel        = s.Of(s.Padding(12), s.Gap(8), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip), ui.Animate(&ui.Transition{Animation: ui.Snappy, Flip: true}), s.Enter(s.Opacity(0), s.Y(-6)), s.Exit(s.Opacity(0), s.Y(-6)))
-	sheetInput       = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
-	widgetBar        = s.Of(s.Padding(4, 20), s.Gap(2))
-	dialogTitle      = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
-	infoText         = s.Of(s.FontSize(13), s.LineHeight(1.5))
-	diffLayer        = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 1, 0), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
-	referencesLayer  = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10, 0, 0, 0), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 1, 0), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
-	layerResizeGrip  = s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(6), s.Cursor(s.CursorResizeNS), s.ZIndex(1))
-	referencePane    = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(0), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
-	referenceList    = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(1))
+	page                 = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
+	tabClose             = s.Of(s.FontSize(12), s.Padding(1, 4), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
+	statusRow            = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Grow(1), s.MinWidth(0), s.Padding(0, 10))
+	editorTagList        = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
+	editorTag            = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
+	editorTagFace        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(1, 6, 4, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
+	editorTagText        = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
+	editorTagDirty       = s.Of(s.FontSize(9), s.TextColor(s.Palette.Accent), s.MaxLines(1))
+	editorTagClose       = s.Of(s.Padding(3, 4, 1), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Danger)))
+	treeTagList          = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Grow(1), s.MinWidth(0), s.NoShrink(false))
+	treeTag              = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Width(32), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
+	treeTagFace          = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Grow(1), s.MinWidth(0), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
+	sessionAddButton     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.AlignSelf(s.Center), s.Width(26), s.Height(26), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Accent)), s.Focused(s.BorderColor(s.Palette.Border)))
+	sessionTagList       = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.MinWidth(0), s.NoShrink(false), s.Overflow(s.ScrollX))
+	sessionTagBar        = s.Of(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(s.Palette.Border))
+	sessionTag           = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.MaxWidth(240), s.Padding(0), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	sessionTagFace       = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(1, 6, 4, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
+	sessionTagDot        = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(s.Palette.TextMuted), s.Margin(0, 3, 0, 0), s.Translate(0, 2))
+	sessionTagText       = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
+	treeGroupToggle      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(18), s.Height(18), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
+	searchToggle         = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(24), s.Height(24), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)), s.Checked(s.TextColor(s.Palette.Accent)))
+	replaceAllButton     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(28), s.Height(28), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
+	mainEmpty            = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
+	workspaceList        = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
+	workspaceRoot        = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
+	workspaceDir         = s.Of(s.FontSize(12), s.MaxLines(1))
+	workspaceFile        = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+	emptyHead            = s.Of(s.FontSize(13), s.MaxLines(1))
+	emptySub             = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+	mainColumn           = s.Of(s.Grow(1), s.MinWidth(0.01), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Vertical))
+	muted                = s.TextColor(s.Palette.TextMuted)
+	small                = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	body                 = s.Of(s.Grow(1), s.MinHeight(0))
+	welcome              = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(40, 24))
+	greeting             = s.Of(s.FontSize(30), s.FontWeight(s.Bold))
+	chips                = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Justify(s.Center), s.Padding(16, 0, 0, 0))
+	chip                 = s.Of(s.Padding(9, 14), s.Radius(0), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(13), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	listStyle            = s.Of(s.Grow(1), s.Padding(18, 20, 8, 20), s.Gap(14))
+	rowStyle             = s.Of(s.Width(s.Fill))
+	columnStyle          = s.Of(s.Width(s.Fill), s.MaxWidth(760), s.Gap(6))
+	conversationBox      = s.Of(s.Radius(0), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(8))
+	userBubble           = s.Of(s.Width(s.Fill), s.Padding(9, 13), s.Radius(0), s.Background(s.Palette.Surface))
+	noticeText           = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+	errorText            = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
+	thinkingBox          = s.Of(s.Radius(0), s.Gap(6))
+	thinkingTxt          = s.Of(s.FontSize(13), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+	card                 = s.Of(s.Radius(0), s.Gap(6))
+	responseInBox        = s.Of(s.Width(s.Fill), s.Padding(0, 12))
+	thinkToolBox         = s.Of(s.Width(s.Fill), s.Radius(0), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(0))
+	thinkToolContent     = s.Of(s.Width(s.Fill), s.Padding(8, 0), s.Gap(6))
+	thinkToolMessage     = s.Of(s.Width(s.Fill), s.Padding(0, 20))
+	thinkToolDivider     = s.Of(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(s.Palette.Border))
+	thinkToolDividerWrap = s.Of(s.Width(s.Fill), s.Padding(0, 12))
+	thinkToolFoldBar     = s.Of(s.Width(s.Fill), s.Height(16), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Text)))
+	toolName             = s.Of(s.FontSize(13), s.FontWeight(s.Bold))
+	outputTxt            = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(0))
+	editorBox            = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Background), s.Radius(0))
+	entryToggle          = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(18), s.Height(18), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
+	composerWrap         = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
+	composerBox          = s.Of(s.Direction(s.Vertical), s.Gap(6), s.Width(s.Fill), s.MaxWidth(860), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(0), s.Background(s.Palette.Surface))
+	composerRow          = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.End), s.Width(s.Fill))
+	composerFooter       = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Width(s.Fill), s.MinWidth(0), s.Padding(4, 10, 0, 2))
+	inputStyle           = s.Of(s.Grow(1), s.MinHeight(0), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Padding(4, 6), s.Focused(s.BorderColor(s.Transparent)))
+	statusChip           = s.Of(s.FontSize(12), s.Padding(2, 8), s.Radius(0), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	statsChip            = s.Of(statusChip, s.Underline(false), s.Hover(s.Background(s.Palette.SurfaceHover), s.Underline(false)))
+	promptForkSwitch     = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+	pickRow              = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	menuPanel            = s.Of(s.Padding(12), s.Gap(8), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip), ui.Animate(&ui.Transition{Animation: ui.Snappy, Flip: true}), s.Enter(s.Opacity(0), s.Y(-6)), s.Exit(s.Opacity(0), s.Y(-6)))
+	sheetInput           = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
+	widgetBar            = s.Of(s.Padding(4, 20), s.Gap(2))
+	dialogTitle          = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
+	infoText             = s.Of(s.FontSize(13), s.LineHeight(1.5))
+	diffLayer            = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 1, 0), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
+	referencesLayer      = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorCenter, s.AnchorCenter), s.Width(s.Fill), s.MaxHeight(s.Fill), s.ZIndex(2), s.Direction(s.Vertical), s.Gap(8), s.Padding(10, 0, 0, 0), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 1, 0), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip))
+	layerResizeGrip      = s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(6), s.Cursor(s.CursorResizeNS), s.ZIndex(1))
+	referencePane        = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(0), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
+	referenceList        = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(1))
 )
 
 // The diff layer shows ten lines of its text at most, centered in its
@@ -597,68 +606,242 @@ func (a *app) welcome(g *pi.Agent) {
 	})
 }
 
+// conversationGroup is one box of the transcript: a user prompt and the
+// rows its loop produced, or an unboxed run of rows outside any prompt.
+type conversationGroup struct {
+	key     int
+	entries []*pi.Entry
+	boxed   bool
+}
+
+// conversationGroups splits entries into boxes. Entries carry the group of
+// the loop that made them; rows without one fall back to a new box at each
+// user prompt.
+func conversationGroups(entries []*pi.Entry) []conversationGroup {
+	groups := make([]conversationGroup, 0)
+	legacy := 0
+	for _, e := range entries {
+		key := e.Group
+		if key == 0 {
+			if e.Kind == pi.EntryUser || len(groups) == 0 {
+				legacy--
+				key = legacy
+			} else {
+				key = groups[len(groups)-1].key
+			}
+		}
+		if len(groups) == 0 || groups[len(groups)-1].key != key {
+			groups = append(groups, conversationGroup{key: key})
+		}
+		gr := &groups[len(groups)-1]
+		gr.entries = append(gr.entries, e)
+		if e.Kind == pi.EntryUser {
+			gr.boxed = true
+		}
+	}
+	return groups
+}
+
+// entryBlock is one child of a conversation box: either a single row or a
+// run of consecutive thinking and tool rows kept together.
+type entryBlock struct {
+	key       int
+	entries   []*pi.Entry
+	thinkTool bool
+}
+
+func thinkToolEntry(e *pi.Entry) bool {
+	return e.Kind == pi.EntryThinking || e.Kind == pi.EntryTool || e.Kind == pi.EntryCommand
+}
+
+// entryBlocks splits a box's rows into blocks, keeping consecutive thinking
+// and tool rows together until another kind of row (a steering prompt, an
+// answer, a notice) breaks the run.
+func entryBlocks(entries []*pi.Entry) []entryBlock {
+	blocks := make([]entryBlock, 0)
+	for _, e := range entries {
+		if thinkToolEntry(e) {
+			if len(blocks) > 0 && blocks[len(blocks)-1].thinkTool {
+				blocks[len(blocks)-1].entries = append(blocks[len(blocks)-1].entries, e)
+				continue
+			}
+			blocks = append(blocks, entryBlock{key: e.ID, entries: []*pi.Entry{e}, thinkTool: true})
+			continue
+		}
+		blocks = append(blocks, entryBlock{key: e.ID, entries: []*pi.Entry{e}})
+	}
+	return blocks
+}
+
 func (a *app) conversation(g *pi.Agent) {
-	list := ui.List(g.Entries, func(e *pi.Entry) int { return e.ID }, func(e *pi.Entry, _ ui.ListRow) {
-		a.entryRow(g, e)
+	keys := ui.NewMemoFunc(func() []int {
+		groups := conversationGroups(g.Entries.Get())
+		out := make([]int, len(groups))
+		for i, gr := range groups {
+			out[i] = gr.key
+		}
+		return out
+	}, slices.Equal)
+	list := ui.List(keys, func(key int) int { return key }, func(key int, r ui.ListRow) {
+		a.conversationGroupRow(g, key)
 	}).Style(listStyle).RowStyle(rowStyle).FollowEnd().Label("Conversation")
 	a.lists[g] = list
 	g.ScrollToEnd = list.ScrollToEnd
 	list.ScrollToEnd()
 }
 
-func (a *app) entryRow(g *pi.Agent, e *pi.Entry) {
-	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(columnStyle).Children(func() {
-			switch e.Kind {
-			case pi.EntryUser:
-				ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-					ui.Text(e.Text).Selectable().Style(userBubble)
-				})
-
-			case pi.EntryAssistant:
-				markdown.Stream(e.Text, e.Done, &a.md)
-
-			case pi.EntryThinking:
-				a.thinkingRow(g, e)
-
-			case pi.EntryTool:
-				a.toolRow(g, e, "⚙")
-
-			case pi.EntryCommand:
-				a.toolRow(g, e, "$")
-
-			case pi.EntryError:
-				ui.Text(e.Text).Selectable().Style(errorText)
-
-			default:
-				ui.Text(e.Text).Selectable().Style(noticeText)
+func (a *app) conversationGroupRow(g *pi.Agent, key int) {
+	group := ui.NewMemoFunc(func() conversationGroup {
+		for _, gr := range conversationGroups(g.Entries.Get()) {
+			if gr.key == key {
+				return gr
 			}
-		})
+		}
+		return conversationGroup{key: key}
+	}, func(x, y conversationGroup) bool {
+		return x.key == y.key && x.boxed == y.boxed && slices.Equal(x.entries, y.entries)
 	})
-}
-
-func (a *app) thinkingRow(g *pi.Agent, e *pi.Entry) {
-	ui.Column().Style(thinkingBox).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(func() string {
-				if e.Done.Get() {
-					return "Thinking"
-				}
-				return "Thinking…"
-			}).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
-			ui.Spacer()
-			a.entryToggle(e, "thinking")
-		})
-		ui.Show(e.Expanded, func() {
-			ui.ScrollView().Style(s.MaxHeight(280), s.Width(s.Fill)).Children(func() {
-				ui.Text(e.Text).Selectable().Style(thinkingTxt)
+	blocks := ui.NewMemoFunc(func() []int {
+		list := entryBlocks(group.Get().entries)
+		keys := make([]int, len(list))
+		for i, bl := range list {
+			keys[i] = bl.key
+		}
+		return keys
+	}, slices.Equal)
+	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(columnStyle,
+			s.When(func() bool { return group.Get().boxed }, conversationBox),
+			s.When(func() bool {
+				entries := group.Get().entries
+				return group.Get().boxed && len(entries) > 0 && entries[len(entries)-1].Kind != pi.EntryUser
+			}, s.Padding(0, 0, 10, 0)),
+		).Children(func() {
+			ui.For(blocks, func(key int) int { return key }, func(key int) {
+				a.conversationBlockRow(g, group, key)
 			})
 		})
 	})
 }
 
-// entryToggle is a thinking or tool row's expand button: a right chevron
-// while the row is hidden and a down one while it is shown.
+func (a *app) conversationBlockRow(g *pi.Agent, group *ui.Memo[conversationGroup], key int) {
+	block := ui.NewMemoFunc(func() entryBlock {
+		for _, bl := range entryBlocks(group.Get().entries) {
+			if bl.key == key {
+				return bl
+			}
+		}
+		return entryBlock{key: key}
+	}, func(x, y entryBlock) bool {
+		return x.key == y.key && x.thinkTool == y.thinkTool && slices.Equal(x.entries, y.entries)
+	})
+	ui.Show(func() bool { return block.Get().thinkTool }, func() {
+		ui.Column().Style(responseInBox).Children(func() {
+			a.thinkToolBox(block)
+		})
+	}, func() {
+		ui.For(func() []*pi.Entry { return block.Get().entries }, func(e *pi.Entry) int { return e.ID }, func(e *pi.Entry) {
+			if e.Kind == pi.EntryUser {
+				a.entryRow(g, e)
+				return
+			}
+			ui.Column().Style(responseInBox).Children(func() {
+				a.entryRow(g, e)
+			})
+		})
+	})
+}
+
+func (a *app) thinkToolBox(block *ui.Memo[entryBlock]) {
+	unfolded := ui.NewSignal(false)
+	ui.Column().Style(thinkToolBox).Children(func() {
+		a.thinkToolFoldBar(unfolded, true)
+		ui.Show(unfolded, func() {
+			ui.Column().Style(thinkToolContent).Children(func() {
+				ui.For(func() []*pi.Entry { return block.Get().entries }, func(e *pi.Entry) int { return e.ID }, func(e *pi.Entry) {
+					id := e.ID
+					ui.Column().Style(thinkToolMessage).Children(func() {
+						a.thinkToolRow(e)
+					})
+					ui.Show(func() bool {
+						entries := block.Get().entries
+						return len(entries) > 0 && entries[len(entries)-1].ID != id
+					}, func() {
+						ui.Column().Style(thinkToolDividerWrap).Children(func() {
+							ui.Box().Style(thinkToolDivider)
+						})
+					})
+				})
+			})
+		}, func() {
+			ui.Column().Style(thinkToolContent).Children(func() {
+				ui.For(func() []*pi.Entry {
+					entries := block.Get().entries
+					if len(entries) == 0 {
+						return nil
+					}
+					return entries[len(entries)-1:]
+				}, func(e *pi.Entry) int { return e.ID }, func(e *pi.Entry) {
+					ui.Column().Style(thinkToolMessage).Children(func() {
+						a.thinkToolPreview(e)
+					})
+				})
+			})
+		})
+		a.thinkToolFoldBar(unfolded, false)
+	})
+}
+
+// thinkToolFoldBar is the arrow at the top or bottom edge of a think/tool
+// box. When the box folds, the top arrow points up and the bottom one down;
+// unfolded, they flip to point down and up.
+func (a *app) thinkToolFoldBar(unfolded *ui.Signal[bool], top bool) {
+	ui.ButtonBase().Style(thinkToolFoldBar).Label(func() string {
+		if unfolded.Get() {
+			return "Fold thinking and tools"
+		}
+		return "Unfold thinking and tools"
+	}).OnClick(func() { unfolded.Set(!unfolded.Get()) }).Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if unfolded.Get() {
+				if top {
+					return chevronDownIcon
+				}
+				return chevronUpIcon
+			}
+			if top {
+				return chevronUpIcon
+			}
+			return chevronDownIcon
+		}).Style(s.Width(12), s.Height(12))
+	})
+}
+
+func (a *app) thinkToolPreview(e *pi.Entry) {
+	switch e.Kind {
+	case pi.EntryThinking:
+		ui.Text(func() string {
+			if text := strings.TrimSpace(e.Text.Get()); text != "" {
+				return text
+			}
+			if e.Done.Get() {
+				return "Thinking"
+			}
+			return "Thinking…"
+		}).Style(thinkingTxt, s.MaxLines(1))
+	case pi.EntryTool, pi.EntryCommand:
+		icon := "⚙"
+		if e.Kind == pi.EntryCommand {
+			icon = "$"
+		}
+		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
+			a.toolHeader(e, icon)
+		})
+	}
+}
+
+// entryToggle is a thinking or tool row's fold button: a right chevron
+// while the row is folded and a down one while it is open.
 func (a *app) entryToggle(e *pi.Entry, label string) {
 	ui.ButtonBase().Style(entryToggle).Label(func() string {
 		if e.Expanded.Get() {
@@ -675,39 +858,100 @@ func (a *app) entryToggle(e *pi.Entry, label string) {
 	})
 }
 
-func (a *app) toolRow(g *pi.Agent, e *pi.Entry, icon string) {
-	ui.Column().Style(card).Children(func() {
-		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(func() string {
-				if e.Failed.Get() {
-					return "✗"
-				}
-				if e.Done.Get() {
-					return "✓"
-				}
-				return icon
-			}).Style(s.FontSize(13), s.TextColor(s.Palette.Accent))
-
-			ui.Text(e.Name).Style(toolName)
-
-			if e.Args != "" {
-				ui.Text(e.Args).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0.01))
-			} else {
+func (a *app) thinkToolRow(e *pi.Entry) {
+	switch e.Kind {
+	case pi.EntryThinking:
+		ui.Column().Style(thinkingBox).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string {
+					if e.Done.Get() {
+						return "Thinking"
+					}
+					return "Thinking…"
+				}).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
 				ui.Spacer()
-			}
-
-			ui.Text(e.Status).Style(small)
-
-			ui.Show(func() bool { return strings.TrimSpace(e.Text.Get()) != "" }, func() {
-				a.entryToggle(e, "output")
+				a.entryToggle(e, "thinking")
+			})
+			ui.Show(e.Expanded, func() {
+				ui.ScrollView().Style(s.MaxHeight(280), s.Width(s.Fill)).Children(func() {
+					ui.Text(e.Text).Selectable().Style(thinkingTxt)
+				})
+			}, func() {
+				ui.Text(func() string {
+					if text := strings.TrimSpace(e.Text.Get()); text != "" {
+						return text
+					}
+					if e.Done.Get() {
+						return ""
+					}
+					return "Thinking…"
+				}).Style(thinkingTxt, s.MaxLines(3))
 			})
 		})
-		ui.Show(e.Expanded, func() {
-			ui.ScrollView().Style(s.MaxHeight(360), s.Width(s.Fill)).Children(func() {
-				ui.Text(e.Text).Selectable().Style(outputTxt)
+	case pi.EntryTool, pi.EntryCommand:
+		icon := "⚙"
+		if e.Kind == pi.EntryCommand {
+			icon = "$"
+		}
+		ui.Column().Style(card).Children(func() {
+			ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
+				a.toolHeader(e, icon)
+				ui.Show(func() bool { return strings.TrimSpace(e.Text.Get()) != "" }, func() {
+					a.entryToggle(e, "output")
+				})
+			})
+			ui.Show(e.Expanded, func() {
+				ui.ScrollView().Style(s.MaxHeight(360), s.Width(s.Fill)).Children(func() {
+					ui.Text(e.Text).Selectable().Style(outputTxt)
+				})
+			}, func() {
+				ui.Show(func() bool { return strings.TrimSpace(e.Text.Get()) != "" }, func() {
+					ui.Text(e.Text).Selectable().Style(outputTxt, s.MaxLines(3))
+				})
 			})
 		})
-	})
+	}
+}
+
+func (a *app) entryRow(g *pi.Agent, e *pi.Entry) {
+	switch e.Kind {
+	case pi.EntryUser:
+		ui.Text(e.Text).Selectable().Style(userBubble)
+
+	case pi.EntryAssistant:
+		markdown.Stream(e.Text, e.Done, &a.md)
+
+	case pi.EntryThinking, pi.EntryTool, pi.EntryCommand:
+		a.thinkToolRow(e)
+
+	case pi.EntryError:
+		ui.Text(e.Text).Selectable().Style(errorText)
+
+	default:
+		ui.Text(e.Text).Selectable().Style(noticeText)
+	}
+}
+
+func (a *app) toolHeader(e *pi.Entry, icon string) {
+	ui.Text(func() string {
+		if e.Failed.Get() {
+			return "✗"
+		}
+		if e.Done.Get() {
+			return "✓"
+		}
+		return icon
+	}).Style(s.FontSize(13), s.TextColor(s.Palette.Accent))
+
+	ui.Text(e.Name).Style(toolName, s.MaxLines(1))
+
+	if e.Args != "" {
+		ui.Text(e.Args).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
+	} else {
+		ui.Spacer()
+	}
+
+	ui.Text(e.Status).Style(small, s.MaxLines(1))
 }
 
 func (a *app) widgetArea(g *pi.Agent) {
@@ -827,11 +1071,15 @@ func (a *app) promptSheet(g *pi.Agent, c *conversation, anchor, pane ui.Element,
 
 // jumpToEntry scrolls the conversation of g to the entry with id.
 func (a *app) jumpToEntry(g *pi.Agent, id int) {
-	entries := g.Entries.Peek()
 	index := -1
-	for i, e := range entries {
-		if e.ID == id {
-			index = i
+	for i, gr := range conversationGroups(g.Entries.Peek()) {
+		for _, e := range gr.entries {
+			if e.ID == id {
+				index = i
+				break
+			}
+		}
+		if index >= 0 {
 			break
 		}
 	}

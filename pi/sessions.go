@@ -1049,6 +1049,8 @@ func (g *Agent) loadHistory() {
 func (g *Agent) renderHistory(items []any) {
 	g.toolEntries = map[string]*Entry{}
 	g.sessionReasoning = 0
+	g.group = 0
+	g.loopActive = false
 
 	for _, item := range items {
 		payload, err := json.Marshal(item)
@@ -1076,6 +1078,7 @@ func (g *Agent) renderHistory(items []any) {
 		switch msg.Role {
 		case "user":
 			if text := strings.TrimSpace(msg.Text()); text != "" {
+				g.group = 0
 				e := stamp(g.newEntry(EntryUser))
 				e.Text.Set(text)
 				g.appendEntry(e)
@@ -1152,5 +1155,7 @@ func (g *Agent) renderHistory(items []any) {
 			}
 		}
 	}
+	g.group = 0
+	g.loopActive = false
 	g.touchCurrentSessionTag()
 }

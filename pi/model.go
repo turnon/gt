@@ -27,6 +27,10 @@ const (
 type Entry struct {
 	ID   int
 	Kind EntryKind
+	// Group is the box this row belongs to: the user prompt that started a
+	// loop and the rows it produces. Zero means the row has no box of its
+	// own yet, so grouping falls back to user rows.
+	Group int
 	// At is when this row arrived: the message time for loaded history, or
 	// now for a live row.
 	At time.Time
@@ -98,9 +102,13 @@ func (s StatsInfo) Line() string {
 
 func (g *Agent) newEntry(kind EntryKind) *Entry {
 	g.next++
+	if g.group == 0 {
+		g.group = g.next
+	}
 	e := &Entry{
 		ID:       g.next,
 		Kind:     kind,
+		Group:    g.group,
 		At:       time.Now(),
 		Text:     ui.NewSignal(""),
 		Done:     ui.NewSignal(true),
@@ -131,6 +139,10 @@ func (g *Agent) pushError(format string, args ...any) {
 }
 
 func (g *Agent) pushUser(text string) {
+	if !g.loopActive {
+		g.group = 0
+		g.loopActive = true
+	}
 	e := g.newEntry(EntryUser)
 	e.Text.Set(text)
 	g.appendEntry(e)
@@ -142,6 +154,10 @@ func (g *Agent) HandleEvent(ev Event) {
 	case "agent_start":
 		g.Busy.Set(true)
 		g.Done.Set(false)
+		if !g.loopActive {
+			g.group = 0
+			g.loopActive = true
+		}
 		g.runStart = time.Now()
 		g.runUsage = Usage{}
 		g.haveUse = false
@@ -157,6 +173,8 @@ func (g *Agent) HandleEvent(ev Event) {
 		g.Done.Set(true)
 		g.finishStreams()
 		g.printRunSummary()
+		g.loopActive = false
+		g.group = 0
 		g.refreshStats()
 		g.refreshSessions()
 		if g.pendingClose {

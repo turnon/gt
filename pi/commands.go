@@ -50,6 +50,8 @@ func (g *Agent) Abort() {
 func (g *Agent) clearConversation() {
 	g.Entries.Set(nil)
 	g.Done.Set(false)
+	g.group = 0
+	g.loopActive = false
 	g.textEntries = map[int]*Entry{}
 	g.thinkEntries = map[int]*Entry{}
 	g.toolEntries = map[string]*Entry{}
