@@ -93,6 +93,7 @@ var (
 	thinkToolBox         = s.Of(s.Width(s.Fill), s.Radius(0), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(0))
 	thinkToolContent     = s.Of(s.Width(s.Fill), s.Padding(8, 0), s.Gap(6))
 	thinkToolMessage     = s.Of(s.Width(s.Fill), s.Padding(0, 20))
+	thinkToolLine        = s.Of(s.Width(s.Fill), s.Height(18), s.Align(s.Center))
 	thinkToolDivider     = s.Of(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(s.Palette.Border))
 	thinkToolDividerWrap = s.Of(s.Width(s.Fill), s.Padding(0, 12))
 	thinkToolFoldBar     = s.Of(s.Width(s.Fill), s.Height(16), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Text)))
@@ -783,7 +784,9 @@ func (a *app) thinkToolBox(block *ui.Memo[entryBlock]) {
 					return entries[len(entries)-1:]
 				}, func(e *pi.Entry) int { return e.ID }, func(e *pi.Entry) {
 					ui.Column().Style(thinkToolMessage).Children(func() {
-						a.thinkToolPreview(e)
+						ui.Row().Style(thinkToolLine).Children(func() {
+							a.thinkToolPreview(e)
+						})
 					})
 				})
 			})
@@ -828,15 +831,13 @@ func (a *app) thinkToolPreview(e *pi.Entry) {
 				return "Thinking"
 			}
 			return "Thinking…"
-		}).Style(thinkingTxt, s.MaxLines(1))
+		}).Style(s.FontSize(12), s.LineHeight(1.2), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
 	case pi.EntryTool, pi.EntryCommand:
 		icon := "⚙"
 		if e.Kind == pi.EntryCommand {
 			icon = "$"
 		}
-		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
-			a.toolHeader(e, icon)
-		})
+		a.toolHeader(e, icon)
 	}
 }
 
