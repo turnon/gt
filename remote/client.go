@@ -191,6 +191,10 @@ func (rc *Client) Rename(oldPath, newPath string) error {
 	return rc.conn.call("rename", renameParams{OldPath: oldPath, NewPath: newPath}, nil)
 }
 
+func (rc *Client) Trash(path string) error {
+	return rc.conn.call("trash", pathParams{Path: path}, nil)
+}
+
 func (rc *Client) GitStatus(root string) map[string]git.Change {
 	var res gitStatusResult
 	if err := rc.conn.call("git_status", gitRootParams{Root: root}, &res); err != nil {

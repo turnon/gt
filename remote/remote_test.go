@@ -103,6 +103,18 @@ func TestRemoteBackendFileGitSearch(t *testing.T) {
 	if err := rc.Rename(filepath.Join(dir, "a.txt"), filepath.Join(dir, "sub", "b.txt")); err == nil {
 		t.Error("Rename over an existing file succeeded")
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	trashMe := filepath.Join(dir, "trash-me.txt")
+	if err := os.WriteFile(trashMe, []byte("bye\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := rc.Trash(trashMe); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(trashMe); !os.IsNotExist(err) {
+		t.Errorf("Trash left the file in place: %v", err)
+	}
 
 	matches, files, err := rc.SearchWorkspace([]string{dir}, "needle", search.Options{})
 	if err != nil {

@@ -228,14 +228,17 @@ func highlightFileSpans(f search.File, query string, opts search.Options) []ui.S
 }
 
 // treePathMenu is the context menu of a tree pane entry: copying its
-// absolute path or its path relative to the workspace root, and renaming it.
+// absolute path or its path relative to the workspace root, renaming it, and
+// moving it to the trash.
 func (a *app) treePathMenu(path, rel string, canRename bool) func(*ui.Menu) {
 	return func(m *ui.Menu) {
 		m.Style(s.Radius(0))
 		m.Item("Copy Path").OnClick(func() { a.copyText(path) })
 		m.Item("Copy Relative Path").OnClick(func() { a.copyText(rel) })
 		if canRename {
+			m.Separator()
 			m.Item("Rename").OnClick(func() { a.openTreeRename(path) })
+			m.Item("Delete").OnClick(func() { a.confirmTreeDelete(path) })
 		}
 	}
 }

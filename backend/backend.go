@@ -39,6 +39,7 @@ type Backend interface {
 	ReadFile(path string) ([]byte, error)
 	WriteFileAtomic(path string, data []byte) error
 	Rename(oldPath, newPath string) error
+	Trash(path string) error
 	GitStatus(root string) map[string]git.Change
 	GitHeadCommit(root string) string
 	GitHeadState(root string) string
@@ -79,6 +80,10 @@ func (Local) WriteFileAtomic(path string, data []byte) error {
 
 func (Local) Rename(oldPath, newPath string) error {
 	return RenamePath(oldPath, newPath)
+}
+
+func (Local) Trash(path string) error {
+	return TrashPath(path)
 }
 
 func (Local) GitStatus(root string) map[string]git.Change {

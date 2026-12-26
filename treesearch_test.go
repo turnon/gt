@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -530,6 +531,107 @@ func TestTreeEntryContextMenuRenamesEntry(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("renamed.go") || tt.HasText("cancelled.go") {
 		t.Fatalf("Escape did not abort the rename: %q", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}
+
+// The tree entry menu offers Delete under Rename, which asks for
+// confirmation before moving the entry to the trash, and Cancel leaves it
+// where it is.
+func TestTreeEntryContextMenuDeletesToTrash(t *testing.T) {
+	a, tt, dir := treeSearchApp(t, map[string]string{
+		"main.go":     "package main\n",
+		"sub/note.go": "package sub\n",
+	})
+	if !waitFrames(t, tt, func() bool { return tt.HasText("main.go") && tt.HasText("sub") }) {
+		t.Fatalf("the tree did not show the workspace: %q", tt.Texts())
+	}
+	old := filepath.Join(dir, "main.go")
+	a.openEditorFile(old)
+	waitForAccessText(t, tt, "package main")
+	tab := a.activeEditorTab()
+
+	if err := tt.RightClick("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasExactText("Rename") || !tt.HasExactText("Delete") {
+		t.Fatalf("tree menu missing Rename or Delete: %q", tt.Texts())
+	}
+	if rename, ok := tt.Find("Rename"); ok {
+		if del, ok := tt.Find("Delete"); !ok || del.Y <= rename.Y {
+			t.Fatalf("Delete is not under Rename: rename %v, delete %v", rename, del)
+		}
+	}
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Delete main.go?") || !tt.HasText("trash") {
+		t.Fatalf("no delete confirmation: %q", tt.Texts())
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Fatalf("the file went before it was confirmed: %v", err)
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, err := os.Stat(old); err != nil {
+		t.Fatalf("Cancel removed the file: %v", err)
+	}
+
+	if err := tt.RightClick("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	treeHas := func(name string) bool {
+		for _, n := range a.activeTreeItems() {
+			if n.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	if !waitFrames(t, tt, func() bool {
+		_, err := os.Stat(old)
+		return os.IsNotExist(err) && tab.Deleted.Peek() && !treeHas("main.go")
+	}) {
+		t.Fatalf("the file was not moved to the trash or the editor was not marked deleted: %q", tt.Texts())
+	}
+	if runtime.GOOS == "darwin" {
+		trashed := filepath.Join(os.Getenv("HOME"), ".Trash", "main.go")
+		if _, err := os.Stat(trashed); err != nil {
+			t.Errorf("the file is not in the trash at %s: %v", trashed, err)
+		}
+	}
+
+	// A folder moves to the trash too.
+	if err := tt.RightClick("sub"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	if !waitFrames(t, tt, func() bool {
+		_, err := os.Stat(filepath.Join(dir, "sub"))
+		return os.IsNotExist(err) && !tt.HasText("sub") && !treeHas("sub")
+	}) {
+		t.Fatalf("the folder was not moved to the trash: %q", tt.Texts())
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once at %v", u)

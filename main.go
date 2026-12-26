@@ -189,6 +189,13 @@ type app struct {
 	renamePath  *ui.Signal[string]
 	renameDraft *ui.Signal[string]
 
+	// deleteOpen, deleteTitle and deleteMessage are the confirmation moving a
+	// tree entry to the trash raises; pendingDelete is the entry it confirms.
+	deleteOpen    *ui.Signal[bool]
+	deleteTitle   *ui.Signal[string]
+	deleteMessage *ui.Signal[string]
+	pendingDelete string
+
 	// picker is the model/thinking chooser opened from the composer.
 	pickOpen  *ui.Signal[bool]
 	pickTitle *ui.Signal[string]
@@ -297,6 +304,9 @@ func newApp(cfg config) *app {
 		nameDraft:             ui.NewSignal(""),
 		renamePath:            ui.NewSignal(""),
 		renameDraft:           ui.NewSignal(""),
+		deleteOpen:            ui.NewSignal(false),
+		deleteTitle:           ui.NewSignal(""),
+		deleteMessage:         ui.NewSignal(""),
 		pickOpen:              ui.NewSignal(false),
 		pickTitle:             ui.NewSignal(""),
 		pickItems:             ui.NewSignalFunc[[]pi.PickItem](nil, nil),

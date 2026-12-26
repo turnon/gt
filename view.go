@@ -212,6 +212,7 @@ func (a *app) view() {
 		a.CloseTabDialog()
 		a.ClosePaneDialog()
 		a.closeFileDialog()
+		a.deleteDialog()
 		ui.DialogFor(a.pending, func(ask *uiAsk, panel ui.Element) {
 			panel.Style(s.Radius(0))
 			a.extensionDialog(ask, panel)
