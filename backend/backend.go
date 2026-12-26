@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,6 +38,7 @@ type Backend interface {
 	Stat(path string) (Stat, error)
 	ReadFile(path string) ([]byte, error)
 	WriteFileAtomic(path string, data []byte) error
+	Rename(oldPath, newPath string) error
 	GitStatus(root string) map[string]git.Change
 	GitHeadCommit(root string) string
 	GitHeadState(root string) string
@@ -73,6 +75,10 @@ func (Local) ReadFile(path string) ([]byte, error) {
 
 func (Local) WriteFileAtomic(path string, data []byte) error {
 	return WriteFileAtomic(path, data)
+}
+
+func (Local) Rename(oldPath, newPath string) error {
+	return RenamePath(oldPath, newPath)
 }
 
 func (Local) GitStatus(root string) map[string]git.Change {
@@ -152,6 +158,22 @@ func sortEntries(entries []Entry) {
 		}
 		return a.Name < b.Name
 	})
+}
+
+// RenamePath renames oldPath to newPath, refusing to replace an existing
+// file or folder. A case-only rename of the same file is allowed.
+func RenamePath(oldPath, newPath string) error {
+	if oldPath == newPath {
+		return nil
+	}
+	if info, err := os.Lstat(newPath); err == nil {
+		if oldInfo, err := os.Lstat(oldPath); err != nil || !os.SameFile(info, oldInfo) {
+			return fmt.Errorf("%s already exists", newPath)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Rename(oldPath, newPath)
 }
 
 // WriteFileAtomic writes data to path through a temporary file and a rename,

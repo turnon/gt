@@ -426,3 +426,112 @@ func TestTreeEntryContextMenuCopiesPaths(t *testing.T) {
 		t.Errorf("signals read once at %v", u)
 	}
 }
+
+// The tree entry menu offers Rename under Copy Relative Path; choosing it
+// turns the entry into an input that renames on Enter and aborts as another
+// place is clicked, and open editors follow a rename.
+func TestTreeEntryContextMenuRenamesEntry(t *testing.T) {
+	a, tt, dir := treeSearchApp(t, map[string]string{
+		"main.go":     "package main\n",
+		"sub/note.go": "package sub\n",
+	})
+	if !waitFrames(t, tt, func() bool { return tt.HasText("main.go") && tt.HasText("sub") }) {
+		t.Fatalf("the tree did not show the workspace: %q", tt.Texts())
+	}
+	old := filepath.Join(dir, "main.go")
+	a.openEditorFile(old)
+	waitForAccessText(t, tt, "package main")
+
+	if err := tt.RightClick("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if !tt.HasExactText("Rename") {
+		t.Fatalf("tree menu missing Rename: %q", tt.Texts())
+	}
+	if err := tt.Click("Rename"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("main.go") {
+		t.Fatalf("the entry's input is not shown: %q", tt.Texts())
+	}
+	tt.Type("renamed.go")
+	tt.Key(0, ui.KeyEnter)
+
+	renamed := filepath.Join(dir, "renamed.go")
+	if !waitFrames(t, tt, func() bool {
+		_, err := os.Stat(renamed)
+		return err == nil && tt.HasText("renamed.go") && !tt.HasText("main.go")
+	}) {
+		t.Fatalf("the tree did not follow the rename: %q", tt.Texts())
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the old file is still there: %v", err)
+	}
+	tab := a.activeEditorTab()
+	if tab == nil || tab.Path != renamed || tab.Name != "renamed.go" {
+		t.Fatalf("the open editor did not follow the rename: %+v", tab)
+	}
+	if got := tab.State.Buffer.String(); got != "package main\n" {
+		t.Errorf("the renamed editor's text = %q", got)
+	}
+
+	// A folder rename moves the files under it.
+	if err := tt.RightClick("sub"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Rename"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("docs")
+	tt.Key(0, ui.KeyEnter)
+	docs := filepath.Join(dir, "docs")
+	if !waitFrames(t, tt, func() bool {
+		_, err := os.Stat(filepath.Join(docs, "note.go"))
+		return err == nil && tt.HasText("docs") && !tt.HasText("sub")
+	}) {
+		t.Fatalf("the tree did not follow the folder rename: %q", tt.Texts())
+	}
+
+	// Clicking another row aborts the rename, as Escape does.
+	if err := tt.RightClick("renamed.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Rename"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("cancelled.go")
+	tt.Frame()
+	if err := tt.Click("docs"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("renamed.go") || tt.HasText("cancelled.go") {
+		t.Fatalf("clicking another row did not abort the rename: %q", tt.Texts())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "cancelled.go")); !os.IsNotExist(err) {
+		t.Errorf("the aborted rename created a file: %v", err)
+	}
+	if err := tt.RightClick("renamed.go"); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	if err := tt.Click("Rename"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("cancelled.go")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !tt.HasText("renamed.go") || tt.HasText("cancelled.go") {
+		t.Fatalf("Escape did not abort the rename: %q", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once at %v", u)
+	}
+}

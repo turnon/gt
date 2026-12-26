@@ -187,6 +187,10 @@ func (rc *Client) WriteFileAtomic(path string, data []byte) error {
 	return rc.conn.call("write_file_atomic", writeFileParams{Path: path, Data: data}, nil)
 }
 
+func (rc *Client) Rename(oldPath, newPath string) error {
+	return rc.conn.call("rename", renameParams{OldPath: oldPath, NewPath: newPath}, nil)
+}
+
 func (rc *Client) GitStatus(root string) map[string]git.Change {
 	var res gitStatusResult
 	if err := rc.conn.call("git_status", gitRootParams{Root: root}, &res); err != nil {

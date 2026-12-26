@@ -195,13 +195,19 @@ func (a *app) treeListBody(key paneKey, st *treePane) {
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
 				ui.For(func() []search.File { return filter.Get().files }, func(f search.File) string { return f.Path }, func(f search.File) {
-					ui.Button("").Style(pickRow, s.Padding(3, 6)).Label(f.Rel).
-						PopoverMenu(a.treePathMenu(f.Path, f.Rel)).Children(func() {
-						ui.Spans(func() []ui.Span {
-							return highlightFileSpans(f, st.listQuery.Get(), search.Options{Regex: st.listRegex.Get()})
-						}).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
-					}).OnClick(func() {
-						a.openEditorFile(f.Path)
+					ui.Show(func() bool { return a.renamePath.Get() == f.Path }, func() {
+						ui.Row().Style(pickRow, s.Padding(3, 6), s.Align(s.Center)).Children(func() {
+							a.treeRenameField(f.Path)
+						})
+					}, func() {
+						ui.Button("").Style(pickRow, s.Padding(3, 6)).Label(f.Rel).
+							PopoverMenu(a.treePathMenu(f.Path, f.Rel, true)).Children(func() {
+							ui.Spans(func() []ui.Span {
+								return highlightFileSpans(f, st.listQuery.Get(), search.Options{Regex: st.listRegex.Get()})
+							}).Style(s.FontSize(12), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
+						}).OnClick(func() {
+							a.openEditorFile(f.Path)
+						})
 					})
 				})
 			})
@@ -222,12 +228,15 @@ func highlightFileSpans(f search.File, query string, opts search.Options) []ui.S
 }
 
 // treePathMenu is the context menu of a tree pane entry: copying its
-// absolute path or its path relative to the workspace root.
-func (a *app) treePathMenu(path, rel string) func(*ui.Menu) {
+// absolute path or its path relative to the workspace root, and renaming it.
+func (a *app) treePathMenu(path, rel string, canRename bool) func(*ui.Menu) {
 	return func(m *ui.Menu) {
 		m.Style(s.Radius(0))
 		m.Item("Copy Path").OnClick(func() { a.copyText(path) })
 		m.Item("Copy Relative Path").OnClick(func() { a.copyText(rel) })
+		if canRename {
+			m.Item("Rename").OnClick(func() { a.openTreeRename(path) })
+		}
 	}
 }
 
@@ -385,8 +394,12 @@ func (a *app) treeSearchBody(key paneKey, st *treePane) {
 									return chevronDownIcon
 								}).Style(s.Width(12), s.Height(12))
 							})
-							ui.Text(g.Rel).Style(s.FontSize(12), s.FontWeight(s.Bold), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1)).
-								PopoverMenu(a.treePathMenu(g.Path, g.Rel))
+							ui.Show(func() bool { return a.renamePath.Get() == g.Path }, func() {
+								a.treeRenameField(g.Path)
+							}, func() {
+								ui.Text(g.Rel).Style(s.FontSize(12), s.FontWeight(s.Bold), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1)).
+									PopoverMenu(a.treePathMenu(g.Path, g.Rel, true))
+							})
 							ui.Text(strconv.Itoa(len(g.Matches))).Style(small, s.NoShrink(true))
 						})
 						ui.Show(func() bool { return !st.collapsed.Has(g.Path) }, func() {

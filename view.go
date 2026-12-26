@@ -63,6 +63,7 @@ var (
 	workspaceRoot        = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
 	workspaceDir         = s.Of(s.FontSize(12), s.MaxLines(1))
 	workspaceFile        = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
+	treeRenameInput      = s.Of(s.FontSize(12), s.Grow(1), s.MinWidth(0.01), s.Padding(1, 4), s.Radius(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Accent))
 	emptyHead            = s.Of(s.FontSize(13), s.MaxLines(1))
 	emptySub             = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
 	mainColumn           = s.Of(s.Grow(1), s.MinWidth(0.01), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Vertical))
@@ -513,24 +514,28 @@ func (a *app) workspaceRow(n *fileNode, r ui.TreeRow) {
 			a.loadDir(n)
 		}
 	})
-	r.Element().PopoverMenu(a.treePathMenu(n.Path, a.treeRelativePath(n.Path)))
-	switch {
-	case n.Root:
-		ui.Text(n.Name).Style(workspaceRoot, s.MinWidth(0.01))
-	case n.Dir:
-		ui.Text(n.Name).Style(workspaceDir, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.Text))
-	default:
-		r.Element().OnPointer(func(ev ui.PointerEvent) {
-			// A click on the file already chosen changes no signal, so the
-			// selection watcher does not hear it. Open it here: the file may
-			// have been chosen before an editor pane existed, or its tag may
-			// have been closed since.
-			if ev.Kind == ui.PointerPress && ev.Button == 0 && a.fileSel.Peek() == n.Path {
-				a.openEditorFile(n.Path)
-			}
-		})
-		ui.Text(n.Name).Style(workspaceFile, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.TextMuted))
-	}
+	r.Element().PopoverMenu(a.treePathMenu(n.Path, a.treeRelativePath(n.Path), !n.Root))
+	ui.Show(func() bool { return a.renamePath.Get() == n.Path }, func() {
+		a.treeRenameField(n.Path)
+	}, func() {
+		switch {
+		case n.Root:
+			ui.Text(n.Name).Style(workspaceRoot, s.MinWidth(0.01))
+		case n.Dir:
+			ui.Text(n.Name).Style(workspaceDir, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.Text))
+		default:
+			r.Element().OnPointer(func(ev ui.PointerEvent) {
+				// A click on the file already chosen changes no signal, so the
+				// selection watcher does not hear it. Open it here: the file may
+				// have been chosen before an editor pane existed, or its tag may
+				// have been closed since.
+				if ev.Kind == ui.PointerPress && ev.Button == 0 && a.fileSel.Peek() == n.Path {
+					a.openEditorFile(n.Path)
+				}
+			})
+			ui.Text(n.Name).Style(workspaceFile, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.TextMuted))
+		}
+	})
 }
 
 // treeChangeColor colors a tree row whose file, or folder with files inside,

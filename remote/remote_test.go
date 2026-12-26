@@ -93,6 +93,16 @@ func TestRemoteBackendFileGitSearch(t *testing.T) {
 	if err := rc.WriteFileAtomic(filepath.Join(dir, "a.txt"), []byte("one needle\n")); err != nil {
 		t.Fatal(err)
 	}
+	renamed := filepath.Join(dir, "renamed.txt")
+	if err := rc.Rename(filepath.Join(dir, "a.txt"), renamed); err != nil {
+		t.Fatal(err)
+	}
+	if err := rc.Rename(renamed, filepath.Join(dir, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := rc.Rename(filepath.Join(dir, "a.txt"), filepath.Join(dir, "sub", "b.txt")); err == nil {
+		t.Error("Rename over an existing file succeeded")
+	}
 
 	matches, files, err := rc.SearchWorkspace([]string{dir}, "needle", search.Options{})
 	if err != nil {

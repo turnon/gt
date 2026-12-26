@@ -65,6 +65,10 @@ type writeFileParams struct {
 	Path string `json:"path"`
 	Data []byte `json:"data"`
 }
+type renameParams struct {
+	OldPath string `json:"oldPath"`
+	NewPath string `json:"newPath"`
+}
 
 type gitRootParams struct {
 	Root string `json:"root"`

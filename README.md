@@ -237,8 +237,9 @@ a Windows server reports them as unsupported.
   magnifier for search and replace. The file tree opens and closes the
   workspace's folders when clicked, with their files indented below; hidden
   entries, such as `.gitignore`, are listed too. Right-clicking an entry in
-  the folder tree, file list, or search results offers **Copy Path** and
-  **Copy Relative Path**. Search finds the query in the workspace's files
+  the folder tree, file list, or search results offers **Copy Path**,
+  **Copy Relative Path**, and **Rename**, which renames the file or folder
+  and keeps open editors following it. Search finds the query in the workspace's files
   (skipping hidden entries, `node_modules`, binaries, and files over 2 MiB),
   with `Aa` to match case and `.*` to use a regular expression. It lists
   matches grouped by file, each group folding with the arrow beside its name

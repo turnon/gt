@@ -261,6 +261,16 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 		}
 		return nil, nil
 
+	case "rename":
+		var p renameParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		if err := backend.RenamePath(p.OldPath, p.NewPath); err != nil {
+			return nil, err
+		}
+		return nil, nil
+
 	case "git_status":
 		var p gitRootParams
 		if err := decodeParams(raw, &p); err != nil {

@@ -183,6 +183,12 @@ type app struct {
 	nameOpen  *ui.Signal[bool]
 	nameDraft *ui.Signal[string]
 
+	// renamePath and renameDraft are the tree entry being renamed in place,
+	// whose row shows an input instead of its name, and the name being typed.
+	// renamePath is empty when no entry is being renamed.
+	renamePath  *ui.Signal[string]
+	renameDraft *ui.Signal[string]
+
 	// picker is the model/thinking chooser opened from the composer.
 	pickOpen  *ui.Signal[bool]
 	pickTitle *ui.Signal[string]
@@ -289,6 +295,8 @@ func newApp(cfg config) *app {
 		infoBody:              ui.NewSignal(""),
 		nameOpen:              ui.NewSignal(false),
 		nameDraft:             ui.NewSignal(""),
+		renamePath:            ui.NewSignal(""),
+		renameDraft:           ui.NewSignal(""),
 		pickOpen:              ui.NewSignal(false),
 		pickTitle:             ui.NewSignal(""),
 		pickItems:             ui.NewSignalFunc[[]pi.PickItem](nil, nil),
