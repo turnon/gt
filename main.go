@@ -162,10 +162,13 @@ type app struct {
 	closing   bool
 
 	// sidebarSection is the left sidebar's selected view, folder or settings.
-	// shellDrafts hold the settings page's fields, keyed by workspace ID, so
-	// typing keeps its signal across redraws.
-	sidebarSection *ui.Signal[string]
-	shellDrafts    map[string]*ui.Signal[string]
+	// shellDrafts and systemPromptDrafts hold the settings page's fields,
+	// keyed by workspace ID, so typing keeps its signal across redraws.
+	// settingsOpen holds each workspace section's open state.
+	sidebarSection     *ui.Signal[string]
+	shellDrafts        map[string]*ui.Signal[string]
+	systemPromptDrafts map[string]*ui.Signal[string]
+	settingsOpen       map[string]*ui.Signal[bool]
 
 	// settingsFile is ~/.gt97/settings.json, settings its contents, and
 	// settingsErr why they could not be read.
@@ -277,6 +280,8 @@ func newApp(cfg config) *app {
 		composers:             map[*pi.Agent]*ui.TextAreaElement{},
 		sidebarSection:        ui.NewSignal(sidebarFolder),
 		shellDrafts:           map[string]*ui.Signal[string]{},
+		systemPromptDrafts:    map[string]*ui.Signal[string]{},
+		settingsOpen:          map[string]*ui.Signal[bool]{},
 		settingsFile:          settingsFile,
 		settings:              settings,
 		infoOpen:              ui.NewSignal(false),
@@ -391,20 +396,28 @@ func newApp(cfg config) *app {
 // process, or an agent on the remote server.
 func (a *app) startPi(dir string) (pi.RPCConn, error) {
 	shell := a.workspaceShell(dir)
+	prompt := a.workspaceSystemPrompt(dir)
 	if a.remote != nil {
-		return a.remote.StartPiWithShell(dir, shell)
+		return a.remote.StartPiWithSystemPrompt(dir, shell, prompt)
 	}
 	env, err := shellenv.Run(dir, shell)
 	if err != nil {
 		return nil, err
 	}
-	return pi.StartRPCEnv(a.cfg.piBin, a.cfg.piArgs, dir, env)
+	args := pi.WithSystemPrompt(a.cfg.piArgs, prompt)
+	return pi.StartRPCEnv(a.cfg.piBin, args, dir, env)
 }
 
 // workspaceShell returns the shell setup commands configured for a
 // workspace folder.
 func (a *app) workspaceShell(dir string) string {
 	return a.settings.shell(dir)
+}
+
+// workspaceSystemPrompt returns the system prompt appended when pi starts in
+// a workspace folder.
+func (a *app) workspaceSystemPrompt(dir string) string {
+	return a.settings.systemPrompt(dir)
 }
 
 // convAt returns the conversation of one conversation pane, making it on

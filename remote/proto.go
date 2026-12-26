@@ -201,8 +201,9 @@ type lspSessionParams struct {
 }
 
 type piStartParams struct {
-	Dir   string `json:"dir"`
-	Shell string `json:"shell,omitempty"`
+	Dir          string `json:"dir"`
+	Shell        string `json:"shell,omitempty"`
+	SystemPrompt string `json:"systemPrompt,omitempty"`
 }
 type piStartResult struct {
 	Key string `json:"key"`

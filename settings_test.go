@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,8 +93,11 @@ func TestSidebarShowsFolderAndSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Settings") || !tt.HasText("Shell commands run") || !tt.HasText("Shell command") {
+	if !tt.HasText("Settings") || !tt.HasText("Shell commands run") || !tt.HasText(workspaceLabel(dir)) {
 		t.Fatalf("the settings page is missing: %q", tt.Texts())
+	}
+	if err := tt.Focus("Shell command"); err == nil {
+		t.Fatal("the workspace section should be folded by default")
 	}
 	if _, ok := tt.AccessByRole(ui.RoleGroup, paneTree); ok {
 		t.Fatalf("the layout is still shown on the settings page")
@@ -119,11 +123,7 @@ func TestSettingsSavesWorkspaceShellToSettingsJSON(t *testing.T) {
 	})
 
 	tt := ui.NewTester(a.view, 980, 760)
-	tt.Frame()
-	if err := tt.Click("Settings"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openSettingsWorkspace(t, tt, dir)
 	if err := tt.Focus("Shell command"); err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +140,192 @@ func TestSettingsSavesWorkspaceShellToSettingsJSON(t *testing.T) {
 		raw, _ := os.ReadFile(gtSettingsPath())
 		_ = json.Unmarshal(raw, &data)
 		t.Fatalf("shell = %v, want %v, file = %v", got, want, data)
+	}
+}
+
+func TestSettingsFileStoresWorkspaceSystemPrompts(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := gtSettingsPath()
+	cfg := settingsConfig{Workspaces: []workspaceSettings{{
+		ID:           "/work/project",
+		Shell:        "echo ready",
+		SystemPrompt: "  Be concise.\n",
+	}}}
+	if err := writeSettings(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"systemPrompt": "Be concise."`) {
+		t.Fatalf("saved settings = %s", data)
+	}
+
+	again, err := loadSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.systemPrompt("/work/project"); got != "Be concise." {
+		t.Fatalf("loaded system prompt = %q", got)
+	}
+	if got := again.shell("/work/project"); got != "echo ready" {
+		t.Fatalf("loaded shell = %q", got)
+	}
+
+	// Clearing the prompt keeps the workspace for its shell commands.
+	again.setSystemPrompt("/work/project", " ")
+	if len(again.Workspaces) != 1 || again.Workspaces[0].Shell != "echo ready" || again.Workspaces[0].SystemPrompt != "" {
+		t.Fatalf("after clearing prompt = %+v", again.Workspaces)
+	}
+	again.setShell("/work/project", "")
+	if len(again.Workspaces) != 0 {
+		t.Fatalf("after clearing both = %+v", again.Workspaces)
+	}
+}
+
+func TestWorkspaceSystemPromptAppendsToNewPiProcess(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "args")
+	piScript := filepath.Join(dir, "fake-pi")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argsFile + "\ncat >/dev/null\n"
+	if err := os.WriteFile(piScript, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prompt := "Always answer in haiku."
+	writeTestSettings(t, settingsConfig{Workspaces: []workspaceSettings{{
+		ID:           dir,
+		SystemPrompt: prompt,
+	}}})
+
+	a := newTestApp()
+	a.cfg.piBin = piScript
+	a.cfg.piArgs = []string{"--mode", "rpc"}
+	a.setConfig(workspaceConfig{
+		Active:     []string{dir},
+		Workspaces: []workspace{{ID: dir, Layout: defaultLayout()}},
+	})
+
+	for i := 0; i < 2; i++ {
+		if err := os.Remove(argsFile); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		client, err := a.startPi(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			data, _ := os.ReadFile(argsFile)
+			if len(data) > 0 {
+				want := "--mode\nrpc\n--append-system-prompt\n" + prompt + "\n"
+				if string(data) != want {
+					t.Fatalf("pi args = %q, want %q", data, want)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("pi did not record its arguments")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		client.Close()
+	}
+	if len(a.cfg.piArgs) != 2 || a.cfg.piArgs[0] != "--mode" {
+		t.Fatalf("configured pi args changed: %v", a.cfg.piArgs)
+	}
+}
+
+func TestSettingsSavesWorkspaceSystemPromptFromPage(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	a := newTestApp()
+	a.setConfig(workspaceConfig{
+		Active:     []string{dir},
+		Workspaces: []workspace{{ID: dir, Layout: defaultLayout()}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	openSettingsWorkspace(t, tt, dir)
+	if err := tt.Focus("System prompt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Keep answers short")
+	tt.Frame()
+
+	cfg, err := loadSettings(gtSettingsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.systemPrompt(dir); got != "Keep answers short" {
+		t.Fatalf("system prompt = %q", got)
+	}
+}
+
+func TestSettingsUsesWorkspaceAccordion(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	a := newTestApp()
+	a.setConfig(workspaceConfig{
+		Active:     []string{dir},
+		Workspaces: []workspace{{ID: dir, Layout: defaultLayout()}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	openSettingsWorkspace(t, tt, dir)
+	if err := tt.Focus("Shell command"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := tt.Click(workspaceLabel(dir)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.settingsOpen[dir].Peek() {
+		t.Fatalf("the workspace section did not collapse: %q", tt.Texts())
+	}
+	if err := tt.Focus("Shell command"); err == nil {
+		t.Fatal("the collapsed section still shows its shell field")
+	}
+
+	if err := tt.Click(workspaceLabel(dir)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.settingsOpen[dir].Peek() {
+		t.Fatalf("the workspace section did not open again: %q", tt.Texts())
+	}
+	if err := tt.Focus("Shell command"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSettingsInputsOneLineWhenBlank(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	a := newTestApp()
+	a.setConfig(workspaceConfig{
+		Active:     []string{dir},
+		Workspaces: []workspace{{ID: dir, Layout: defaultLayout()}},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	openSettingsWorkspace(t, tt, dir)
+	for _, label := range []string{"Shell command", "System prompt"} {
+		el, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %s field", label)
+		}
+		if el.H <= 0 || el.H > 50 {
+			t.Fatalf("%s height = %v, want one line high while blank", label, el.H)
+		}
 	}
 }
 
@@ -200,11 +386,7 @@ func TestSettingsEditsShellAcrossTypingAndWorkspaces(t *testing.T) {
 	})
 
 	tt := ui.NewTester(a.view, 980, 760)
-	tt.Frame()
-	if err := tt.Click("Settings"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openSettingsWorkspace(t, tt, one)
 	if err := tt.Focus("Shell command"); err != nil {
 		t.Fatal(err)
 	}
@@ -227,6 +409,19 @@ func TestSettingsEditsShellAcrossTypingAndWorkspaces(t *testing.T) {
 	}
 }
 
+func openSettingsWorkspace(t *testing.T, tt *ui.Tester, id string) {
+	t.Helper()
+	tt.Frame()
+	if err := tt.Click("Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click(workspaceLabel(id)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+}
+
 func writeTestSettings(t *testing.T, cfg settingsConfig) {
 	t.Helper()
 	if err := writeSettings(gtSettingsPath(), cfg); err != nil {
@@ -245,11 +440,7 @@ func TestSettingsEditsMultipleCommands(t *testing.T) {
 	})
 
 	tt := ui.NewTester(a.view, 980, 760)
-	tt.Frame()
-	if err := tt.Click("Settings"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openSettingsWorkspace(t, tt, dir)
 	if err := tt.Focus("Shell command"); err != nil {
 		t.Fatal(err)
 	}

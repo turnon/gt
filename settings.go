@@ -42,10 +42,9 @@ var (
 		s.Direction(s.Vertical), s.Padding(20, 24), s.Gap(12), s.Background(s.Palette.Background),
 	)
 	settingsWorkspace = s.Of(
-		s.Width(s.Fill), s.Direction(s.Vertical), s.Gap(6), s.Padding(12, 14),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(0),
+		s.Width(s.Fill), s.Direction(s.Vertical), s.Gap(8),
 	)
-	settingsShellInput = s.Of(sheetInput, s.Width(s.Fill))
+	settingsShellInput = s.Of(sheetInput, s.Width(s.Fill), s.MinHeight(0))
 )
 
 // sidebar is the left rail outside the layout: the icons that switch the
@@ -73,7 +72,7 @@ func (a *app) sidebarButton(label, tooltip string, icon *ui.SVG, section string)
 }
 
 // settingsPage edits the settings kept in ~/.gt97/settings.json: each
-// workspace's shell setup commands.
+// workspace's shell setup commands and appended system prompt.
 func (a *app) settingsPage() {
 	ui.Column().Style(settingsPage).Label("Settings").Children(func() {
 		ui.Row().Style(
@@ -83,7 +82,7 @@ func (a *app) settingsPage() {
 			ui.Text("Settings").Style(dialogTitle)
 			ui.Button("Save").OnClick(a.saveSettings)
 		})
-		ui.Text("Shell commands run in order in the user's shell in the workspace folder before a pi agent or terminal starts. Settings are stored in " + a.settingsPath() + ".").Style(small)
+		ui.Text("Shell commands run in order in the user's shell in the workspace folder before a pi agent or terminal starts. A system prompt is appended to pi's system prompt whenever it starts in the workspace. Settings are stored in " + a.settingsPath() + ".").Style(small)
 		ui.Show(func() bool { return a.settingsErr != "" }, func() {
 			ui.Text(a.settingsErr).Style(errorText)
 		})
@@ -97,24 +96,36 @@ func (a *app) settingsPage() {
 				if list := a.Workspaces.Peek(); len(list) > 0 {
 					firstID = list[0].ID
 				}
-				ui.For(a.Workspaces, func(w workspace) string { return w.ID }, func(w workspace) {
-					id := w.ID
-					draft := a.shellDraft(id, a.settings.shell(id))
-					ui.Column().Style(settingsWorkspace).Children(func() {
-						ui.Text(workspaceLabel(id)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1)).Tooltip(id)
-						ui.Text(id).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1)).Tooltip(id)
-						field := ui.TextArea(draft)
-						field.Lines(1, 6)
-						field.Label("Shell command")
-						field.Placeholder("One shell command per line")
-						field.Style(settingsShellInput)
-						field.OnChange(func() { a.setWorkspaceShell(id, draft.Peek()) })
-						field.OnSubmit(func() { a.setWorkspaceShell(id, draft.Peek()) })
-						if id == firstID {
-							field.Focus()
-						}
+				ui.Accordion(func() {
+					ui.For(a.Workspaces, func(w workspace) string { return w.ID }, func(w workspace) {
+						id := w.ID
+						draft := a.shellDraft(id, a.settings.shell(id))
+						promptDraft := a.systemPromptDraft(id, a.settings.systemPrompt(id))
+						open := a.settingsOpenDraft(id)
+						ui.AccordionItem(workspaceLabel(id), open, func() {
+							ui.Column().Style(settingsWorkspace).Children(func() {
+								ui.Text(id).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1)).Tooltip(id)
+								field := ui.TextArea(draft)
+								field.Lines(1, 6)
+								field.Label("Shell command")
+								field.Placeholder("One shell command per line")
+								field.Style(settingsShellInput)
+								field.OnChange(func() { a.setWorkspaceShell(id, draft.Peek()) })
+								field.OnSubmit(func() { a.setWorkspaceShell(id, draft.Peek()) })
+								if id == firstID {
+									field.Focus()
+								}
+								promptField := ui.TextArea(promptDraft)
+								promptField.Lines(1, 8)
+								promptField.Label("System prompt")
+								promptField.Placeholder("Appended to pi's system prompt")
+								promptField.Style(settingsShellInput)
+								promptField.OnChange(func() { a.setWorkspaceSystemPrompt(id, promptDraft.Peek()) })
+								promptField.OnSubmit(func() { a.setWorkspaceSystemPrompt(id, promptDraft.Peek()) })
+							})
+						})
 					})
-				})
+				}).Style(s.Width(s.Fill))
 			})
 		})
 	})
@@ -151,10 +162,51 @@ func (a *app) setWorkspaceShell(id, shell string) {
 	a.saveSettingsFile()
 }
 
+// settingsOpenDraft returns the open signal of a workspace's accordion
+// section, folded by default.
+func (a *app) settingsOpenDraft(id string) *ui.Signal[bool] {
+	if sig := a.settingsOpen[id]; sig != nil {
+		return sig
+	}
+	if a.settingsOpen == nil {
+		a.settingsOpen = map[string]*ui.Signal[bool]{}
+	}
+	sig := ui.NewSignal(false)
+	a.settingsOpen[id] = sig
+	return sig
+}
+
+// systemPromptDraft returns the settings field signal of a workspace's
+// system prompt, making it from the saved prompt on first use.
+func (a *app) systemPromptDraft(id, current string) *ui.Signal[string] {
+	if sig := a.systemPromptDrafts[id]; sig != nil {
+		return sig
+	}
+	if a.systemPromptDrafts == nil {
+		a.systemPromptDrafts = map[string]*ui.Signal[string]{}
+	}
+	sig := ui.NewSignal(current)
+	a.systemPromptDrafts[id] = sig
+	return sig
+}
+
+// setWorkspaceSystemPrompt writes a workspace's system prompt into the
+// settings file as the user edits its field.
+func (a *app) setWorkspaceSystemPrompt(id, prompt string) {
+	if strings.TrimSpace(a.settings.systemPrompt(id)) == strings.TrimSpace(prompt) {
+		return
+	}
+	a.settings.setSystemPrompt(id, prompt)
+	a.saveSettingsFile()
+}
+
 // saveSettings applies every open draft and writes the settings file.
 func (a *app) saveSettings() {
 	for id, draft := range a.shellDrafts {
 		a.settings.setShell(id, draft.Peek())
+	}
+	for id, draft := range a.systemPromptDrafts {
+		a.settings.setSystemPrompt(id, draft.Peek())
 	}
 	a.saveSettingsFile()
 	a.toast("Settings saved")

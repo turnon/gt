@@ -368,8 +368,15 @@ func (rc *Client) StartPi(dir string) (pi.RPCConn, error) {
 // StartPiWithShell starts a pi agent on the server after running the
 // workspace's shell setup command there.
 func (rc *Client) StartPiWithShell(dir, shell string) (pi.RPCConn, error) {
+	return rc.StartPiWithSystemPrompt(dir, shell, "")
+}
+
+// StartPiWithSystemPrompt starts a pi agent on the server after running the
+// workspace's shell setup command there, appending systemPrompt to pi's
+// system prompt when it is not empty.
+func (rc *Client) StartPiWithSystemPrompt(dir, shell, systemPrompt string) (pi.RPCConn, error) {
 	var res piStartResult
-	if err := rc.conn.call("pi_start", piStartParams{Dir: dir, Shell: shell}, &res); err != nil {
+	if err := rc.conn.call("pi_start", piStartParams{Dir: dir, Shell: shell, SystemPrompt: systemPrompt}, &res); err != nil {
 		return nil, err
 	}
 	p := newRemotePiClient(rc, res.Key)

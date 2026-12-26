@@ -114,7 +114,8 @@ Application settings live apart from the layout in `~/.gt97/settings.json`:
   "workspaces": [
     {
       "id": "/path/to/dir",
-      "shell": "export GT97_TEST=1 && echo ready"
+      "shell": "export GT97_TEST=1 && echo ready",
+      "systemPrompt": "Always answer in the repository's language."
     }
   ]
 }
@@ -124,6 +125,8 @@ Each workspace's `shell` is a shell script run in the user's shell in that
 workspace folder before a pi agent or language server starts there (its
 exported environment carries into the process), and once during a terminal
 shell's startup after its own startup files, in the interactive shell itself.
+A workspace's `systemPrompt`, when set, is appended to pi's system prompt each
+time gt starts a new pi process in that workspace.
 
 The default layout is a tree beside the conversation. Folders in the tree open
 when clicked and their contents are read off the main thread; hidden entries
@@ -213,8 +216,8 @@ a Windows server reports them as unsupported.
 - **Sidebar.** A rail on the left, outside the pane layout, holds a folder
   icon and a gear icon. The folder shows the current layout view on the
   right; the gear shows the settings page, where each workspace's `shell`
-  commands can be edited, one command per line, and saved to
-  `~/.gt97/settings.json`.
+  commands, one command per line, and `systemPrompt` can be edited and saved
+  to `~/.gt97/settings.json`.
 - **Tabs.** The header lists the open tabs with a `×` to close one and a `+`
   to open another. A new tab's panel picks an existing workspace or creates
   one from a folder. Each tab shows its workspace's layout: a tree of

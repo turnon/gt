@@ -190,6 +190,18 @@ type Client struct {
 	ReadDone chan struct{}
 }
 
+// WithSystemPrompt appends prompt to pi's system prompt when it is non-empty,
+// without modifying args.
+func WithSystemPrompt(args []string, prompt string) []string {
+	if strings.TrimSpace(prompt) == "" {
+		return args
+	}
+	out := make([]string, 0, len(args)+2)
+	out = append(out, args...)
+	out = append(out, "--append-system-prompt", prompt)
+	return out
+}
+
 // StartRPC launches pi in RPC mode in dir and begins reading its stdout.
 func StartRPC(bin string, args []string, dir string) (*Client, error) {
 	return StartRPCEnv(bin, args, dir, nil)

@@ -21,21 +21,24 @@ type settingsConfig struct {
 
 // workspaceSettings are the settings of one workspace, keyed by its ID.
 type workspaceSettings struct {
-	ID    string `json:"id"`
-	Shell string `json:"shell,omitempty"`
+	ID           string `json:"id"`
+	Shell        string `json:"shell,omitempty"`
+	SystemPrompt string `json:"systemPrompt,omitempty"`
 }
 
 // UnmarshalJSON reads a workspace's settings, also accepting the older
 // shell list form by joining its commands with newlines.
 func (w *workspaceSettings) UnmarshalJSON(data []byte) error {
 	var raw struct {
-		ID    string          `json:"id"`
-		Shell json.RawMessage `json:"shell"`
+		ID           string          `json:"id"`
+		Shell        json.RawMessage `json:"shell"`
+		SystemPrompt string          `json:"systemPrompt"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 	w.ID = raw.ID
+	w.SystemPrompt = raw.SystemPrompt
 	w.Shell = ""
 	if len(raw.Shell) == 0 || string(raw.Shell) == "null" {
 		return nil
@@ -102,12 +105,14 @@ func normalizeSettings(cfg settingsConfig) settingsConfig {
 			continue
 		}
 		shell := strings.TrimSpace(w.Shell)
+		prompt := strings.TrimSpace(w.SystemPrompt)
 		if at, ok := index[id]; ok {
 			out[at].Shell = shell
+			out[at].SystemPrompt = prompt
 			continue
 		}
 		index[id] = len(out)
-		out = append(out, workspaceSettings{ID: id, Shell: shell})
+		out = append(out, workspaceSettings{ID: id, Shell: shell, SystemPrompt: prompt})
 	}
 	return settingsConfig{Workspaces: out}
 }
@@ -123,8 +128,19 @@ func (c settingsConfig) shell(id string) string {
 	return ""
 }
 
+// systemPrompt returns a workspace's appended system prompt.
+func (c settingsConfig) systemPrompt(id string) string {
+	id = backend.NormalizeWorkspacePath(id)
+	for _, w := range c.Workspaces {
+		if w.ID == id {
+			return w.SystemPrompt
+		}
+	}
+	return ""
+}
+
 // setShell sets a workspace's shell setup script, removing the workspace's
-// entry when it is empty.
+// entry when it and its system prompt are empty.
 func (c *settingsConfig) setShell(id, shell string) {
 	id = backend.NormalizeWorkspacePath(id)
 	shell = strings.TrimSpace(shell)
@@ -132,14 +148,33 @@ func (c *settingsConfig) setShell(id, shell string) {
 		if c.Workspaces[i].ID != id {
 			continue
 		}
-		if shell == "" {
+		c.Workspaces[i].Shell = shell
+		if shell == "" && c.Workspaces[i].SystemPrompt == "" {
 			c.Workspaces = append(c.Workspaces[:i], c.Workspaces[i+1:]...)
-		} else {
-			c.Workspaces[i].Shell = shell
 		}
 		return
 	}
 	if shell != "" {
 		c.Workspaces = append(c.Workspaces, workspaceSettings{ID: id, Shell: shell})
+	}
+}
+
+// setSystemPrompt sets a workspace's appended system prompt, removing the
+// workspace's entry when it and its shell commands are empty.
+func (c *settingsConfig) setSystemPrompt(id, prompt string) {
+	id = backend.NormalizeWorkspacePath(id)
+	prompt = strings.TrimSpace(prompt)
+	for i := range c.Workspaces {
+		if c.Workspaces[i].ID != id {
+			continue
+		}
+		c.Workspaces[i].SystemPrompt = prompt
+		if prompt == "" && c.Workspaces[i].Shell == "" {
+			c.Workspaces = append(c.Workspaces[:i], c.Workspaces[i+1:]...)
+		}
+		return
+	}
+	if prompt != "" {
+		c.Workspaces = append(c.Workspaces, workspaceSettings{ID: id, SystemPrompt: prompt})
 	}
 }

@@ -522,7 +522,8 @@ func (s *serverSession) startPi(p piStartParams) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := pi.StartRPCEnv(cfg.PiBin, cfg.PiArgs, p.Dir, env)
+	args := pi.WithSystemPrompt(cfg.PiArgs, p.SystemPrompt)
+	client, err := pi.StartRPCEnv(cfg.PiBin, args, p.Dir, env)
 	if err != nil {
 		return nil, err
 	}
