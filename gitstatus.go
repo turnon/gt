@@ -33,7 +33,6 @@ func (a *app) refreshGitStatus() {
 	a.gitGen++
 	gen := a.gitGen
 	for _, root := range roots {
-		root := root
 		go func() {
 			changes := a.backend.GitStatus(root.Path)
 			a.post(func() {

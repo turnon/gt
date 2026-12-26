@@ -15,7 +15,6 @@ func (s *Layout) Header() {
 			tabs := ui.TabsBase(s.ActiveTab)
 			tabs.List.Style(tabList).Children(func() {
 				for _, t := range open {
-					t := t
 					el := tabs.Tab().Style(tabStyle).Label(s.workspaceLabel(t.Workspace))
 					el.Children(func() {
 						ui.Text(s.workspaceLabel(t.Workspace)).Style(tabText).Tooltip(t.Workspace)
@@ -244,7 +243,6 @@ func (s *Layout) paneMenu(m *ui.Menu, key Key, kind string) {
 	m.Item("Focus").OnClick(func() { s.FocusPane(key) })
 	m.Submenu("Split", func(m *ui.Menu) {
 		for _, side := range []SplitDirection{SplitLeft, SplitRight, SplitUp, SplitDown} {
-			side := side
 			m.Item(side.Label()).OnClick(func() { s.SplitPane(key, side) })
 		}
 	})
@@ -269,7 +267,6 @@ func (s *Layout) paneChooser(title, subtitle string, choose func(kind string)) {
 		ui.Text(subtitle).Style(emptySub)
 		ui.Column().Style(st.Width(st.Fill), st.MaxWidth(260), st.Gap(4)).Children(func() {
 			for i, kind := range s.kindOrder {
-				kind := kind
 				choice := ui.Button(kind.Label).Style(pickRow, st.Width(st.Fill)).Label(kind.Label)
 				choice.OnClick(func() { choose(kind.Name) })
 				if i == 0 {

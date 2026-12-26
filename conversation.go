@@ -225,7 +225,6 @@ func (c *conversation) RestoreSessions(infos []pi.SessionInfo, activeID string) 
 	}
 	var last *convTag
 	for _, info := range infos[start:] {
-		info := info
 		g := c.app.reclaimAgent(info)
 		if g == nil {
 			g = c.newAgent()

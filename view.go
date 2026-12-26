@@ -1334,7 +1334,6 @@ func (a *app) modelSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[b
 		current := g.ModelKey.Get()
 		items := make([]sheetItem, 0, len(models))
 		for _, mi := range models {
-			mi := mi
 			items = append(items, sheetItem{
 				key:     mi.Key(),
 				label:   pi.ModelName(mi),
@@ -1356,7 +1355,6 @@ func (a *app) thinkingSheet(g *pi.Agent, anchor, pane ui.Element, open *ui.Signa
 		current := g.Thinking.Get()
 		items := make([]sheetItem, 0, len(levels))
 		for _, level := range levels {
-			level := level
 			items = append(items, sheetItem{
 				key:     level,
 				label:   level,
@@ -1420,7 +1418,6 @@ func (a *app) sessionSheet(c *conversation, g *pi.Agent, anchor, pane ui.Element
 			choose: c.NewSession,
 		})
 		for _, s := range list {
-			s := s
 			key := s.ID
 			if key == "" {
 				key = s.Path

@@ -240,13 +240,11 @@ func (g *Agent) readEvents() {
 	c := g.client
 	go func() {
 		for ev := range c.EventsChan() {
-			ev := ev
 			g.host.Post(func() { g.HandleEvent(ev) })
 		}
 	}()
 	go func() {
 		for req := range c.UIChan() {
-			req := req
 			g.host.Post(func() { g.HandleUI(req) })
 		}
 	}()

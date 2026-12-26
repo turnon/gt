@@ -75,7 +75,6 @@ func (a *app) extensionDialog(ask *uiAsk, panel ui.Element) {
 	case "select":
 		ui.Column().Style(s.Gap(6), s.Padding(8, 0)).Children(func() {
 			for _, opt := range req.Options {
-				opt := opt
 				ui.Button(opt).OnClick(func() { reply(map[string]any{"value": opt}) })
 			}
 		})

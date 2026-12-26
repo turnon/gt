@@ -171,7 +171,6 @@ func (a *app) watchWorkspaceGit(ctx context.Context, root string) {
 		watchCtx, stop := context.WithCancel(ctx)
 		ended := make(chan struct{}, len(dirs))
 		for _, dir := range dirs {
-			dir := dir
 			go func() {
 				defer func() { ended <- struct{}{} }()
 				a.watchGitDir(watchCtx, root, dir)

@@ -117,7 +117,6 @@ func (g *Agent) openModelPicker(models []ModelInfo) {
 	current := g.ModelKey.Peek()
 	items := make([]PickItem, 0, len(models))
 	for _, mi := range models {
-		mi := mi
 		items = append(items, PickItem{
 			Key:     mi.Key(),
 			Label:   ModelName(mi),
@@ -173,7 +172,6 @@ func (g *Agent) openThinkingPicker(levels []string) {
 	current := g.Thinking.Peek()
 	items := make([]PickItem, 0, len(levels))
 	for _, level := range levels {
-		level := level
 		items = append(items, PickItem{
 			Key: level, Label: level, Current: level == current,
 			Choose: func() { g.SetThinking(level) },
