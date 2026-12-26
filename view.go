@@ -16,12 +16,6 @@ import (
 	"github.com/turnon/gt/git"
 )
 
-var suggestions = []string{
-	"Explain this repository",
-	"Review my changes",
-	"Run the tests and fix failures",
-}
-
 // closeIcon is the cross that closes a tag, as the single image view's
 // tags close with: under the pointer it turns red.
 var closeIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`))
@@ -75,10 +69,6 @@ var (
 	muted                = s.TextColor(s.Palette.TextMuted)
 	small                = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 	body                 = s.Of(s.Grow(1), s.MinHeight(0))
-	welcome              = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(40, 24))
-	greeting             = s.Of(s.FontSize(30), s.FontWeight(s.Bold))
-	chips                = s.Of(s.Direction(s.Horizontal), s.Gap(8), s.Justify(s.Center), s.Padding(16, 0, 0, 0))
-	chip                 = s.Of(s.Padding(9, 14), s.Radius(0), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(13), s.Hover(s.Background(s.Palette.SurfaceHover)))
 	listStyle            = s.Of(s.Grow(1), s.Padding(18, 20, 8, 20), s.Gap(14))
 	rowStyle             = s.Of(s.Width(s.Fill))
 	columnStyle          = s.Of(s.Width(s.Fill), s.MaxWidth(760), s.Gap(6))
@@ -587,26 +577,7 @@ func editorTagDeleted(f *editorTab, none s.Color) s.Attr {
 
 func (a *app) body(g *pi.Agent) {
 	ui.Column().Style(body).Children(func() {
-		ui.Show(func() bool { return len(g.Entries.Get()) == 0 }, func() { a.welcome(g) }, func() { a.conversation(g) })
-	})
-}
-
-func (a *app) welcome(g *pi.Agent) {
-	ui.Column().Style(welcome).Children(func() {
-		ui.Text("How can I help?").Style(greeting)
-		ui.Text("gt is a window for pi's agent. Ask below, or start with one of these.").Style(muted)
-		ui.Row().Style(chips).Children(func() {
-			for _, q := range suggestions {
-				q := q
-				ui.Button(q).Style(chip).OnClick(func() {
-					g.Input.Set(q)
-					if c := a.composers[g]; c != nil {
-						c.Focus()
-					}
-				})
-			}
-		})
-		ui.Text("⌘K focuses the composer").Style(small)
+		a.conversation(g)
 	})
 }
 
