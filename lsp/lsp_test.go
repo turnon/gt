@@ -174,6 +174,10 @@ func serveFake() {
 			var p DidCloseTextDocumentParams
 			_ = json.Unmarshal(m.Params, &p)
 			delete(docs, p.TextDocument.URI)
+		case "workspace/didChangeWatchedFiles":
+			if path := os.Getenv("GT_LSP_WATCH_FILE"); path != "" {
+				_ = os.WriteFile(path, m.Params, 0o644)
+			}
 		case "textDocument/completion":
 			fakeReply(m.ID, CompletionList{Items: []CompletionItem{{
 				Label:            "Println",
@@ -272,6 +276,24 @@ func fakeReplyError(id json.RawMessage, code int, message string) {
 
 func fakeNotify(method string, params any) {
 	fakeSend(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+}
+
+func TestWatchedLanguage(t *testing.T) {
+	tests := map[string]string{
+		"main.go":          "go",
+		"go.mod":           "go",
+		"go.work.sum":      "go",
+		"a.py":             "python",
+		"pyproject.toml":   "python",
+		"requirements.txt": "python",
+		"README.md":        "",
+	}
+	for path, want := range tests {
+		got, ok := WatchedLanguage(path)
+		if got != want || ok != (want != "") {
+			t.Errorf("WatchedLanguage(%q) = %q, %v, want %q", path, got, ok, want)
+		}
+	}
 }
 
 func TestLanguageIDForPath(t *testing.T) {

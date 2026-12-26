@@ -366,6 +366,12 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return nil, s.lspSave(p)
+	case "lsp_watched_files":
+		var p lspWatchedFilesParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return nil, s.lspWatchedFiles(p)
 	case "lsp_completion":
 		var p lspPositionParams
 		if err := decodeParams(raw, &p); err != nil {
@@ -736,6 +742,18 @@ func (s *serverSession) lspSave(p lspSaveParams) error {
 		return err
 	}
 	return c.Save(p.Path, p.Text)
+}
+
+func (s *serverSession) lspWatchedFiles(p lspWatchedFilesParams) error {
+	c, err := s.lspClient(p.Session)
+	if err != nil {
+		return err
+	}
+	changes := make([]lsp.FileEvent, len(p.Changes))
+	for i, ch := range p.Changes {
+		changes[i] = lsp.FileEvent{URI: lsp.PathToURI(ch.Path), Type: ch.Type}
+	}
+	return c.DidChangeWatchedFiles(changes)
 }
 
 func (s *serverSession) lspCompletion(p lspPositionParams) (any, error) {

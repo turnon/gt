@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -340,6 +342,68 @@ func (m *languageServers) closeAll() {
 	case <-done:
 	case <-time.After(10 * time.Second):
 	}
+}
+
+// watchedFile is one file change on disk the workspace watch saw.
+type watchedFile struct {
+	path string
+	kind lsp.FileChangeType
+}
+
+// filesChanged tells each language server whose project holds a changed
+// file about it. The server keeps an index of the files it was started on,
+// and without this it would not know code another program added, changed,
+// or removed outside the editor, nor find callers across it.
+func (m *languageServers) filesChanged(changes []watchedFile) {
+	if m == nil || len(changes) == 0 {
+		return
+	}
+	m.mu.Lock()
+	servers := make([]*languageServer, 0, len(m.servers))
+	for _, s := range m.servers {
+		servers = append(servers, s)
+	}
+	m.mu.Unlock()
+	for _, s := range servers {
+		var local []lsp.FileEvent
+		var remoteChanges []remote.LSPFileChange
+		for _, c := range changes {
+			language, ok := lsp.WatchedLanguage(c.path)
+			if !ok || language != s.language || !pathWithin(c.path, s.root) {
+				continue
+			}
+			if s.remote != nil {
+				remoteChanges = append(remoteChanges, remote.LSPFileChange{Path: c.path, Type: c.kind})
+			} else {
+				local = append(local, lsp.FileEvent{URI: lsp.PathToURI(c.path), Type: c.kind})
+			}
+		}
+		if len(local) == 0 && len(remoteChanges) == 0 {
+			continue
+		}
+		if s.remote != nil {
+			s.remote.Enqueue(func(rc *remote.Client, session string) {
+				if err := rc.LSPWatchedFiles(session, remoteChanges); err != nil {
+					fmt.Fprintf(os.Stderr, "gt: language server watch: %v\n", err)
+				}
+			})
+			continue
+		}
+		s.enqueue(func(c *lsp.Client) {
+			if err := c.DidChangeWatchedFiles(local); err != nil {
+				fmt.Fprintf(os.Stderr, "gt: language server watch: %v\n", err)
+			}
+		})
+	}
+}
+
+// pathWithin reports whether path is root or under it.
+func pathWithin(path, root string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	return rel == "." || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // syncDocument opens a document of the editor with its server, or sends

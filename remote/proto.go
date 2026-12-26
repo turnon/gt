@@ -160,6 +160,14 @@ type lspSaveParams struct {
 	Path    string `json:"path"`
 	Text    string `json:"text"`
 }
+type LSPFileChange struct {
+	Path string             `json:"path"`
+	Type lsp.FileChangeType `json:"type"`
+}
+type lspWatchedFilesParams struct {
+	Session string          `json:"session"`
+	Changes []LSPFileChange `json:"changes"`
+}
 type lspPositionParams struct {
 	Session   string `json:"session"`
 	Path      string `json:"path"`

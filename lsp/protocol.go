@@ -309,6 +309,26 @@ type InitializeParams struct {
 	WorkspaceFolders      []WorkspaceFolder  `json:"workspaceFolders,omitempty"`
 }
 
+// FileChangeType is what happened to a watched file.
+type FileChangeType int
+
+const (
+	FileCreated FileChangeType = 1
+	FileChanged FileChangeType = 2
+	FileDeleted FileChangeType = 3
+)
+
+// FileEvent is one change to a watched file.
+type FileEvent struct {
+	URI  string         `json:"uri"`
+	Type FileChangeType `json:"type"`
+}
+
+// DidChangeWatchedFilesParams reports changes to watched files.
+type DidChangeWatchedFilesParams struct {
+	Changes []FileEvent `json:"changes"`
+}
+
 // ClientCapabilities are what this client can do.
 type ClientCapabilities struct {
 	Workspace    *WorkspaceClientCapabilities    `json:"workspace,omitempty"`
@@ -326,6 +346,9 @@ type WorkspaceClientCapabilities struct {
 	DidChangeConfiguration *struct {
 		DynamicRegistration bool `json:"dynamicRegistration,omitempty"`
 	} `json:"didChangeConfiguration,omitempty"`
+	DidChangeWatchedFiles *struct {
+		DynamicRegistration bool `json:"dynamicRegistration,omitempty"`
+	} `json:"didChangeWatchedFiles,omitempty"`
 	Configuration    bool `json:"configuration,omitempty"`
 	WorkspaceFolders bool `json:"workspaceFolders,omitempty"`
 	ExecuteCommand   *struct {

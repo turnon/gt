@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,6 +167,40 @@ func TestClientInitializationAndShutdown(t *testing.T) {
 	}
 	if _, err := c.Completion(ctx, "not-open.go", 0); err != ErrDocumentNotOpen {
 		t.Errorf("completion without a document = %v", err)
+	}
+}
+
+func TestClientDidChangeWatchedFiles(t *testing.T) {
+	watchLog := filepath.Join(t.TempDir(), "watch.json")
+	t.Setenv("GT_LSP_WATCH_FILE", watchLog)
+	c, _, dir := startFake(t)
+	changes := []FileEvent{
+		{URI: PathToURI(filepath.Join(dir, "new.go")), Type: FileCreated},
+		{URI: PathToURI(filepath.Join(dir, "old.go")), Type: FileDeleted},
+	}
+	if err := c.DidChangeWatchedFiles(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DidChangeWatchedFiles(changes); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		data, err := os.ReadFile(watchLog)
+		if err == nil {
+			var p DidChangeWatchedFilesParams
+			if err := json.Unmarshal(data, &p); err != nil {
+				t.Fatal(err)
+			}
+			if len(p.Changes) != 2 || p.Changes[0] != changes[0] || p.Changes[1] != changes[1] {
+				t.Fatalf("watched files = %+v, want %+v", p.Changes, changes)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the server did not receive the watched files notification")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

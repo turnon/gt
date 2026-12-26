@@ -181,6 +181,9 @@ func (c *Client) initializeParams() InitializeParams {
 				ApplyEdit:        false,
 				Configuration:    true,
 				WorkspaceFolders: true,
+				DidChangeWatchedFiles: &struct {
+					DynamicRegistration bool `json:"dynamicRegistration,omitempty"`
+				}{DynamicRegistration: true},
 			},
 			TextDocument: &TextDocumentClientCapabilities{
 				Synchronization: &SynchronizationClientCapabilities{
@@ -529,6 +532,15 @@ func (c *Client) References(ctx context.Context, path string, offset int, includ
 		return nil, err
 	}
 	return decodeLocations(raw)
+}
+
+// DidChangeWatchedFiles tells the server which files changed on disk, as
+// the workspace watcher saw them, for files not open with the client.
+func (c *Client) DidChangeWatchedFiles(changes []FileEvent) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	return c.conn.Notify("workspace/didChangeWatchedFiles", DidChangeWatchedFilesParams{Changes: changes})
 }
 
 // DocumentSymbols asks for a document's symbols, for a client's own

@@ -96,6 +96,22 @@ func executable(path string) bool {
 	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
 }
 
+// WatchedLanguage is the language a file change on disk matters to, when
+// it is a source file or a project marker of a language gt has a server
+// for.
+func WatchedLanguage(path string) (string, bool) {
+	if language, ok := LanguageIDForPath(path); ok && SupportsLanguage(language) {
+		return language, true
+	}
+	switch strings.ToLower(filepath.Base(path)) {
+	case "go.mod", "go.sum", "go.work", "go.work.sum":
+		return "go", true
+	case "pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "ty.toml":
+		return "python", true
+	}
+	return "", false
+}
+
 // ServerHint says what to install when a language has no server.
 func ServerHint(language string) string {
 	switch language {

@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/turnon/gt/git"
+	"github.com/turnon/gt/lsp"
 
 	"github.com/turnon/gt/search"
 )
@@ -239,6 +240,7 @@ func (a *app) stopWatches() {
 // the files read them again, and the marks of the changes follow.
 func (a *app) handleFileEvents(root string, events []mygo.FileEvent) {
 	dirs := map[string]bool{}
+	var lspChanges []watchedFile
 	for _, ev := range events {
 		path := filepath.Join(root, filepath.FromSlash(ev.Path))
 		old := ""
@@ -254,8 +256,30 @@ func (a *app) handleFileEvents(root string, events []mygo.FileEvent) {
 			old = filepath.Join(root, filepath.FromSlash(ev.OldPath))
 			dirs[filepath.Dir(old)] = true
 		}
+		switch ev.Op {
+		case mygo.FileCreate:
+			if !ev.IsDir {
+				lspChanges = append(lspChanges, watchedFile{path: path, kind: lsp.FileCreated})
+			}
+		case mygo.FileWrite:
+			if !ev.IsDir {
+				lspChanges = append(lspChanges, watchedFile{path: path, kind: lsp.FileChanged})
+			}
+		case mygo.FileRemove:
+			if !ev.IsDir {
+				lspChanges = append(lspChanges, watchedFile{path: path, kind: lsp.FileDeleted})
+			}
+		case mygo.FileRename:
+			if !ev.IsDir {
+				if old != "" {
+					lspChanges = append(lspChanges, watchedFile{path: old, kind: lsp.FileDeleted})
+				}
+				lspChanges = append(lspChanges, watchedFile{path: path, kind: lsp.FileCreated})
+			}
+		}
 		a.fileEvent(path, old, ev.Op, ev.IsDir)
 	}
+	a.languageServers.filesChanged(lspChanges)
 	a.reloadDirs(dirs)
 	if len(dirs) > 0 {
 		for _, st := range a.treePanes {

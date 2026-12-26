@@ -65,6 +65,10 @@ func (rc *Client) LSPReferences(session, path string, offset int) (LSPReferences
 	return res, err
 }
 
+func (rc *Client) LSPWatchedFiles(session string, changes []LSPFileChange) error {
+	return rc.conn.call("lsp_watched_files", lspWatchedFilesParams{Session: session, Changes: changes}, nil)
+}
+
 func (rc *Client) LSPClose(session string) {
 	_ = rc.conn.notify("lsp_close", lspSessionParams{Session: session})
 }
