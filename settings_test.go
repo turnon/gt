@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -238,6 +239,47 @@ func TestWorkspaceSystemPromptAppendsToNewPiProcess(t *testing.T) {
 	if len(a.cfg.piArgs) != 2 || a.cfg.piArgs[0] != "--mode" {
 		t.Fatalf("configured pi args changed: %v", a.cfg.piArgs)
 	}
+}
+
+func TestStartPiFindsBinaryFromUserShellWhenWorkspaceHasNoShellCommand(t *testing.T) {
+	shell := os.Getenv("SHELL")
+	rc := ""
+	switch filepath.Base(shell) {
+	case "zsh":
+		rc = ".zshrc"
+	case "bash":
+		rc = ".bashrc"
+	case "sh", "dash", "ash", "ksh", "mksh":
+		rc = ".profile"
+	default:
+		if runtime.GOOS != "darwin" {
+			t.Skip("no supported shell to test shell PATH lookup")
+		}
+		shell = "/bin/zsh"
+		rc = ".zshrc"
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("SHELL", shell)
+	t.Setenv("ZDOTDIR", home)
+	binDir := t.TempDir()
+	binName := "gt-test-fallback-pi"
+	piScript := filepath.Join(binDir, binName)
+	if err := os.WriteFile(piScript, []byte("#!/bin/sh\ncat >/dev/null\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, rc), []byte("export PATH=\""+binDir+":$PATH\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newTestApp()
+	a.settings = settingsConfig{}
+	a.cfg.piBin = binName
+	client, err := a.startPi(t.TempDir())
+	if err != nil {
+		t.Fatalf("startPi: %v", err)
+	}
+	client.Close()
 }
 
 func TestSettingsSavesWorkspaceSystemPromptFromPage(t *testing.T) {

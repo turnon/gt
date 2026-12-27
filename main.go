@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"sync"
 	"time"
 
@@ -433,6 +434,17 @@ func (a *app) startPi(dir string) (pi.RPCConn, error) {
 	env, err := shellenv.Run(dir, shell)
 	if err != nil {
 		return nil, err
+	}
+	if env == nil {
+		if _, lookErr := exec.LookPath(a.cfg.piBin); lookErr != nil {
+			// The window may have been started outside a shell, with a bare
+			// PATH: look for pi on the PATH the user's shell startup files set.
+			base, envErr := shellenv.Environment(dir)
+			if envErr != nil {
+				return nil, envErr
+			}
+			env = base
+		}
 	}
 	args := pi.WithSystemPrompt(a.cfg.piArgs, prompt)
 	return pi.StartRPCEnv(a.cfg.piBin, args, dir, env)

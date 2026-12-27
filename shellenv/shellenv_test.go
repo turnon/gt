@@ -49,17 +49,20 @@ func TestEnvironmentReadsShellStartupExports(t *testing.T) {
 		name = ".zshrc"
 	case "bash":
 		name = ".bashrc"
+	case "sh", "dash", "ash", "ksh", "mksh":
+		name = ".profile"
 	default:
 		if runtime.GOOS == "darwin" {
 			shell = "/bin/zsh"
 			name = ".zshrc"
 		} else {
-			t.Skip("no zsh or bash to test shell startup environment")
+			t.Skip("no zsh, bash, or POSIX shell to test shell startup environment")
 		}
 	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("SHELL", shell)
+	t.Setenv("ZDOTDIR", home)
 	rc := "export GT97_SHELL_ENV_TEST=from-rc\nexport PATH=\"$HOME/from-rc-bin:$PATH\"\n"
 	if err := os.WriteFile(filepath.Join(home, name), []byte(rc), 0o644); err != nil {
 		t.Fatal(err)
