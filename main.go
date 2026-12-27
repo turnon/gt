@@ -253,6 +253,10 @@ type app struct {
 	// their turn, each tied to the agent that asked.
 	pending *ui.Signal[*uiAsk]
 	uiQueue []*uiAsk
+
+	// systemNotify shows a desktop notification when a run settles; tests
+	// replace it to capture what would show.
+	systemNotify func(mygo.NotificationOptions, func())
 }
 
 // paneSheets are the menus of one conversation sub-window, raised from its
@@ -340,6 +344,7 @@ func newApp(cfg config) *app {
 		gitStatus:             ui.NewSignalFunc[map[string]git.Change](map[string]git.Change{}, nil),
 		watches:               map[string]*workspaceWatch{},
 		pending:               ui.NewSignal[*uiAsk](nil),
+		systemNotify:          showSystemNotification,
 	}
 	if settingsErr != nil {
 		a.settingsErr = settingsErr.Error()
@@ -818,8 +823,11 @@ func (a *app) PiCommand() (string, []string) { return a.cfg.piBin, a.cfg.piArgs 
 // ListSessions lists the saved sessions of a workspace, on the server for a
 // remote window.
 // SessionsChanged saves opened.json after an agent's session changed.
-func (a *app) SessionsChanged()         { a.saveOpened() }
-func (a *app) AgentSettled(g *pi.Agent) { delete(a.retiring, g) }
+func (a *app) SessionsChanged() { a.saveOpened() }
+func (a *app) AgentSettled(g *pi.Agent) {
+	delete(a.retiring, g)
+	a.notifySettled(g)
+}
 
 func (a *app) ListSessions(cwd string) []pi.SessionInfo {
 	if a.remote != nil {
@@ -1004,6 +1012,7 @@ func run(cfg config) error {
 			a.workspaceErr = err.Error()
 		}
 	}
+	setupSystemNotifications()
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "gt",

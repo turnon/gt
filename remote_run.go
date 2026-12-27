@@ -94,6 +94,7 @@ func runRemoteClient(cfg config) error {
 	}
 	rc.SetLSPDiagnosticsHandler(a.applyLanguageDiagnostics)
 
+	setupSystemNotifications()
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "gt — " + workspaceLabel(hello.Cwd),
