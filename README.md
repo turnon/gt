@@ -59,19 +59,22 @@ started in when it is missing:
 
 ```json
 {
-  "tabs": ["/path/to/dir1", "/path/to/dir2"],
+  "id": "0195c3f0-7b1d-7a20-8e41-3c0a5a6f9b12",
+  "active": ["/path/to/dir1", "/path/to/dir2"],
   "workspaces": [
     {
-      "path": "/path/to/dir1",
+      "id": "/path/to/dir1",
       "layout": {
+        "id": "0195c3f0-7b1d-7a21-9a02-11b0c0d1e2f3",
         "direction": "horizontal",
         "children": [
-          {"type": "tree"},
+          {"id": "0195c3f0-7b1d-7a22-8b10-42d3e4f5a6b7", "type": "tree"},
           {
+            "id": "0195c3f0-7b1d-7a23-9c21-53e4f5a6b7c8",
             "direction": "vertical",
             "children": [
-              {"type": "editor"},
-              {"type": "conversation"}
+              {"id": "0195c3f0-7b1d-7a24-8d32-64f5a6b7c8d9", "type": "editor"},
+              {"id": "0195c3f0-7b1d-7a25-9e43-75a6b7c8d9e0", "type": "conversation"}
             ]
           }
         ]
@@ -81,11 +84,13 @@ started in when it is missing:
 }
 ```
 
-- `tabs` lists the workspace paths open as tabs, in order. A path may repeat,
-  so two tabs can show one workspace. A workspace named by a tab but missing
-  from `workspaces` is added with the default layout.
-- `workspaces` lists the folders the tabs can show. Paths may start with `~`
-  and are made absolute.
+- `id` is the configuration's stable ID, minted when the file is created and
+  preserved across saves.
+- `active` lists the workspace paths open as tabs, in order. A path may
+  repeat, so two tabs can show one workspace. A workspace named by a tab but
+  missing from `workspaces` is added with the default layout.
+- `workspaces` lists the folders the tabs can show, each with its `id` and
+  `layout`. Paths may start with `~` and are made absolute.
 - `layout` is a tree of sub-windows. A node with a `type` is a pane; `type` is
   one of `tree`, `conversation`, `editor`, or `terminal`. A node with
   `"direction": "horizontal"` places its `children` side by side, and
@@ -106,6 +111,12 @@ started in when it is missing:
   tag in a `conversation` pane is a separate conversation with its own pi
   agent, so one pane can keep several agents running and a workspace can hold
   several panes, each with its own tags and agents.
+
+Older files that use `"tabs"` for `active`, `"path"` for a workspace `id`, or
+`"layout"` for a node's direction are still read and rewritten in the current
+shape. The layout tree and configuration live in the reusable `layout`
+package (see `layout/README.md`); the file-browsing views live in `tree/`
+(see `tree/README.md`).
 
 Application settings live apart from the layout in `~/.gt97/settings.json`:
 
@@ -322,9 +333,9 @@ a Windows server reports them as unsupported.
   has its own composer, history, session, and pi agent, started from the tab's
   workspace folder; `⌘M`, `⌘⇧M`, and `⌘N` act on the active
   tab's first conversation, and a pane's menu speaks for the pane that
-  raised it. Model, thinking, and context stats sit under the input
-  box, outside the composer's border.
-- **Model and thinking** are chips under the input box, outside it.
+  raised it.
+- **Model and thinking** are chips under the input box, outside the
+  composer's border.
   Either raises a menu above the composer, as wide as the pane and with
   square corners, listing the choices with the current one checked;
   choosing an entry switches to it and closes the menu. The model menu
@@ -396,20 +407,33 @@ prompt templates are handled by pi itself.
 
 | File | Purpose |
 |---|---|
-| `main.go` | flags, window startup, pane split/close, the pi host, shutdown |
-| `workspaces.go` | `~/.gt97/layout.json` tabs, workspaces, and layouts |
-| `backend.go` | the local/remote boundary for files, git, search and references |
-| `remote_proto.go` | remote protocol messages and the WebSocket RPC connection |
-| `remote_client.go` | the client backend, agents, watches and event routing |
-| `remote_server.go` | the headless server session, agents, language servers, terminals and watches |
-| `remote_run.go` | the client mode window |
-| `pty_server_*.go` | pseudo-terminals for server-side terminal panes |
-| `tree/` | reusable tree views: folder tree, file search by name, content search and replace |
-| `editortabs.go` | editor file tabs: opening, closing with confirmation, persistence, and the editor load |
-| `references.go` | go-to-references: the callers tree and preview layer |
-| `layout.go` | layout tree: splits, ids, normalization, and removing a pane |
-| `view.go` | native UI: tabs, panes, transcript, composer, bars, dialogs |
+| `main.go` | flags, window startup, app state, the pi host, shutdown |
+| `workspaces.go` | configuration file paths and workspace helpers |
+| `panes.go` | pane kinds, workspace layout helpers, and tree pane modes |
+| `view.go` | native UI: tabs, transcript, composer, bars, dialogs |
+| `conversation.go` | conversation pane tags: one pi agent per tag |
 | `extension.go` | extension dialogs and their queue |
+| `terminal.go` | terminal pane view, tags, and shell lifecycle |
+| `editortabs.go` | editor file tabs: opening, closing with confirmation, persistence, and the editor load |
+| `editormodel.go` | editor pane keys and model state |
+| `navigation.go` | editor navigation locations (back and forward) |
+| `opened.go` | `~/.gt97/opened.json`: open editors and conversation tags per node |
+| `references.go` | go-to-references: the callers tree and preview layer |
+| `rename.go` | propagating file and folder renames to open editors |
+| `gitstatus.go` | refreshing git status marks |
+| `lspclient.go` | editor language-server integration: definitions and references |
+| `notify.go` | system notifications when a conversation run settles |
+| `settings.go`, `settingsconfig.go` | sidebar settings page and `~/.gt97/settings.json` |
+| `treebackend.go` | adapts the window's backend to `tree.Backend` |
+| `symlinkwatch.go`, `workspacewatch.go` | folder and symlink watch events |
+| `robot.go` | robot-mode session listing for app tests |
+| `remote_run.go` | remote server/client mode startup |
+| `layout/` | workspaces, tabs, pane layout tree, chrome, and `layout.json` config; see `layout/README.md` |
+| `tree/` | reusable tree views: folder tree, file search by name, content search and replace; see `tree/README.md` |
+| `backend/` | local/remote boundary for files, workspace paths, and trash |
+| `search/` | workspace content search and replace |
+| `git/` | git status and change queries |
+| `lsp/` | language-server clients for `gopls`, `ty`, and `jdtls` |
 | `pi/agent.go` | one pi child per conversation tag: RPC lifecycle and event routing |
 | `pi/rpc.go` | RPC child process client: framing, command/response correlation, events |
 | `pi/model.go` | conversation model: message/tool/thinking/compaction events → rows |
@@ -418,7 +442,9 @@ prompt templates are handled by pi itself.
 | `pi/sessions.go` | sessions on disk, switching, and history |
 | `pi/modelsconfig.go` | `models.json` providers and their order |
 | `pi/format.go` | token, duration, tool argument/result formatting |
-| `main_test.go` | view tests with a fake backend, streaming, commands, dialogs |
-| `tabs_test.go` | tab open/close, workspace creation, layout placement |
-| `workspaces_test.go` | the config file, normalization, and the file tree |
-| `pi/rpc_test.go` | framing, dispatch, and child process startup |
+| `remote/` | headless server, WebSocket protocol, and client backend, agents, terminals, and LSP |
+| `pty/` | pseudo-terminals for server-side terminal panes |
+| `shellenv/` | user shell environment and workspace startup commands |
+| `main_test.go`, `navigation_test.go`, `references_test.go`, `robot_test.go` | view tests with a fake backend, streaming, commands, dialogs, and navigation |
+| `workspaces_test.go`, `opened_test.go`, `settings_test.go`, `remote_test.go` | config, persistence, and remote-mode tests |
+| `pi/rpc_test.go`, `pi/sessions_test.go` | framing, dispatch, and child process startup |
