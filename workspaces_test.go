@@ -312,17 +312,8 @@ func TestTreePaneListsWorkspaceFiles(t *testing.T) {
 	}
 	a.setWorkspaces([]workspace{{ID: dir}})
 
-	// List the root now, so the test does not wait for the tree to load it.
-	root := a.workspaceRoots.Peek()[0]
-	kids, err := readDirNodes(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	root.kids.Set(kids)
-	root.loaded = true
-
 	tt := ui.NewTester(a.view, 980, 760)
-	tt.Frame()
+	waitFrames(t, tt, func() bool { return tt.HasText("main.go") && tt.HasText("docs") })
 
 	for _, want := range []string{"docs", "main.go"} {
 		row, ok := tt.AccessByRole(ui.RoleTreeItem, want)

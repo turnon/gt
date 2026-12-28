@@ -12,8 +12,6 @@ import (
 
 	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
-
-	"github.com/turnon/gt/git"
 )
 
 // closeIcon is the cross that closes a tag, as the single image view's
@@ -32,7 +30,6 @@ var (
 	chevronRightIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`))
 	chevronDownIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`))
 	chevronUpIcon    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>`))
-	replaceAllIcon   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></svg>`))
 )
 
 var (
@@ -55,15 +52,7 @@ var (
 	sessionTagFace       = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Grow(1), s.MinWidth(0), s.Padding(1, 6, 4, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
 	sessionTagDot        = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(s.Palette.TextMuted), s.Margin(0, 3, 0, 0), s.Translate(0, 2))
 	sessionTagText       = s.Of(s.FontSize(12), s.MaxLines(1), s.Grow(1), s.MinWidth(0))
-	treeGroupToggle      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(18), s.Height(18), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
-	searchToggle         = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(24), s.Height(24), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)), s.Checked(s.TextColor(s.Palette.Accent)))
-	replaceAllButton     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(28), s.Height(28), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
 	mainEmpty            = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8))
-	workspaceList        = s.Of(s.Grow(3), s.MinHeight(0), s.Gap(1))
-	workspaceRoot        = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.MaxLines(1))
-	workspaceDir         = s.Of(s.FontSize(12), s.MaxLines(1))
-	workspaceFile        = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
-	treeRenameInput      = s.Of(s.FontSize(12), s.Grow(1), s.MinWidth(0.01), s.Padding(1, 4), s.Radius(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Accent))
 	emptyHead            = s.Of(s.FontSize(13), s.MaxLines(1))
 	emptySub             = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1))
 	mainColumn           = s.Of(s.Grow(1), s.MinWidth(0.01), s.Height(s.Fill), s.MinHeight(0), s.Direction(s.Vertical))
@@ -181,7 +170,7 @@ func (a *app) view() {
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, func() { a.withAgent((*pi.Agent).ShowThinkingPicker) })
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.saveActiveEditor)
 	a.editorNavigationShortcuts()
-	a.watchSelectedFile()
+	a.tree.Mount()
 	a.watchGitStatus()
 	a.refreshGitStatus()
 
@@ -218,7 +207,7 @@ func (a *app) view() {
 		a.CloseTabDialog()
 		a.ClosePaneDialog()
 		a.closeFileDialog()
-		a.deleteDialog()
+		a.tree.Dialogs()
 		ui.DialogFor(a.pending, func(ask *uiAsk, panel ui.Element) {
 			panel.Style(s.Radius(0))
 			a.extensionDialog(ask, panel)
@@ -227,11 +216,39 @@ func (a *app) view() {
 
 }
 
+// treeModeAt returns the tree pane's chosen view: the file tree, the file
+// list, or search and replace.
+func (a *app) treeModeAt(key paneKey) *ui.Signal[int] {
+	if mode := a.treeModes[key]; mode != nil {
+		return mode
+	}
+	mode := ui.NewSignal(0)
+	a.treeModes[key] = mode
+	return mode
+}
+
+// treePaneBody shows the file tree, the file list or search and replace, as
+// the pane's header tags choose.
+func (a *app) treePaneBody(key paneKey) {
+	mode := a.treeModeAt(key)
+	tk := treeKey(key)
+	ui.Show(func() bool { return mode.Get() == 0 }, func() {
+		a.treeView.Body(tk)
+	}, func() {
+		ui.Show(func() bool { return mode.Get() == 1 }, func() {
+			a.fileListView.Body(tk)
+		}, func() {
+			a.contentSearchView.Body(tk)
+		})
+	})
+}
+
 // treeTags is the tree pane's header: a tag for the file system tree, one
 // for the file list by name, and one for search and replace, each just an
-// icon.
+// icon. The header chrome stays in the window; the tree package draws only
+// the views.
 func (a *app) treeTags(key paneKey) {
-	st := a.treeStateAt(key)
+	mode := a.treeModeAt(key)
 	items := []struct {
 		label string
 		icon  *ui.SVG
@@ -240,17 +257,17 @@ func (a *app) treeTags(key paneKey) {
 		{"File list", fileListIcon},
 		{"Search and replace", searchIcon},
 	}
-	tabs := ui.TabsBase(st.mode)
+	tabs := ui.TabsBase(mode)
 	tabs.List.Style(treeTagList).OnHover(func(in bool) {
 		if in {
-			a.touchTree(key)
+			a.tree.Touch(treeKey(key))
 		}
 	}).Children(func() {
 		for i, item := range items {
 			i, item := i, item
 			el := tabs.Tab().Style(treeTag).Label(item.label).Tooltip(item.label)
 			el.Children(func() {
-				ui.Row().Style(s.Of(treeTagFace, s.When(func() bool { return st.mode.Get() == i }, s.BorderColor(s.Palette.Accent)))).Children(func() {
+				ui.Row().Style(s.Of(treeTagFace, s.When(func() bool { return mode.Get() == i }, s.BorderColor(s.Palette.Accent)))).Children(func() {
 					ui.Icon(item.icon).Style(s.Width(14), s.Height(14))
 				})
 			})
@@ -345,7 +362,7 @@ func (a *app) editorTags(key paneKey) {
 		if path == "" || path == prev {
 			return
 		}
-		a.revealEditorTag(ek, path)
+		a.tree.RevealIn(ek.path, path)
 	})
 	tabs := ui.TabsBase(p.Active)
 	tabs.List.Style(editorTagList).KeepScrollbars(true).TrackScroll(p.TagScroll).
@@ -372,7 +389,7 @@ func (a *app) editorTags(key paneKey) {
 				m.Item("Close All").OnClick(func() { a.askCloseAllEditorFiles(ek) })
 				m.Separator()
 				m.Item("Copy Path").OnClick(func() { a.copyText(f.Path) })
-				m.Item("Copy Relative Path").OnClick(func() { a.copyText(a.treeRelativePath(f.Path)) })
+				m.Item("Copy Relative Path").OnClick(func() { a.copyText(a.tree.RelativePath(f.Path)) })
 			})
 			el.OnPress(func(down bool) {
 				if down {
@@ -381,7 +398,7 @@ func (a *app) editorTags(key paneKey) {
 					}
 					a.editors.remember(ek)
 					if p.activeTab() == f {
-						a.revealEditorTag(ek, f.Path)
+						a.tree.RevealIn(ek.path, f.Path)
 					}
 				}
 			})
@@ -460,156 +477,10 @@ func (a *app) editorBody(key paneKey) {
 	})
 }
 
-// activeTreeRoots is the tab's workspace root, or every root when no tab
-// is open.
-func (a *app) activeTreeRoots() []*fileNode {
-	return activeTreeRootsOf(a.Tabs.Get(), a.ActiveTab.Get(), a.workspaceRoots.Get())
-}
-
-// activeTreeRootsPeek is activeTreeRoots without reading the signals
-// reactively, for callbacks and menus that run outside the view's bindings.
-func (a *app) activeTreeRootsPeek() []*fileNode {
-	return activeTreeRootsOf(a.Tabs.Peek(), a.ActiveTab.Peek(), a.workspaceRoots.Peek())
-}
-
-func activeTreeRootsOf(tabs []layout.Tab, active int, roots []*fileNode) []*fileNode {
-	if len(tabs) == 0 {
-		return roots
-	}
-	if active < 0 || active >= len(tabs) {
-		return nil
-	}
-	path := tabs[active].Workspace
-	for _, root := range roots {
-		if root.Path == path {
-			return []*fileNode{root}
-		}
-	}
-	return nil
-}
-
-// activeTreeItems is the tree pane's rows: the files and folders under the
-// tab's workspace root, without a row for the root itself. When no tab is
-// open there is no current workspace, so every root shows.
+// activeTreeItems is the tree view's rows, kept for the window's tests that
+// inspect what the tree shows.
 func (a *app) activeTreeItems() []*fileNode {
-	roots := a.activeTreeRoots()
-	if len(roots) != 1 {
-		return roots
-	}
-	return roots[0].children()
-}
-
-// workspaceTree is the tree pane's file tree: the active tab's workspace
-// contents, its folders opening to the files inside.
-func (a *app) workspaceTree(key paneKey) {
-	roots := ui.NewMemoFunc(a.activeTreeRoots, func(x, y []*fileNode) bool {
-		return slices.Equal(x, y)
-	})
-	items := ui.NewMemoFunc(a.activeTreeItems, func(x, y []*fileNode) bool {
-		return slices.Equal(x, y)
-	})
-	st := a.treeStateAt(key)
-	ui.Show(func() bool { return len(roots.Get()) == 0 }, func() {
-		ui.Column().Style(s.Gap(2), s.Padding(6, 10)).Children(func() {
-			ui.Text("No workspaces").Style(emptyHead)
-			ui.Text("Add a workspace with the + in the header").Style(emptySub)
-		})
-	})
-	ui.Show(func() bool { return len(roots.Get()) > 0 }, func() {
-		// The root has no row of its own, so its listing is read here.
-		ui.Effect(func() {
-			for _, root := range roots.Get() {
-				a.loadDir(root)
-			}
-		})
-		tree := ui.Tree(items, func(n *fileNode) string { return n.Path }, func(n *fileNode) []*fileNode {
-			return n.children()
-		}, func(n *fileNode, r ui.TreeRow) {
-			a.workspaceRow(n, r)
-		}).Select(a.fileSel).Expanded(a.filesExpanded).
-			RowLabel(func(n *fileNode) string { return n.Name }).
-			Label("Workspaces").Style(workspaceList).
-			SelectionColor(s.Palette.SurfacePressed)
-		tree.OnHover(func(in bool) {
-			if in {
-				a.touchTree(key)
-			}
-		})
-		tree.OnFocus(func(on bool) {
-			if on {
-				a.touchTree(key)
-			}
-		})
-		ui.Watch(func() treeRevealRow {
-			req := st.reveal.Get()
-			if req.Path == "" {
-				return treeRevealRow{}
-			}
-			return treeRevealRow{Seq: req.Seq, Index: treeRowIndex(items.Get(), a.filesExpanded, req.Path)}
-		}, func(cur, _ treeRevealRow) {
-			if cur.Seq == 0 || cur.Index < 0 || st.revealDone == cur.Seq {
-				return
-			}
-			tree.ScrollTo(cur.Index, 0)
-			st.revealDone = cur.Seq
-		})
-	})
-}
-
-func (a *app) workspaceRow(n *fileNode, r ui.TreeRow) {
-	// A folder is listed the first time it opens, off the main thread.
-	ui.Effect(func() {
-		if r.Expanded() {
-			a.loadDir(n)
-		}
-	})
-	r.Element().PopoverMenu(a.treePathMenu(n.Path, a.treeRelativePath(n.Path), !n.Root))
-	ui.Show(func() bool { return a.renamePath.Get() == n.Path }, func() {
-		a.treeRenameField(n.Path)
-	}, func() {
-		switch {
-		case n.Root:
-			ui.Text(n.Name).Style(workspaceRoot, s.MinWidth(0.01))
-		case n.Dir:
-			ui.Text(n.Name).Style(workspaceDir, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.Text))
-		default:
-			r.Element().OnPointer(func(ev ui.PointerEvent) {
-				// A click on the file already chosen changes no signal, so the
-				// selection watcher does not hear it. Open it here: the file may
-				// have been chosen before an editor pane existed, or its tag may
-				// have been closed since.
-				if ev.Kind == ui.PointerPress && ev.Button == 0 && a.fileSel.Peek() == n.Path {
-					a.openEditorFile(n.Path)
-				}
-			})
-			ui.Text(n.Name).Style(workspaceFile, s.MinWidth(0.01), treeChangeColor(a, n.Path, s.Palette.TextMuted))
-		}
-	})
-}
-
-// treeChangeColor colors a tree row whose file, or folder with files inside,
-// differs from HEAD: green for what HEAD does not have, amber for what it
-// changed, red for what it lost, and none for a row without changes.
-func treeChangeColor(a *app, path string, none s.Color) s.Attr {
-	return s.TextColor(func() s.Color {
-		if c := a.changeAt(path); c != git.Clean {
-			return changeColor(c)
-		}
-		return none
-	})
-}
-
-func changeColor(c git.Change) s.Color {
-	switch c {
-	case git.Added, git.Untracked:
-		return s.Palette.Success
-	case git.Deleted, git.Conflicted:
-		return s.Palette.Danger
-	case git.Renamed:
-		return s.Palette.Accent
-	default:
-		return s.Palette.Warning
-	}
+	return a.tree.ActiveItems()
 }
 
 // editorTagDeleted marks a file deleted from disk: its name red and struck

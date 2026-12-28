@@ -59,28 +59,6 @@ func (a *app) activeEditorTab() *editorTab {
 	return a.editors.activeTab(key)
 }
 
-// watchSelectedFile opens the file the tree chooses in an editor pane.
-func (a *app) watchSelectedFile() {
-	ui.Watch(func() string { return a.fileSel.Get() }, func(path, prev string) {
-		if path == prev || path == "" {
-			return
-		}
-		// A reveal made for an editor tag chose its row: the tag is open
-		// already, so it must not be opened again, possibly through another
-		// path spelling as a symlink is.
-		if a.skipTreeSelOpen == path {
-			a.skipTreeSelOpen = ""
-			return
-		}
-		a.skipTreeSelOpen = ""
-		// A folder opens in the tree, not in the editor.
-		if info, err := a.backend.Stat(path); err == nil && info.Dir {
-			return
-		}
-		a.openEditorFile(path)
-	})
-}
-
 // editorReadLimit is how much of a file an editor reads; larger files are
 // shown cut short.
 const editorReadLimit = 512 * 1024
@@ -608,4 +586,20 @@ func (a *app) savePendingEditorFile() {
 		a.closeEditorFile(key, i)
 	}
 	a.continueCloseEditorFiles()
+}
+
+// applyReplacedFile brings an open editor of a rewritten file in line with
+// its new text, unless the editor has unsaved changes of its own.
+func (a *app) applyReplacedFile(path, text string) {
+	for _, f := range a.editors.tabsAt(path) {
+		if !f.loaded || f.State.Buffer.Modified() || len(text) > editorReadLimit {
+			continue
+		}
+		f.State.Buffer.Reset(text)
+		f.State.ReadOnly = false
+		f.Truncated.Set(false)
+		f.Modified.Set(false)
+		f.State.Refresh()
+		a.languageServers.syncDocument(f)
+	}
 }

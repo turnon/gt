@@ -1,11 +1,23 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/turnon/gt/backend"
 	"github.com/turnon/gt/layout"
+	"github.com/turnon/gt/search"
+	"github.com/turnon/gt/tree"
+)
+
+// The tree pane's view modes, matching the tree package's modes.
+const (
+	treeModeFiles  = tree.ModeFiles
+	treeModeList   = tree.ModeList
+	treeModeSearch = tree.ModeSearch
 )
 
 // Sub-window types a workspace layout can place.
@@ -118,4 +130,123 @@ func loadWorkspaces(path, cwd string) ([]workspace, error) {
 // layout.
 func writeConfig(path string, cfg workspaceConfig) error {
 	return layout.WriteConfig(path, cfg, configOptions())
+}
+
+// copyText puts text on the window's clipboard.
+func (a *app) copyText(text string) {
+	if a.c != nil {
+		a.c.WriteClipboard(text)
+	}
+}
+
+// treeRelativePath is path relative to the workspace root that holds it.
+func (a *app) treeRelativePath(path string) string {
+	return a.tree.RelativePath(path)
+}
+
+// pluralCount formats n with one or many, as "1 match" or "2 matches".
+func pluralCount(n int, one, many string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, one)
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// highlightSpans splits text into runs, marking each match of query with the
+// accent background.
+func highlightSpans(text, query string, opts search.Options) []ui.Span {
+	return tree.HighlightSpans(text, query, tree.SearchOptions{MatchCase: opts.MatchCase, Regex: opts.Regex})
+}
+
+// treeKey converts a layout key to the tree package's pane key.
+func treeKey(key paneKey) tree.Key {
+	return tree.Key{Tab: key.Tab, Cell: key.Cell}
+}
+
+// activeRootPathsOf lists the workspace roots the tree views show for the
+// active tab, or every root when no tab is open.
+func activeRootPathsOf(tabs []layout.Tab, active int, roots []*fileNode) []string {
+	if len(tabs) == 0 {
+		paths := make([]string, len(roots))
+		for i, root := range roots {
+			paths[i] = root.Path
+		}
+		return paths
+	}
+	if active < 0 || active >= len(tabs) {
+		return nil
+	}
+	path := tabs[active].Workspace
+	for _, root := range roots {
+		if root.Path == path {
+			return []string{path}
+		}
+	}
+	return nil
+}
+
+// treePaneFor locates the tree pane an editor tag reveals in: the pane of
+// the workspace the user touched last when its layout still has it, else
+// the first tree pane of the workspace, in a tab showing the workspace.
+func (a *app) treePaneFor(workspace, lastCell string) (tree.Key, bool) {
+	tabs := a.Tabs.Peek()
+	tabID := 0
+	if i := a.ActiveTab.Peek(); i >= 0 && i < len(tabs) && tabs[i].Workspace == workspace {
+		tabID = tabs[i].ID
+	} else {
+		for _, tab := range tabs {
+			if tab.Workspace == workspace {
+				tabID = tab.ID
+				break
+			}
+		}
+	}
+	if tabID == 0 {
+		return tree.Key{}, false
+	}
+	panes := layout.PanesOf(a.workspaceLayout(workspace), paneTree)
+	if len(panes) == 0 {
+		return tree.Key{}, false
+	}
+	cell := ""
+	if lastCell != "" {
+		for _, pane := range panes {
+			if pane.ID == lastCell {
+				cell = lastCell
+				break
+			}
+		}
+	}
+	if cell == "" {
+		cell = panes[0].ID
+	}
+	if cell == "" {
+		return tree.Key{}, false
+	}
+	return tree.Key{Tab: tabID, Cell: cell}, true
+}
+
+// appTreeState keeps the window's older test helper naming the tree pane's
+// mode and content search signals.
+type appTreeState struct {
+	mode        *ui.Signal[int]
+	query       *ui.Signal[string]
+	replacement *ui.Signal[string]
+	matchCase   *ui.Signal[bool]
+	search      *tree.SearchState
+}
+
+func (a *app) treeStateAt(key paneKey) appTreeState {
+	st := a.contentSearchView.Pane(treeKey(key))
+	return appTreeState{
+		mode:        a.treeModeAt(key),
+		query:       st.Query,
+		replacement: st.Replacement,
+		matchCase:   st.MatchCase,
+		search:      st,
+	}
+}
+
+func (a *app) runTreeSearch(st appTreeState) {
+	a.contentSearchView.RunSearchPane(st.search)
 }

@@ -397,14 +397,14 @@ prompt templates are handled by pi itself.
 | File | Purpose |
 |---|---|
 | `main.go` | flags, window startup, pane split/close, the pi host, shutdown |
-| `workspaces.go` | `~/.gt97/layout.json` tabs, workspaces, layouts, and the file tree |
+| `workspaces.go` | `~/.gt97/layout.json` tabs, workspaces, and layouts |
 | `backend.go` | the local/remote boundary for files, git, search and references |
 | `remote_proto.go` | remote protocol messages and the WebSocket RPC connection |
 | `remote_client.go` | the client backend, agents, watches and event routing |
 | `remote_server.go` | the headless server session, agents, language servers, terminals and watches |
 | `remote_run.go` | the client mode window |
 | `pty_server_*.go` | pseudo-terminals for server-side terminal panes |
-| `treeSearch.go` | tree pane views: search and replace across the workspace |
+| `tree/` | reusable tree views: folder tree, file search by name, content search and replace |
 | `editortabs.go` | editor file tabs: opening, closing with confirmation, persistence, and the editor load |
 | `references.go` | go-to-references: the callers tree and preview layer |
 | `layout.go` | layout tree: splits, ids, normalization, and removing a pane |

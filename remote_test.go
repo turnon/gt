@@ -51,7 +51,7 @@ func TestRemoteClientAppOpensServerFile(t *testing.T) {
 	cfg := config{piBin: "pi2", streamingBehavior: "steer", configPath: filepath.Join(t.TempDir(), "client.json")}
 	a := newApp(cfg)
 	a.remote = rc
-	a.backend = rc
+	a.SetBackend(rc)
 	a.autoStart = false
 	a.languageServers.disabled = true
 	a.modelsConfigPath = ""

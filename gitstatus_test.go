@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/turnon/gt/git"
+	"github.com/turnon/gt/tree"
 )
 
 // gitRepo makes a Git repository in dir and returns a helper that runs git
@@ -195,7 +196,7 @@ func TestTreeMarksChangesAgainstHead(t *testing.T) {
 
 	tt := ui.NewTester(a.view, 980, 760)
 	tt.Frame()
-	waitForStatus := func() map[string]git.Change {
+	waitForStatus := func() map[string]tree.Change {
 		t.Helper()
 		for i := 0; i < 200 && len(a.gitStatus.Peek()) == 0; i++ {
 			tt.Frame()
@@ -204,11 +205,11 @@ func TestTreeMarksChangesAgainstHead(t *testing.T) {
 		return a.gitStatus.Peek()
 	}
 	changes := waitForStatus()
-	if got := changes[readme]; got != git.Modified {
-		t.Fatalf("README.md = %v, want %v: %v", got, git.Modified, changes)
+	if got := changes[readme]; got != tree.Modified {
+		t.Fatalf("README.md = %v, want %v: %v", got, tree.Modified, changes)
 	}
 	// The folder above a change shows it, so a closed folder tells.
-	if got := changes[filepath.Join(dir, "docs")]; got != git.Clean {
+	if got := changes[filepath.Join(dir, "docs")]; got != tree.Clean {
 		t.Errorf("the docs folder = %v, want no change of its own", got)
 	}
 	if _, ok := changes[filepath.Join(dir, "README.md")]; !ok {
@@ -219,16 +220,16 @@ func TestTreeMarksChangesAgainstHead(t *testing.T) {
 	fresh := filepath.Join(dir, "docs", "fresh.txt")
 	write(t, fresh, "fresh\n")
 	a.refreshGitStatus()
-	for i := 0; i < 200 && a.gitStatus.Peek()[fresh] != git.Untracked; i++ {
+	for i := 0; i < 200 && a.gitStatus.Peek()[fresh] != tree.Untracked; i++ {
 		tt.Frame()
 		time.Sleep(time.Millisecond)
 	}
-	if got := a.gitStatus.Peek()[fresh]; got != git.Untracked {
-		t.Errorf("fresh.txt = %v, want %v: %v", got, git.Untracked, a.gitStatus.Peek())
+	if got := a.gitStatus.Peek()[fresh]; got != tree.Untracked {
+		t.Errorf("fresh.txt = %v, want %v: %v", got, tree.Untracked, a.gitStatus.Peek())
 	}
 	// docs has a change inside now: its folder row takes its mark.
-	if got := a.gitStatus.Peek()[filepath.Join(dir, "docs")]; got != git.Untracked {
-		t.Errorf("the docs folder = %v, want %v", got, git.Untracked)
+	if got := a.gitStatus.Peek()[filepath.Join(dir, "docs")]; got != tree.Untracked {
+		t.Errorf("the docs folder = %v, want %v", got, tree.Untracked)
 	}
 
 	if untracked := tt.Untracked(); len(untracked) > 0 {
@@ -248,7 +249,7 @@ func TestGitStatusKeepsNestedWorkspaceMarks(t *testing.T) {
 		newFileNode(inner, "inner", true, true),
 	})
 	inside := filepath.Join(inner, "x.txt")
-	a.gitStatus.Set(map[string]git.Change{inside: git.Modified})
+	a.gitStatus.Set(map[string]tree.Change{inside: tree.Modified})
 
 	a.setGitStatus(outer, map[string]git.Change{filepath.Join(outer, "y.txt"): git.Added})
 

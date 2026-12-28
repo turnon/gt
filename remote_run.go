@@ -71,7 +71,7 @@ func runRemoteClient(cfg config) error {
 
 	a := newApp(cfg)
 	a.remote = rc
-	a.backend = rc
+	a.SetBackend(rc)
 	a.defaultPath = hello.Cwd
 	a.Layout.DefaultWorkspace = hello.Cwd
 	a.ConfigPath = configPath

@@ -20,8 +20,7 @@ import (
 	"github.com/turnon/gt/pi"
 	"github.com/turnon/gt/remote"
 	"github.com/turnon/gt/shellenv"
-
-	"github.com/turnon/gt/git"
+	"github.com/turnon/gt/tree"
 )
 
 // config is everything the command line decides.
@@ -103,25 +102,25 @@ type app struct {
 	robotOpen   *ui.Signal[bool]
 	robotSheets *paneSheets
 
-	// treePanes are the tree panes' state: whether each shows the file tree
-	// or search and replace, and the search fields and results.
-	treePanes map[paneKey]*treePane
+	// tree is the reusable tree model shared by the three tree views: the
+	// folder tree, the file list by name, and content search and replace.
+	tree              *tree.Model
+	treeView          *tree.TreeView
+	fileListView      *tree.FileListView
+	contentSearchView *tree.ContentSearchView
+	// treeModes holds which body each tree pane shows: the file tree, the
+	// file list, or search and replace. The header tags that switch it live
+	// in the window, not in the tree package.
+	treeModes map[paneKey]*ui.Signal[int]
 
-	// workspaceRoots is the file tree of the configured workspaces;
-	// filesExpanded holds the folders the tree has open, and fileSel the row
-	// the user chose. workspaceErr says why the workspace file could not be
-	// read.
+	// workspaceRoots, filesExpanded and fileSel are aliases into the tree
+	// model: the configured workspaces' tree roots, the folders the tree has
+	// open, and the row the user chose. workspaceErr says why the workspace
+	// file could not be read.
 	workspaceRoots *ui.Signal[[]*fileNode]
 	filesExpanded  *ui.Set[string]
 	fileSel        *ui.Signal[string]
-	// lastTree is the tree pane each workspace touched last, by layout cell
-	// id: a workspace may have more than one tree, and an editor tag reveals
-	// its file in that one.
-	lastTree map[string]string
-	// skipTreeSelOpen is a selection reveal made for an editor tag, which
-	// the selection watcher must not open again.
-	skipTreeSelOpen string
-	workspaceErr    string
+	workspaceErr   string
 
 	// openedEntries is what opened.json held at startup, keyed by sub-window
 	// id, kept while new tabs restore their panes from it. openedRestoring
@@ -135,14 +134,11 @@ type app struct {
 	postsMu      sync.Mutex
 	pendingPosts []func()
 
-	// gitStatus is the changes the tree marks: how the workspaces' files
-	// differ from HEAD, by absolute path, as git status reports them, read
-	// off the main thread. gitGen tells a refresh's changes from a newer
-	// refresh's, which those would put back. heads is, per workspace root,
-	// the HEAD the editors open under it last read the base their gutter
-	// marks changes against: a commit moves it, and their base with it.
-	gitStatus *ui.Signal[map[string]git.Change]
-	gitGen    int
+	// gitStatus is the tree model's changes signal, aliased here for the
+	// window's git refresh helpers. heads is, per workspace root, the HEAD
+	// the editors open under it last read the base their gutter marks
+	// changes against: a commit moves it, and their base with it.
+	gitStatus *ui.Signal[map[string]tree.Change]
 	heads     map[string]*headAt
 
 	// watches follow the workspaces' files and refresh the tree and the
@@ -190,19 +186,6 @@ type app struct {
 	infoBody  *ui.Signal[string]
 	nameOpen  *ui.Signal[bool]
 	nameDraft *ui.Signal[string]
-
-	// renamePath and renameDraft are the tree entry being renamed in place,
-	// whose row shows an input instead of its name, and the name being typed.
-	// renamePath is empty when no entry is being renamed.
-	renamePath  *ui.Signal[string]
-	renameDraft *ui.Signal[string]
-
-	// deleteOpen, deleteTitle and deleteMessage are the confirmation moving a
-	// tree entry to the trash raises; pendingDelete is the entry it confirms.
-	deleteOpen    *ui.Signal[bool]
-	deleteTitle   *ui.Signal[string]
-	deleteMessage *ui.Signal[string]
-	pendingDelete string
 
 	// picker is the model/thinking chooser opened from the composer.
 	pickOpen  *ui.Signal[bool]
@@ -319,11 +302,6 @@ func newApp(cfg config) *app {
 		infoBody:              ui.NewSignal(""),
 		nameOpen:              ui.NewSignal(false),
 		nameDraft:             ui.NewSignal(""),
-		renamePath:            ui.NewSignal(""),
-		renameDraft:           ui.NewSignal(""),
-		deleteOpen:            ui.NewSignal(false),
-		deleteTitle:           ui.NewSignal(""),
-		deleteMessage:         ui.NewSignal(""),
 		pickOpen:              ui.NewSignal(false),
 		pickTitle:             ui.NewSignal(""),
 		pickItems:             ui.NewSignalFunc[[]pi.PickItem](nil, nil),
@@ -331,7 +309,7 @@ func newApp(cfg config) *app {
 		robotAgent:            ui.NewSignal[*pi.Agent](nil),
 		robotOpen:             ui.NewSignal(false),
 		robotSheets:           newPaneSheets(),
-		treePanes:             map[paneKey]*treePane{},
+		treeModes:             map[paneKey]*ui.Signal[int]{},
 		closeFileOpen:         ui.NewSignal(false),
 		closeFileTitle:        ui.NewSignal(""),
 		closeFileMessage:      ui.NewSignal(""),
@@ -353,11 +331,6 @@ func newApp(cfg config) *app {
 		referenceTag:          ui.NewSignal(0),
 		referenceSplit:        ui.NewSignal(float32(62)),
 		referenceHeight:       ui.NewSignal(float32(diffPeekHeight)),
-		workspaceRoots:        ui.NewSignalFunc[[]*fileNode](nil, nil),
-		filesExpanded:         ui.NewSet[string](),
-		fileSel:               ui.NewSignal(""),
-		lastTree:              map[string]string{},
-		gitStatus:             ui.NewSignalFunc[map[string]git.Change](map[string]git.Change{}, nil),
 		watches:               map[string]*workspaceWatch{},
 		pending:               ui.NewSignal[*uiAsk](nil),
 		systemNotify:          showSystemNotification,
@@ -368,6 +341,33 @@ func newApp(cfg config) *app {
 	if cwd, err := os.Getwd(); err == nil {
 		a.defaultPath = cwd
 	}
+	a.tree = tree.New(tree.Options{
+		Backend:         newTreeBackend(a.backend),
+		ActiveRootPaths: func() []string { return activeRootPathsOf(a.Tabs.Get(), a.ActiveTab.Get(), a.tree.Roots.Get()) },
+		ActiveRootPathsPeek: func() []string {
+			return activeRootPathsOf(a.Tabs.Peek(), a.ActiveTab.Peek(), a.tree.Roots.Peek())
+		},
+		PaneWorkspace: func(key tree.Key) string {
+			return a.PaneWorkspace(layout.Key{Tab: key.Tab, Cell: key.Cell})
+		},
+		FindTreePane:    a.treePaneFor,
+		WorkspaceLabel:  workspaceLabel,
+		Post:            a.post,
+		Toast:           a.toast,
+		CopyText:        a.copyText,
+		OnOpenFile:      a.openEditorFile,
+		OnOpenSelection: a.openEditorSelection,
+		ReplacedFile:    a.applyReplacedFile,
+		Renamed:         a.onTreeRename,
+		Deleted:         a.onTreeDelete,
+	})
+	a.treeView = tree.NewTreeView(a.tree)
+	a.fileListView = tree.NewFileListView(a.tree)
+	a.contentSearchView = tree.NewContentSearchView(a.tree)
+	a.workspaceRoots = a.tree.Roots
+	a.filesExpanded = a.tree.Expanded
+	a.fileSel = a.tree.Selected
+	a.gitStatus = a.tree.Changes
 	a.Layout = layout.New(layout.Options{
 		ConfigPath:                configPath,
 		ConfigLabel:               cfg.configLabel(),
@@ -717,13 +717,11 @@ func (a *app) onPaneClosed(key paneKey, workspace string) {
 	a.stopTerminals(func(k paneKey) bool {
 		return k.Cell == key.Cell && a.PaneWorkspace(k) == workspace
 	})
-	for k := range a.treePanes {
+	a.tree.ClosePane(treeKey(key), workspace)
+	for k := range a.treeModes {
 		if k.Cell == key.Cell && a.PaneWorkspace(k) == workspace {
-			delete(a.treePanes, k)
+			delete(a.treeModes, k)
 		}
-	}
-	if a.lastTree[workspace] == key.Cell {
-		delete(a.lastTree, workspace)
 	}
 }
 
@@ -795,10 +793,18 @@ func (a *app) closeTabProcesses(id int) {
 		a.stopAgent(k)
 	}
 	a.stopTerminals(func(k paneKey) bool { return k.Tab == id })
-	for k := range a.treePanes {
+	a.tree.CloseTab(id)
+	for k := range a.treeModes {
 		if k.Tab == id {
-			delete(a.treePanes, k)
+			delete(a.treeModes, k)
 		}
+	}
+}
+
+func (a *app) SetBackend(b backend.Backend) {
+	a.backend = b
+	if a.tree != nil {
+		a.tree.SetBackend(newTreeBackend(b))
 	}
 }
 

@@ -667,7 +667,7 @@ func TestTreeSearchCancelsStaleQuery(t *testing.T) {
 		started:  make(chan string, 4),
 		canceled: make(chan error, 4),
 	}
-	a.backend = b
+	a.SetBackend(b)
 
 	st.query.Set("first")
 	a.runTreeSearch(st)

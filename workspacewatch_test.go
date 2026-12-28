@@ -15,6 +15,7 @@ import (
 	"github.com/turnon/gt/git"
 
 	"github.com/turnon/gt/search"
+	"github.com/turnon/gt/tree"
 )
 
 // watchApp makes an app showing dir's tree beside an editor, as the watch
@@ -87,8 +88,8 @@ func TestWatchMarksNewFile(t *testing.T) {
 	write(t, filepath.Join(dir, "new.go"), "package new\n")
 	a.handleFileEvents(dir, []mygo.FileEvent{{Op: mygo.FileCreate, Path: "new.go"}})
 	path := filepath.Join(dir, "new.go")
-	if !waitFrames(t, tt, func() bool { return a.gitStatus.Peek()[path] == git.Untracked }) {
-		t.Errorf("the new file = %v, want %v: %v", a.gitStatus.Peek()[path], git.Untracked, a.gitStatus.Peek())
+	if !waitFrames(t, tt, func() bool { return a.gitStatus.Peek()[path] == tree.Untracked }) {
+		t.Errorf("the new file = %v, want %v: %v", a.gitStatus.Peek()[path], tree.Untracked, a.gitStatus.Peek())
 	}
 }
 
@@ -206,7 +207,7 @@ func TestWatchRefreshesRenamedFile(t *testing.T) {
 	// The editor tag keeps the old name, as the tab shows what it had; the
 	// tree is the listing to ask.
 	hasKid := func(name string) bool {
-		for _, n := range a.workspaceRoots.Peek()[0].kids.Peek() {
+		for _, n := range a.workspaceRoots.Peek()[0].Children() {
 			if n.Name == name {
 				return true
 			}

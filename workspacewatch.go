@@ -279,12 +279,7 @@ func (a *app) handleFileEvents(root string, events []mygo.FileEvent) {
 		a.fileEvent(path, old, ev.Op, ev.IsDir)
 	}
 	a.languageServers.filesChanged(lspChanges)
-	a.reloadDirs(dirs)
-	if len(dirs) > 0 {
-		for _, st := range a.treePanes {
-			st.listRev.Set(st.listRev.Peek() + 1)
-		}
-	}
+	a.tree.ReloadDirs(dirs)
 	a.refreshGitStatus()
 }
 
@@ -322,41 +317,6 @@ func (a *app) fileEvent(path, old string, op mygo.FileOp, isDir bool) {
 			a.reloadEditorTab(f)
 		}
 	}
-}
-
-// reloadDirs lists again the folders the tree shows that the watch saw
-// change, so the files that came show and those gone drop out.
-func (a *app) reloadDirs(paths map[string]bool) {
-	if len(paths) == 0 {
-		return
-	}
-	nodes := a.loadedDirs()
-	for path := range paths {
-		for _, n := range nodes[path] {
-			a.refreshDir(n)
-		}
-	}
-}
-
-// loadedDirs is the folders of the workspaces' trees that are listed, by
-// path: a folder may show in more than one tree, as one workspace opened
-// inside another shows in both.
-func (a *app) loadedDirs() map[string][]*fileNode {
-	dirs := map[string][]*fileNode{}
-	var walk func(n *fileNode)
-	walk = func(n *fileNode) {
-		if !n.Dir || !n.loaded {
-			return
-		}
-		dirs[n.Path] = append(dirs[n.Path], n)
-		for _, kid := range n.kids.Peek() {
-			walk(kid)
-		}
-	}
-	for _, root := range a.workspaceRoots.Peek() {
-		walk(root)
-	}
-	return dirs
 }
 
 // reloadEditorTab reads a file again after the watch saw it written, when

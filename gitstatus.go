@@ -1,13 +1,41 @@
 package main
 
 import (
-	"path/filepath"
-	"strings"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/turnon/gt/git"
+	"github.com/turnon/gt/tree"
 )
+
+// refreshGitStatus asks the tree model to read the workspaces' changes
+// against HEAD off the main thread, replacing the marks it paints on tree
+// rows as they arrive.
+func (a *app) refreshGitStatus() {
+	if a.tree != nil {
+		a.tree.RefreshGitStatus()
+	}
+}
+
+// setGitStatus replaces the tree's marks for one root; the tree package
+// keeps the nested-workspace rules.
+func (a *app) setGitStatus(root string, changes map[string]git.Change) {
+	if a.tree == nil {
+		return
+	}
+	converted := make(map[string]tree.Change, len(changes))
+	for path, c := range changes {
+		converted[path] = gitToTreeChange(c)
+	}
+	a.tree.SetGitStatus(root, converted)
+}
+
+// changeAt returns how path differs from HEAD, as the tree marks it.
+func (a *app) changeAt(path string) git.Change {
+	if a.tree == nil {
+		return git.Clean
+	}
+	return treeToGitChange(a.tree.ChangeAt(path))
+}
 
 // watchGitStatus keeps the tree's marks with the workspace showing, which a
 // switch of tabs changes: the agent and the user's saves refresh them as the
@@ -18,33 +46,6 @@ func (a *app) watchGitStatus() {
 			a.refreshGitStatus()
 		}
 	})
-}
-
-// refreshGitStatus reads the workspaces' changes against HEAD off the main
-// thread, replacing those the tree shows as they arrive. The agent and the
-// user's saves call it as files change, and the active tab's switch covers
-// edits made elsewhere. A file's write moves no HEAD, so the editors' base
-// is not of it: onGitEvent covers what moves HEAD.
-func (a *app) refreshGitStatus() {
-	roots := a.workspaceRoots.Peek()
-	if len(roots) == 0 {
-		return
-	}
-	a.gitGen++
-	gen := a.gitGen
-	for _, root := range roots {
-		go func() {
-			changes := a.backend.GitStatus(root.Path)
-			a.post(func() {
-				// A newer refresh has its own changes to show, read later
-				// than these: these would put old marks back.
-				if gen != a.gitGen {
-					return
-				}
-				a.setGitStatus(root.Path, changes)
-			})
-		}()
-	}
 }
 
 // onGitEvent shows what HEAD moving changed, as a commit, a checkout or a
@@ -98,45 +99,4 @@ func (a *app) reloadEditorBases(root string) {
 			}
 		})
 	}()
-}
-
-// setGitStatus replaces the changes shown for the files of root, keeping
-// those of the other workspaces, and of the workspaces inside root, whose
-// own repositories may mark different files. The folders above a change
-// take its mark too, so a closed folder shows the changes inside it.
-func (a *app) setGitStatus(root string, changes map[string]git.Change) {
-	cur := a.gitStatus.Peek()
-	next := make(map[string]git.Change, len(cur)+len(changes))
-	prefix := root + string(filepath.Separator)
-	// A workspace opened inside this one reads its own changes: root's
-	// work tree does not know them, and clearing them here would lose the
-	// marks of a repository within a repository.
-	inner := func(path string) bool {
-		for _, r := range a.workspaceRoots.Peek() {
-			if len(r.Path) > len(root) && strings.HasPrefix(path, r.Path+string(filepath.Separator)) {
-				return true
-			}
-		}
-		return false
-	}
-	for path, c := range cur {
-		if !strings.HasPrefix(path, prefix) || inner(path) {
-			next[path] = c
-		}
-	}
-	for path, c := range changes {
-		next[path] = c
-		for dir := filepath.Dir(path); dir != root && strings.HasPrefix(dir, prefix); dir = filepath.Dir(dir) {
-			if git.Rank(c) > git.Rank(next[dir]) {
-				next[dir] = c
-			}
-		}
-	}
-	a.gitStatus.Set(next)
-}
-
-// changeAt returns how path differs from HEAD, reading the signal the tree
-// follows, or git.Clean outside a Git work tree.
-func (a *app) changeAt(path string) git.Change {
-	return a.gitStatus.Get()[path]
 }

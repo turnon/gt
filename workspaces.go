@@ -1,17 +1,13 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
-	"github.com/turnon/gt/backend"
 	"github.com/turnon/gt/layout"
+	"github.com/turnon/gt/tree"
 )
 
 // gtConfigPath is ~/.gt97/layout.json, the file that lists the folders gt
@@ -80,89 +76,18 @@ func (c config) configLabel() string {
 	return "~/.gt97/layout.json"
 }
 
-// fileNode is one row of the tree pane: a workspace's root, a
-// folder, or a file. A folder's children are read off the main thread the
-// first time it opens, into kids.
-type fileNode struct {
-	Path string
-	Name string
-	Root bool
-	Dir  bool
-
-	kids    *ui.Signal[[]*fileNode]
-	loaded  bool
-	loading bool
-	// onLoaded runs on the main thread once the folder's children arrived,
-	// for a reveal that has to walk down through folders not listed yet.
-	onLoaded []func()
-}
-
-// noKids is what an unloaded folder's children are: non-nil, so the tree
-// gives the folder its arrow, yet empty until its listing arrives.
-var noKids = []*fileNode{}
+// fileNode and newFileNode keep the window's older tests and helpers naming
+// the tree package's node type.
+type fileNode = tree.Node
 
 func newFileNode(path, name string, dir, root bool) *fileNode {
-	return &fileNode{
-		Path: path,
-		Name: name,
-		Root: root,
-		Dir:  dir,
-		kids: ui.NewSignalFunc[[]*fileNode](nil, nil),
-	}
+	return tree.NewNode(path, name, dir, root)
 }
 
-// children is the tree's children function. It reads kids even before they
-// are loaded, so the tree follows them as they arrive.
-func (n *fileNode) children() []*fileNode {
-	if !n.Dir {
-		return nil
-	}
-	list := n.kids.Get()
-	if !n.loaded {
-		return noKids
-	}
-	return list
-}
-
-// readDirNodes lists dir, folders first then files, both by name and
-// case-insensitively, hidden entries included.
+// readDirNodes reads a folder locally, as the tree package's ReadDirNodes
+// does.
 func readDirNodes(dir string) ([]*fileNode, error) {
-	entries, err := backend.ReadDirEntries(dir)
-	if err != nil {
-		return noKids, err
-	}
-	return fileNodesFromEntries(dir, entries), nil
-}
-
-// fileNodesFromEntries makes tree rows for a folder's entries, as the local
-// tree does.
-func fileNodesFromEntries(dir string, entries []backend.Entry) []*fileNode {
-	nodes := make([]*fileNode, 0, len(entries))
-	for _, e := range entries {
-		nodes = append(nodes, newFileNode(filepath.Join(dir, e.Name), e.Name, e.Dir, false))
-	}
-	return nodes
-}
-
-// readDirNodes lists a folder through the app's backend, reading it on the
-// server when the window is remote.
-func (a *app) readDirNodes(dir string) ([]*fileNode, error) {
-	entries, err := a.backend.ReadDir(dir)
-	if err != nil {
-		return noKids, err
-	}
-	return fileNodesFromEntries(dir, entries), nil
-}
-
-// sortNodes puts nodes by name, case-insensitively.
-func sortNodes(nodes []*fileNode) {
-	sort.SliceStable(nodes, func(i, j int) bool {
-		a, b := strings.ToLower(nodes[i].Name), strings.ToLower(nodes[j].Name)
-		if a != b {
-			return a < b
-		}
-		return nodes[i].Name < nodes[j].Name
-	})
+	return tree.ReadDirNodes(dir)
 }
 
 // workspaceLayout is a workspace's layout tree, or the default one when the
@@ -192,58 +117,12 @@ func (a *app) setWorkspaces(list []workspace) {
 // rebuildRoots makes a tree root for every workspace, keeping the loaded
 // nodes of the workspaces that were already listed.
 func (a *app) rebuildRoots(list []workspace) {
-	old := make(map[string]*fileNode, len(list))
-	for _, node := range a.workspaceRoots.Peek() {
-		old[node.Path] = node
+	paths := make([]string, len(list))
+	for i, w := range list {
+		paths[i] = w.ID
 	}
-	roots := make([]*fileNode, 0, len(list))
-	for _, w := range list {
-		root := old[w.ID]
-		if root == nil {
-			root = newFileNode(w.ID, workspaceLabel(w.ID), true, true)
-		}
-		roots = append(roots, root)
-		a.filesExpanded.Add(root.Path)
-	}
-	a.workspaceRoots.Set(roots)
+	a.tree.SetRoots(paths)
 	// The files of the workspaces that came or went: following them is
 	// possible only once the app runs.
 	mygo.App.WhenReady(a.syncWatches)
-}
-
-// loadDir reads a folder's children off the main thread the first time the
-// tree opens it. A folder that cannot be read shows as empty, with a
-// notice.
-func (a *app) loadDir(n *fileNode) {
-	if !n.Dir || n.loaded || n.loading {
-		return
-	}
-	a.refreshDir(n)
-}
-
-// refreshDir reads a folder's children again, as one the watch saw change or
-// one the tree opens for the first time: the files that came show in it and
-// those gone drop out.
-func (a *app) refreshDir(n *fileNode) {
-	if !n.Dir || n.loading {
-		return
-	}
-	n.loading = true
-	dir := n.Path
-	go func() {
-		kids, err := a.readDirNodes(dir)
-		a.post(func() {
-			n.loading = false
-			n.loaded = true
-			n.kids.Set(kids)
-			if err != nil {
-				a.toast(fmt.Sprintf("Cannot read %s: %v", dir, err))
-			}
-			callbacks := n.onLoaded
-			n.onLoaded = nil
-			for _, fn := range callbacks {
-				fn()
-			}
-		})
-	}()
 }
