@@ -70,17 +70,17 @@ func formatDuration(d time.Duration) string {
 
 func formatDelay(ms int64) string { return formatDuration(time.Duration(ms) * time.Millisecond) }
 
-// formatArgs renders the most useful fields of a tool call argument object.
-func formatArgs(raw json.RawMessage) string {
+// argParts renders the most useful fields of a tool call argument object.
+func argParts(raw json.RawMessage) []string {
 	if len(raw) == 0 || string(raw) == "null" {
-		return ""
+		return nil
 	}
 	var args map[string]any
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return ""
+		return nil
 	}
 	if len(args) == 0 {
-		return ""
+		return nil
 	}
 
 	priority := []string{"command", "path", "file_path", "pattern", "query", "url", "task", "description"}
@@ -108,9 +108,24 @@ func formatArgs(raw json.RawMessage) string {
 			}
 		}
 	}
+	return parts
+}
 
+// formatArgs renders the most useful fields of a tool call argument object
+// as a short single-line summary.
+func formatArgs(raw json.RawMessage) string {
+	parts := argParts(raw)
+	if len(parts) == 0 {
+		return ""
+	}
 	s := strings.Join(parts, " ")
 	return truncate(strings.ReplaceAll(s, "\n", " ⏎ "), 160)
+}
+
+// formatArgsFull renders the selected fields of a tool call argument object
+// without truncating them or flattening their newlines.
+func formatArgsFull(raw json.RawMessage) string {
+	return strings.Join(argParts(raw), " ")
 }
 
 func formatArgValue(v any) string {

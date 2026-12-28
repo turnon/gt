@@ -41,6 +41,7 @@ type Entry struct {
 	// Tool and command rows.
 	Name     string
 	Args     string
+	FullArgs string
 	Failed   *ui.Signal[bool]
 	Status   *ui.Signal[string]
 	Expanded *ui.Signal[bool]
@@ -217,6 +218,7 @@ func (g *Agent) HandleEvent(ev Event) {
 		e := g.toolEntry(ev.ToolCallID)
 		e.Name = ev.ToolName
 		e.Args = strings.TrimSpace(formatArgs(ev.Args))
+		e.FullArgs = strings.TrimSpace(formatArgsFull(ev.Args))
 		e.Status.Set("running")
 		g.appendEntry(e)
 

@@ -396,7 +396,9 @@ func TestThinkToolBoxFoldsEntireBoxAndEntries(t *testing.T) {
 	}
 	tool := entry(3, pi.EntryTool, "tool output")
 	tool.Name = "bash"
-	tool.Args = "ls"
+	tool.Args = "echo start…"
+	fullCommand := "echo start\necho " + strings.Repeat("x", 180) + "\necho end"
+	tool.FullArgs = fullCommand
 	g.Entries.Set([]*pi.Entry{
 		entry(1, pi.EntryUser, "run"),
 		entry(2, pi.EntryThinking, "earlier thought"),
@@ -439,8 +441,18 @@ func TestThinkToolBoxFoldsEntireBoxAndEntries(t *testing.T) {
 	if n := strings.Count(text, "Show thinking"); n != 2 {
 		t.Errorf("folded thinking entries = %d, want 2: %q", n, tt.Texts())
 	}
-	if n := strings.Count(text, "Show output"); n != 1 {
+	if n := strings.Count(text, "Show details"); n != 1 {
 		t.Errorf("folded tool entries = %d, want 1: %q", n, tt.Texts())
+	}
+	if err := tt.Click("Show details"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(fullCommand) {
+		t.Errorf("unfolded tool entry is missing full command %q in %q", fullCommand, tt.Texts())
+	}
+	if !tt.HasText("Hide details") {
+		t.Fatalf("clicking a folded tool entry did not expand it: %q", tt.Texts())
 	}
 	if err := tt.Click("Show thinking"); err != nil {
 		t.Fatal(err)

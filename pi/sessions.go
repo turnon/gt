@@ -1223,6 +1223,7 @@ func (g *Agent) renderHistory(items []any, times historyTiming) {
 					e := stamp(g.toolEntry(block.ID))
 					e.Name = block.Name
 					e.Args = strings.TrimSpace(formatArgs(block.Arguments))
+					e.FullArgs = strings.TrimSpace(formatArgsFull(block.Arguments))
 					e.Done.Set(true)
 					g.appendEntry(e)
 				}
@@ -1245,6 +1246,7 @@ func (g *Agent) renderHistory(items []any, times historyTiming) {
 			e := stamp(g.newEntry(EntryCommand))
 			e.Name = "bash"
 			e.Args = msg.Command
+			e.FullArgs = msg.Command
 			if msg.Output != "" {
 				e.Text.Set(truncateLines(msg.Output, 200))
 			}

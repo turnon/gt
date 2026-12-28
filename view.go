@@ -90,6 +90,7 @@ var (
 	thinkToolFoldBar     = s.Of(s.Width(s.Fill), s.Height(16), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Transparent), s.TextColor(s.Palette.Text)))
 	toolName             = s.Of(s.FontSize(13), s.FontWeight(s.Bold))
 	outputTxt            = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Background), s.Padding(8), s.Radius(0))
+	commandTxt           = s.Of(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.Text), s.Background(s.Palette.Surface), s.Padding(8), s.Radius(0))
 	editorBox            = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Background), s.Radius(0))
 	entryToggle          = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(18), s.Height(18), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
 	composerWrap         = s.Of(s.Direction(s.Horizontal), s.Justify(s.Center), s.Padding(0, 20, 8, 20))
@@ -874,16 +875,31 @@ func (a *app) thinkToolRow(e *pi.Entry) {
 		if e.Kind == pi.EntryCommand {
 			icon = "$"
 		}
+		fullArgs := e.FullArgs
+		if fullArgs == "" {
+			fullArgs = e.Args
+		}
 		ui.Column().Style(card).Children(func() {
 			ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center)).Children(func() {
 				a.toolHeader(e, icon)
-				ui.Show(func() bool { return strings.TrimSpace(e.Text.Get()) != "" }, func() {
-					a.entryToggle(e, "output")
+				ui.Show(func() bool {
+					return strings.TrimSpace(e.Text.Get()) != "" || fullArgs != ""
+				}, func() {
+					a.entryToggle(e, "details")
 				})
 			})
 			ui.Show(e.Expanded, func() {
-				ui.ScrollView().Style(s.MaxHeight(360), s.Width(s.Fill)).Children(func() {
-					ui.Text(e.Text).Selectable().Style(outputTxt)
+				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					ui.Show(func() bool { return fullArgs != "" }, func() {
+						ui.ScrollView().Style(s.MaxHeight(240), s.Width(s.Fill)).Children(func() {
+							ui.Text(fullArgs).Selectable().Style(commandTxt)
+						})
+					})
+					ui.Show(func() bool { return strings.TrimSpace(e.Text.Get()) != "" }, func() {
+						ui.ScrollView().Style(s.MaxHeight(360), s.Width(s.Fill)).Children(func() {
+							ui.Text(e.Text).Selectable().Style(outputTxt)
+						})
+					})
 				})
 			}, func() {
 				ui.Show(func() bool { return strings.TrimSpace(e.Text.Get()) != "" }, func() {
