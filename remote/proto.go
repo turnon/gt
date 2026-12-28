@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -103,6 +104,10 @@ type searchParams struct {
 	Query     string   `json:"query"`
 	MatchCase bool     `json:"matchCase"`
 	Regex     bool     `json:"regex"`
+	SearchID  string   `json:"searchId,omitempty"`
+}
+type searchCancelParams struct {
+	SearchID string `json:"searchId"`
 }
 type searchResult struct {
 	Matches []search.Match `json:"matches"`
@@ -386,6 +391,15 @@ func (c *rpcConn) send(msg remoteMsg) error {
 
 // call sends a request and waits for its answer, decoding the result into out.
 func (c *rpcConn) call(method string, params, out any) error {
+	return c.callContext(context.Background(), method, params, out)
+}
+
+// callContext is call, giving up when ctx is done and dropping the answer
+// that arrives later.
+func (c *rpcConn) callContext(ctx context.Context, method string, params, out any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	raw, err := marshalParams(params)
 	if err != nil {
 		return err
@@ -421,6 +435,11 @@ func (c *rpcConn) call(method string, params, out any) error {
 		return nil
 	case <-c.done:
 		return errors.New("connection to server closed")
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return ctx.Err()
 	}
 }
 

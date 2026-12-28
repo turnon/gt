@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -45,7 +46,7 @@ type Backend interface {
 	GitHeadState(root string) string
 	GitHeadText(path string) (string, bool)
 	ListWorkspaceFiles(roots []string) []search.File
-	SearchWorkspace(roots []string, query string, opts search.Options) ([]search.Match, int, error)
+	SearchWorkspace(ctx context.Context, roots []string, query string, opts search.Options) ([]search.Match, int, error)
 	ReplaceWorkspace(roots []string, query, replacement string, opts search.Options) ([]search.ReplacedFile, int, int, error)
 	ReadReferenceFile(path string) (string, bool)
 }
@@ -106,8 +107,8 @@ func (Local) ListWorkspaceFiles(roots []string) []search.File {
 	return search.ListFiles(roots)
 }
 
-func (Local) SearchWorkspace(roots []string, query string, opts search.Options) ([]search.Match, int, error) {
-	return search.Search(roots, query, opts)
+func (Local) SearchWorkspace(ctx context.Context, roots []string, query string, opts search.Options) ([]search.Match, int, error) {
+	return search.SearchContext(ctx, roots, query, opts)
 }
 
 func (Local) ReplaceWorkspace(roots []string, query, replacement string, opts search.Options) ([]search.ReplacedFile, int, int, error) {

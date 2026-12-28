@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -24,16 +26,17 @@ const (
 // treePane is one tree pane's state: which view it shows, and the fields and
 // results of its search and replace view.
 type treePane struct {
-	mode        *ui.Signal[int]
-	query       *ui.Signal[string]
-	replacement *ui.Signal[string]
-	results     *ui.Signal[[]search.Group]
-	status      *ui.Signal[string]
-	searching   *ui.Signal[bool]
-	matchCase   *ui.Signal[bool]
-	regex       *ui.Signal[bool]
-	collapsed   *ui.Set[string]
-	gen         int
+	mode         *ui.Signal[int]
+	query        *ui.Signal[string]
+	replacement  *ui.Signal[string]
+	results      *ui.Signal[[]search.Group]
+	status       *ui.Signal[string]
+	searching    *ui.Signal[bool]
+	matchCase    *ui.Signal[bool]
+	regex        *ui.Signal[bool]
+	collapsed    *ui.Set[string]
+	gen          int
+	searchCancel context.CancelFunc
 
 	listQuery *ui.Signal[string]
 	listRegex *ui.Signal[bool]
@@ -70,6 +73,14 @@ func (a *app) treeStateAt(key paneKey) *treePane {
 	}
 	a.treePanes[key] = st
 	return st
+}
+
+// cancelSearch stops the pane's running search, if any.
+func (st *treePane) cancelSearch() {
+	if st.searchCancel != nil {
+		st.searchCancel()
+		st.searchCancel = nil
+	}
 }
 
 // highlightSpans splits text into runs, marking each match of query with
@@ -330,6 +341,7 @@ func (a *app) loadTreeFiles(st *treePane) {
 // workspace, and the matches found, each opening its file at the match when
 // clicked.
 func (a *app) treeSearchBody(key paneKey, st *treePane) {
+	ui.OnCleanup(st.cancelSearch)
 	ui.Watch(func() string {
 		return fmt.Sprintf("%s\x00%t\x00%t\x00%s", st.query.Get(), st.matchCase.Get(), st.regex.Get(), a.treeSearchRootsKey())
 	}, func(string, string) {
@@ -428,8 +440,10 @@ func (a *app) treeSearchBody(key paneKey, st *treePane) {
 }
 
 // runTreeSearch searches the workspace for the pane's query off the main
-// thread, dropping the results of an earlier query that finish later.
+// thread, canceling the search of an earlier query and dropping its results
+// if they arrive anyway.
 func (a *app) runTreeSearch(st *treePane) {
+	st.cancelSearch()
 	st.gen++
 	gen := st.gen
 	query := st.query.Peek()
@@ -444,14 +458,21 @@ func (a *app) runTreeSearch(st *treePane) {
 	st.searching.Set(true)
 	st.status.Set("")
 	opts := search.Options{MatchCase: st.matchCase.Peek(), Regex: st.regex.Peek()}
+	ctx, cancel := context.WithCancel(context.Background())
+	st.searchCancel = cancel
 	go func() {
-		matches, files, err := a.backend.SearchWorkspace(roots, query, opts)
+		defer cancel()
+		matches, files, err := a.backend.SearchWorkspace(ctx, roots, query, opts)
 		a.post(func() {
 			if st.gen != gen {
 				return
 			}
+			st.searchCancel = nil
 			st.searching.Set(false)
 			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					return
+				}
 				st.results.Set(nil)
 				st.status.Set("Invalid regular expression: " + err.Error())
 				return
@@ -480,6 +501,7 @@ func (a *app) replaceInTreePane(st *treePane) {
 		return
 	}
 	roots := a.activeTreeRootPaths()
+	st.cancelSearch()
 	st.gen++
 	gen := st.gen
 	st.searching.Set(true)

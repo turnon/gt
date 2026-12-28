@@ -1,14 +1,18 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/turnon/gt/backend"
 	"github.com/turnon/gt/search"
 )
 
@@ -635,5 +639,72 @@ func TestTreeEntryContextMenuDeletesToTrash(t *testing.T) {
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once at %v", u)
+	}
+}
+
+// searchCancelBackend is a search backend that keeps a search running until
+// its context is canceled.
+type searchCancelBackend struct {
+	backend.Backend
+	started  chan string
+	canceled chan error
+}
+
+func (b *searchCancelBackend) SearchWorkspace(ctx context.Context, roots []string, query string, opts search.Options) ([]search.Match, int, error) {
+	b.started <- query
+	<-ctx.Done()
+	b.canceled <- ctx.Err()
+	return nil, 0, ctx.Err()
+}
+
+// A new query cancels the search of the previous one instead of letting both
+// read the workspace.
+func TestTreeSearchCancelsStaleQuery(t *testing.T) {
+	a, _, _ := treeSearchApp(t, map[string]string{"main.go": "package main\n"})
+	st := a.treeStateAt(paneKey{Tab: a.Tabs.Peek()[0].ID, Cell: "tree"})
+	b := &searchCancelBackend{
+		Backend:  backend.Local{},
+		started:  make(chan string, 4),
+		canceled: make(chan error, 4),
+	}
+	a.backend = b
+
+	st.query.Set("first")
+	a.runTreeSearch(st)
+	select {
+	case q := <-b.started:
+		if q != "first" {
+			t.Fatalf("started search = %q, want first", q)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first search did not start")
+	}
+
+	st.query.Set("second")
+	a.runTreeSearch(st)
+	select {
+	case err := <-b.canceled:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("stale search stopped with %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stale search was not canceled")
+	}
+	select {
+	case q := <-b.started:
+		if q != "second" {
+			t.Fatalf("started search = %q, want second", q)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second search did not start")
+	}
+
+	// Clearing the query cancels the search too.
+	st.query.Set("")
+	a.runTreeSearch(st)
+	select {
+	case <-b.canceled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cleared search was not canceled")
 	}
 }

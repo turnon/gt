@@ -2,12 +2,15 @@
 package search
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Ignored skips what the tree hides and the folders that hold more than a
@@ -86,6 +89,15 @@ func (o Options) Compile(query string) (*regexp.Regexp, error) {
 // node_modules, binaries and files too large to search. It returns the
 // matches and how many files hold them.
 func Search(roots []string, query string, opts Options) ([]Match, int, error) {
+	return SearchContext(context.Background(), roots, query, opts)
+}
+
+// SearchContext is Search, stopping when ctx is done. It returns ctx's error
+// when the context stops the search before it finishes.
+func SearchContext(ctx context.Context, roots []string, query string, opts Options) ([]Match, int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
 	if query == "" {
 		return nil, 0, nil
 	}
@@ -93,47 +105,149 @@ func Search(roots []string, query string, opts Options) ([]Match, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
+
+	// A file's index is its place in the walk. Workers meet out of order, so
+	// each file's matches wait in results until every file before it is
+	// merged, keeping the results in the walk's order.
+	type job struct {
+		index int
+		file  workspaceFile
+	}
+	var mu sync.Mutex
+	results := map[int][]Match{}
+	var next, held, foundFiles int
 	var matches []Match
-	files := 0
-	walkWorkspaceFiles(roots, func(path, rel string, data []byte) bool {
-		content := string(data)
-		locs := re.FindAllStringIndex(content, treeSearchLimit-len(matches))
-		if len(locs) == 0 {
-			return true
+
+	// done stops the walk and the workers once a search holds enough matches
+	// or its context is canceled.
+	done := make(chan struct{})
+	var stopOnce sync.Once
+	stop := func() { stopOnce.Do(func() { close(done) }) }
+	cancelContext := context.AfterFunc(ctx, stop)
+	defer cancelContext()
+
+	commit := func(i int, ms []Match) {
+		mu.Lock()
+		defer mu.Unlock()
+		if held >= treeSearchLimit {
+			return
 		}
-		files++
-		line, lineStart, scan := 0, 0, 0
-		for _, loc := range locs {
-			if len(matches) >= treeSearchLimit {
+		results[i] = ms
+		for {
+			r, ok := results[next]
+			if !ok {
 				break
 			}
-			at, end := loc[0], loc[1]
-			seg := content[scan:at]
-			line += strings.Count(seg, "\n")
-			if nl := strings.LastIndexByte(seg, '\n'); nl >= 0 {
-				lineStart = scan + nl + 1
+			delete(results, next)
+			next++
+			if len(r) == 0 {
+				continue
 			}
-			scan = at
-			lineEnd := len(content)
-			if nl := strings.IndexByte(content[at:], '\n'); nl >= 0 {
-				lineEnd = at + nl
+			keep := min(len(r), treeSearchLimit-held)
+			matches = append(matches, r[:keep]...)
+			held += keep
+			foundFiles++
+			if held >= treeSearchLimit {
+				stop()
+				return
 			}
-			text := strings.TrimRight(strings.TrimSpace(content[lineStart:lineEnd]), "\r")
-			matches = append(matches, Match{
-				Path:      path,
-				Rel:       filepath.ToSlash(rel),
-				Line:      line,
-				Col:       at - lineStart,
-				Length:    end - at,
-				Text:      TruncateRunes(text, 160),
-				Query:     query,
-				MatchCase: opts.MatchCase,
-				Regex:     opts.Regex,
-			})
 		}
-		return len(matches) < treeSearchLimit
-	})
-	return matches, files, nil
+	}
+
+	jobs := make(chan job, treeSearchWorkers*2)
+	var walkWG, workWG sync.WaitGroup
+	walkWG.Add(1)
+	go func() {
+		defer walkWG.Done()
+		defer close(jobs)
+		i := 0
+		walkWorkspace(roots, func(path, rel string, info os.FileInfo) bool {
+			if !info.Mode().IsRegular() || info.Size() > treeSearchFileLimit {
+				return true
+			}
+			select {
+			case <-done:
+				return false
+			default:
+			}
+			select {
+			case <-done:
+				return false
+			case jobs <- job{index: i, file: workspaceFile{path: path, rel: rel}}:
+				i++
+				return true
+			}
+		})
+	}()
+	for range min(runtime.GOMAXPROCS(0), treeSearchWorkers) {
+		workWG.Add(1)
+		go func() {
+			defer workWG.Done()
+			for {
+				select {
+				case <-done:
+					return
+				default:
+				}
+				select {
+				case <-done:
+					return
+				case j, ok := <-jobs:
+					if !ok {
+						return
+					}
+					var ms []Match
+					if data, err := os.ReadFile(j.file.path); err == nil && !IsBinaryFile(data) {
+						ms = fileMatches(j.file.path, filepath.ToSlash(j.file.rel), string(data), query, opts, re, treeSearchLimit)
+					}
+					commit(j.index, ms)
+				}
+			}
+		}()
+	}
+	workWG.Wait()
+	walkWG.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+	return matches, foundFiles, nil
+}
+
+// fileMatches finds up to limit occurrences of re in content, the text of
+// path, recording the line each shows.
+func fileMatches(path, rel, content, query string, opts Options, re *regexp.Regexp, limit int) []Match {
+	locs := re.FindAllStringIndex(content, limit)
+	if len(locs) == 0 {
+		return nil
+	}
+	matches := make([]Match, 0, len(locs))
+	line, lineStart, scan := 0, 0, 0
+	for _, loc := range locs {
+		at, end := loc[0], loc[1]
+		seg := content[scan:at]
+		line += strings.Count(seg, "\n")
+		if nl := strings.LastIndexByte(seg, '\n'); nl >= 0 {
+			lineStart = scan + nl + 1
+		}
+		scan = at
+		lineEnd := len(content)
+		if nl := strings.IndexByte(content[at:], '\n'); nl >= 0 {
+			lineEnd = at + nl
+		}
+		text := strings.TrimRight(strings.TrimSpace(content[lineStart:lineEnd]), "\r")
+		matches = append(matches, Match{
+			Path:      path,
+			Rel:       rel,
+			Line:      line,
+			Col:       at - lineStart,
+			Length:    end - at,
+			Text:      TruncateRunes(text, 160),
+			Query:     query,
+			MatchCase: opts.MatchCase,
+			Regex:     opts.Regex,
+		})
+	}
+	return matches
 }
 
 // ReplacedFile is a file search and replace rewrote, with its new text so
@@ -206,43 +320,39 @@ const (
 	treeSearchLimit = 500
 	// treeSearchFileLimit skips files too large to search.
 	treeSearchFileLimit = 2 << 20
+	// treeSearchWorkers bounds the files a search reads at once.
+	treeSearchWorkers = 16
 )
 
-// walkWorkspaceFiles reads the regular files under roots for search and
-// replace, skipping what the tree hides and files that are binary or too
-// large. It follows symlinks to folders and files, as the tree lists them,
-// and keeps to the folders on the walk's path so a link back up the tree
-// cannot loop while a folder linked under another name is walked too.
-// fn returns false to stop walking.
-func walkWorkspaceFiles(roots []string, fn func(path, rel string, data []byte) bool) {
-	stop := false
+// walkWorkspace visits the files under roots in the order the tree lists
+// them, skipping what the tree hides. It follows symlinks to folders and
+// files, as the tree lists them, and keeps to the folders on the walk's path
+// so a link back up the tree cannot loop while a folder linked under another
+// name is walked too. fn returns false to stop walking.
+func walkWorkspace(roots []string, fn func(path, rel string, info os.FileInfo) bool) {
 	for _, root := range roots {
-		if stop {
-			break
-		}
 		ancestors := map[string]bool{}
-		walkWorkspaceDir(root, root, ancestors, &stop, fn)
+		if !walkWorkspaceDir(root, root, ancestors, fn) {
+			return
+		}
 	}
 }
 
 // walkWorkspaceDir walks one folder of a workspace root, following links to
 // folders and tracking the folders on the walk's path by what they resolve
-// to.
-func walkWorkspaceDir(root, dir string, ancestors map[string]bool, stop *bool, fn func(path, rel string, data []byte) bool) {
+// to. It returns false when fn stops the walk.
+func walkWorkspaceDir(root, dir string, ancestors map[string]bool, fn func(path, rel string, info os.FileInfo) bool) bool {
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil || ancestors[real] {
-		return
+		return true
 	}
 	ancestors[real] = true
 	defer delete(ancestors, real)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return
+		return true
 	}
 	for _, entry := range entries {
-		if *stop {
-			return
-		}
 		path := filepath.Join(dir, entry.Name())
 		rel, rerr := filepath.Rel(root, path)
 		if rerr != nil {
@@ -262,21 +372,32 @@ func walkWorkspaceDir(root, dir string, ancestors map[string]bool, stop *bool, f
 			continue
 		}
 		if info.IsDir() {
-			walkWorkspaceDir(root, path, ancestors, stop, fn)
+			if !walkWorkspaceDir(root, path, ancestors, fn) {
+				return false
+			}
 			continue
 		}
+		if !fn(path, rel, info) {
+			return false
+		}
+	}
+	return true
+}
+
+// walkWorkspaceFiles reads the regular files under roots for replace,
+// skipping what the tree hides and files that are binary or too large.
+// fn returns false to stop walking.
+func walkWorkspaceFiles(roots []string, fn func(path, rel string, data []byte) bool) {
+	walkWorkspace(roots, func(path, rel string, info os.FileInfo) bool {
 		if !info.Mode().IsRegular() || info.Size() > treeSearchFileLimit {
-			continue
+			return true
 		}
 		data, err := os.ReadFile(path)
 		if err != nil || IsBinaryFile(data) {
-			continue
+			return true
 		}
-		if !fn(path, rel, data) {
-			*stop = true
-			return
-		}
-	}
+		return fn(path, rel, data)
+	})
 }
 
 // File is one file under a workspace root: its absolute path and its path
@@ -286,6 +407,13 @@ type File struct {
 	Rel  string `json:"rel"`
 }
 
+// workspaceFile is one file Search reads: its absolute path and its path
+// relative to the workspace root.
+type workspaceFile struct {
+	path string
+	rel  string
+}
+
 // ListFiles lists the regular files under roots by name, skipping hidden
 // entries and node_modules like Search does. It follows symlinks to folders
 // and files, keeping to the folders on the walk's path so a link back up the
@@ -293,12 +421,12 @@ type File struct {
 // and sorts the files by relative path, case-insensitively.
 func ListFiles(roots []string) []File {
 	files := []File{}
-	for _, root := range roots {
-		ancestors := map[string]bool{}
-		walkWorkspaceNames(root, root, ancestors, func(path, rel string) {
+	walkWorkspace(roots, func(path, rel string, info os.FileInfo) bool {
+		if info.Mode().IsRegular() {
 			files = append(files, File{Path: path, Rel: filepath.ToSlash(rel)})
-		})
-	}
+		}
+		return true
+	})
 	sort.SliceStable(files, func(i, j int) bool {
 		a, b := strings.ToLower(files[i].Rel), strings.ToLower(files[j].Rel)
 		if a != b {
@@ -310,49 +438,6 @@ func ListFiles(roots []string) []File {
 		return files[i].Path < files[j].Path
 	})
 	return files
-}
-
-// walkWorkspaceNames walks one folder of a workspace root, following links
-// to folders and tracking the folders on the walk's path by what they resolve
-// to.
-func walkWorkspaceNames(root, dir string, ancestors map[string]bool, fn func(path, rel string)) {
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil || ancestors[real] {
-		return
-	}
-	ancestors[real] = true
-	defer delete(ancestors, real)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		path := filepath.Join(dir, entry.Name())
-		rel, rerr := filepath.Rel(root, path)
-		if rerr != nil {
-			rel = path
-		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			info, err = os.Stat(path)
-			if err != nil {
-				continue
-			}
-		}
-		if Ignored(filepath.ToSlash(rel), info.IsDir()) {
-			continue
-		}
-		if info.IsDir() {
-			walkWorkspaceNames(root, path, ancestors, fn)
-			continue
-		}
-		if info.Mode().IsRegular() {
-			fn(path, rel)
-		}
-	}
 }
 
 // IsBinaryFile reports whether data looks binary, having a NUL byte near its

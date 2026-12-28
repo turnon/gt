@@ -1,7 +1,10 @@
 package remote
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -116,7 +119,9 @@ func TestRemoteBackendFileGitSearch(t *testing.T) {
 		t.Errorf("Trash left the file in place: %v", err)
 	}
 
-	matches, files, err := rc.SearchWorkspace([]string{dir}, "needle", search.Options{})
+	searchCtx, stopSearch := context.WithCancel(context.Background())
+	matches, files, err := rc.SearchWorkspace(searchCtx, []string{dir}, "needle", search.Options{})
+	stopSearch()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,5 +448,30 @@ func TestRemoteListWorkspaceFiles(t *testing.T) {
 	}
 	if files[1].Path != filepath.Join(dir, "sub", "b.go") {
 		t.Errorf("nested path = %q", files[1].Path)
+	}
+}
+
+// A canceled search stops waiting for the server's answer.
+func TestRemoteSearchCancelsContext(t *testing.T) {
+	dir := t.TempDir()
+	body := strings.Repeat("a needle in a haystack\n", 64<<10/24)
+	for i := range 200 {
+		name := filepath.Join(dir, fmt.Sprintf("%d.txt", i))
+		if err := os.WriteFile(name, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	url, stop := startTestRemote(t, Config{}, dir)
+	defer stop()
+	rc, _, err := Dial(url, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	if _, _, err := rc.SearchWorkspace(ctx, []string{dir}, "zzzznottherezzzz", search.Options{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("SearchWorkspace = %v, want context.DeadlineExceeded", err)
 	}
 }

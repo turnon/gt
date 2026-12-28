@@ -124,26 +124,28 @@ type serverSession struct {
 
 	nextID atomic.Int64
 
-	mu      sync.Mutex
-	agents  map[string]*serverPi
-	lsps    map[string]*serverLSP
-	lspKeys map[string]string
-	terms   map[string]*serverTerm
-	watches map[string]*serverWatch
+	mu       sync.Mutex
+	agents   map[string]*serverPi
+	lsps     map[string]*serverLSP
+	lspKeys  map[string]string
+	terms    map[string]*serverTerm
+	watches  map[string]*serverWatch
+	searches map[string]context.CancelFunc
 }
 
 func (srv *Server) serveConn(ws *websocket.Conn) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &serverSession{
-		srv:     srv,
-		conn:    &serverConn{ws: ws},
-		ctx:     ctx,
-		stop:    cancel,
-		agents:  map[string]*serverPi{},
-		lsps:    map[string]*serverLSP{},
-		lspKeys: map[string]string{},
-		terms:   map[string]*serverTerm{},
-		watches: map[string]*serverWatch{},
+		srv:      srv,
+		conn:     &serverConn{ws: ws},
+		ctx:      ctx,
+		stop:     cancel,
+		agents:   map[string]*serverPi{},
+		lsps:     map[string]*serverLSP{},
+		lspKeys:  map[string]string{},
+		terms:    map[string]*serverTerm{},
+		watches:  map[string]*serverWatch{},
+		searches: map[string]context.CancelFunc{},
 	}
 	defer s.cleanup()
 	for {
@@ -168,11 +170,10 @@ func (srv *Server) serveConn(ws *websocket.Conn) {
 
 func (s *serverSession) handleNotification(method string, params json.RawMessage) {
 	switch method {
-	case "term_write", "term_resize", "pi_reply":
-		if _, err := s.call(method, params); err != nil {
-			// Notifications have no answer; a failed write means the target
-			// went away, and its own event covers that.
-		}
+	case "term_write", "term_resize", "pi_reply", "cancel_search":
+		// Notifications have no answer. Run these now, as their effect is
+		// needed before the next request.
+		_, _ = s.call(method, params)
 	default:
 		go func() {
 			_, _ = s.call(method, params)
@@ -322,11 +323,39 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		matches, files, err := search.Search(p.Roots, p.Query, search.Options{MatchCase: p.MatchCase, Regex: p.Regex})
+		ctx := s.ctx
+		if p.SearchID != "" {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithCancel(s.ctx)
+			s.mu.Lock()
+			s.searches[p.SearchID] = cancel
+			s.mu.Unlock()
+			defer func() {
+				s.mu.Lock()
+				delete(s.searches, p.SearchID)
+				s.mu.Unlock()
+				cancel()
+			}()
+		}
+		matches, files, err := search.SearchContext(ctx, p.Roots, p.Query, search.Options{MatchCase: p.MatchCase, Regex: p.Regex})
 		if err != nil {
 			return nil, err
 		}
 		return searchResult{Matches: matches, Files: files}, nil
+
+	case "cancel_search":
+		var p searchCancelParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		cancel := s.searches[p.SearchID]
+		delete(s.searches, p.SearchID)
+		s.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		return nil, nil
 
 	case "replace_workspace":
 		var p replaceParams

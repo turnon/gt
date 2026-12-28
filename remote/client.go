@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -235,12 +236,19 @@ func (rc *Client) ListWorkspaceFiles(roots []string) []search.File {
 	return res.Files
 }
 
-func (rc *Client) SearchWorkspace(roots []string, query string, opts search.Options) ([]search.Match, int, error) {
+func (rc *Client) SearchWorkspace(ctx context.Context, roots []string, query string, opts search.Options) ([]search.Match, int, error) {
+	searchID := ""
+	if ctx.Done() != nil {
+		searchID = fmt.Sprintf("search-%d", rc.nextID.Add(1))
+	}
 	var res searchResult
-	err := rc.conn.call("search_workspace", searchParams{
-		Roots: roots, Query: query, MatchCase: opts.MatchCase, Regex: opts.Regex,
+	err := rc.conn.callContext(ctx, "search_workspace", searchParams{
+		Roots: roots, Query: query, MatchCase: opts.MatchCase, Regex: opts.Regex, SearchID: searchID,
 	}, &res)
 	if err != nil {
+		if searchID != "" && ctx.Err() != nil {
+			_ = rc.conn.notify("cancel_search", searchCancelParams{SearchID: searchID})
+		}
 		return nil, 0, err
 	}
 	return res.Matches, res.Files, nil
