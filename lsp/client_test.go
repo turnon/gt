@@ -154,6 +154,25 @@ func TestClientDocumentRequests(t *testing.T) {
 	}
 }
 
+func TestReferencesRefreshStaleIndex(t *testing.T) {
+	t.Setenv("GT_LSP_STALE_REFERENCES", "1")
+	c, _, dir := startFake(t)
+	path := filepath.Join(dir, "main.go")
+	text := "package main\n\nfunc main() { bad }\n"
+	if err := c.Open(path, "go", text, 1); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	refs, err := c.References(ctx, path, strings.Index(text, "bad"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 1 || refs[0].URI != PathToURI(path) || refs[0].Range.Start.Line != 2 {
+		t.Fatalf("references after stale index refresh = %+v", refs)
+	}
+}
+
 func TestClientInitializationAndShutdown(t *testing.T) {
 	c, _, _ := startFake(t)
 	if c.ServerInfo() == nil || c.ServerInfo().Name != "fake" {

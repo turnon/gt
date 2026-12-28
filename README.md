@@ -324,6 +324,12 @@ a Windows server reports them as unsupported.
   `build.gradle`, `build.gradle.kts`, `settings.gradle`, or
   `settings.gradle.kts`), started when the first file of the project opens;
   `GT_JDTLS` names another executable.
+  Before showing references, gt checks that each returned location's range in
+  the current file still spells the symbol under the cursor; when a server
+  answers from a stale index, gt reports those files as changed to it and asks
+  again, so shifted lines do not point at the old positions. For Java it leaves
+  out positions inside comments and string literals, such as a Javadoc
+  `{@link}` to the symbol, so references point at call sites.
   Files without a server, and copies cut short at
   512 KiB, stay with the editor alone. The client is package
   `github.com/turnon/gt/lsp`.

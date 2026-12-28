@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ErrDocumentNotOpen is what a request about a document the client has
@@ -557,7 +559,40 @@ func (c *Client) Definition(ctx context.Context, path string, offset int) ([]Loc
 // References are the locations the symbol at a byte offset of an open
 // document is referenced at. The declaration is left out unless
 // includeDeclaration is set.
+//
+// A server can answer from a stale search index, as jdtls does after files
+// changed while it was not running. When a returned location's range does
+// not spell the symbol under the cursor in the current file, the client
+// reports those files as changed to the server and asks again, so the caller
+// sees the current positions instead of the old index's. Java references in
+// comments and string literals are left out: jdtls reports Javadoc links as
+// references, but they are not call sites.
 func (c *Client) References(ctx context.Context, path string, offset int, includeDeclaration bool) ([]Location, error) {
+	locs, err := c.references(ctx, path, offset, includeDeclaration)
+	if err != nil {
+		return nil, err
+	}
+	for _, delay := range []time.Duration{100 * time.Millisecond, 500 * time.Millisecond} {
+		stale := c.staleReferenceFiles(path, offset, locs)
+		if len(stale) == 0 {
+			return c.filterReferenceLocations(path, locs), nil
+		}
+		if err := c.DidChangeWatchedFiles(stale); err != nil {
+			return c.filterReferenceLocations(path, locs), nil
+		}
+		if !waitContext(ctx, delay) {
+			return c.filterReferenceLocations(path, locs), nil
+		}
+		next, err := c.references(ctx, path, offset, includeDeclaration)
+		if err != nil {
+			return c.filterReferenceLocations(path, locs), nil
+		}
+		locs = next
+	}
+	return c.filterReferenceLocations(path, locs), nil
+}
+
+func (c *Client) references(ctx context.Context, path string, offset int, includeDeclaration bool) ([]Location, error) {
 	doc, ok := c.Document(path)
 	if !ok {
 		return nil, ErrDocumentNotOpen
@@ -572,6 +607,285 @@ func (c *Client) References(ctx context.Context, path string, offset int, includ
 		return nil, err
 	}
 	return decodeLocations(raw)
+}
+
+// filterReferenceLocations drops Java references whose position is inside a
+// comment or string literal, such as a Javadoc {@link} to the symbol.
+func (c *Client) filterReferenceLocations(path string, locs []Location) []Location {
+	if len(locs) == 0 {
+		return locs
+	}
+	doc, ok := c.Document(path)
+	if !ok || doc.LanguageID != "java" {
+		return locs
+	}
+	kept := make([]Location, 0, len(locs))
+	texts := map[string]string{}
+	missing := map[string]bool{}
+	for _, loc := range locs {
+		file := URIToPath(loc.URI)
+		text, ok := texts[file]
+		if !ok && !missing[file] {
+			text, ok = c.referenceFileText(file)
+			if ok {
+				texts[file] = text
+			} else {
+				missing[file] = true
+			}
+		}
+		if !ok || file == "" {
+			kept = append(kept, loc)
+			continue
+		}
+		off := OffsetAt(text, c.enc, loc.Range.Start)
+		if off >= 0 && off <= len(text) && javaInCommentOrString(text, off) {
+			continue
+		}
+		kept = append(kept, loc)
+	}
+	return kept
+}
+
+// staleReferenceFiles lists the file changes to send when locations do not
+// match the current file text, or nil when they all look current. A location
+// whose file is gone counts as stale too: the symbol may have moved to
+// another file in a refactor, and the server needs the old file deleted from
+// its index before it can answer from the new one.
+func (c *Client) staleReferenceFiles(path string, offset int, locs []Location) []FileEvent {
+	doc, ok := c.Document(path)
+	if !ok {
+		return nil
+	}
+	symbol := identifierAt(doc.Text(), offset)
+	if symbol == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	var stale []FileEvent
+	for _, loc := range locs {
+		uri := loc.URI
+		file, ok := filePathForLocation(uri)
+		if !ok || seen[file] {
+			continue
+		}
+		text, ok := c.referenceFileText(file)
+		if !ok {
+			if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
+				seen[file] = true
+				stale = append(stale, FileEvent{URI: uri, Type: FileDeleted})
+			}
+			continue
+		}
+		if locationMatchesSymbol(text, c.enc, loc, symbol) {
+			continue
+		}
+		seen[file] = true
+		stale = append(stale, FileEvent{URI: uri, Type: FileChanged})
+	}
+	return stale
+}
+
+// filePathForLocation is the local path of a file URI, false for other
+// schemes such as jdt's own archive URIs.
+func filePathForLocation(uri string) (string, bool) {
+	if !strings.HasPrefix(uri, "file:") {
+		return "", false
+	}
+	path := URIToPath(uri)
+	return path, path != ""
+}
+
+// locationMatchesSymbol reports whether loc's range in text spells symbol.
+// The range must be inside the file, so an old line past the current text is
+// stale, and the range itself (not just the line) must be the symbol.
+func locationMatchesSymbol(text string, enc PositionEncoding, loc Location, symbol string) bool {
+	if loc.Range.Start.Line < 0 || loc.Range.End.Line < 0 || loc.Range.End.Line < loc.Range.Start.Line {
+		return false
+	}
+	if loc.Range.Start.Line >= strings.Count(text, "\n")+1 || loc.Range.End.Line >= strings.Count(text, "\n")+1 {
+		return false
+	}
+	start := OffsetAt(text, enc, loc.Range.Start)
+	end := OffsetAt(text, enc, loc.Range.End)
+	if start < 0 || end < start || end > len(text) {
+		return false
+	}
+	if end > start {
+		return strings.TrimSpace(text[start:end]) == symbol
+	}
+	return identifierAt(text, start) == symbol
+}
+
+// javaInCommentOrString reports whether offset of Java source is inside a
+// comment, string, text block or character literal.
+func javaInCommentOrString(text string, offset int) bool {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(text) {
+		offset = len(text)
+	}
+	for i := 0; i < len(text); {
+		if i > offset {
+			return false
+		}
+		c := text[i]
+		if c == '/' && i+1 < len(text) && text[i+1] == '/' {
+			start := i
+			i += 2
+			for i < len(text) && text[i] != '\n' {
+				i++
+			}
+			if offset >= start && offset < i {
+				return true
+			}
+			continue
+		}
+		if c == '/' && i+1 < len(text) && text[i+1] == '*' {
+			start := i
+			i += 2
+			for i+1 < len(text) && !(text[i] == '*' && text[i+1] == '/') {
+				i++
+			}
+			if i+1 < len(text) {
+				i += 2
+			} else {
+				i = len(text)
+			}
+			if offset >= start && offset < i {
+				return true
+			}
+			continue
+		}
+		if c == '"' {
+			start := i
+			if i+2 < len(text) && text[i+1] == '"' && text[i+2] == '"' {
+				i += 3
+				for i < len(text) {
+					if text[i] == '\\' {
+						i += 2
+						continue
+					}
+					if i+2 < len(text) && text[i] == '"' && text[i+1] == '"' && text[i+2] == '"' {
+						i += 3
+						break
+					}
+					i++
+				}
+			} else {
+				i++
+				for i < len(text) {
+					if text[i] == '\\' {
+						i += 2
+						continue
+					}
+					if text[i] == '"' {
+						i++
+						break
+					}
+					if text[i] == '\n' {
+						break
+					}
+					i++
+				}
+			}
+			if offset >= start && offset < i {
+				return true
+			}
+			continue
+		}
+		if c == '\'' {
+			start := i
+			i++
+			for i < len(text) {
+				if text[i] == '\\' {
+					i += 2
+					continue
+				}
+				if text[i] == '\'' {
+					i++
+					break
+				}
+				if text[i] == '\n' {
+					break
+				}
+				i++
+			}
+			if offset >= start && offset < i {
+				return true
+			}
+			continue
+		}
+		i++
+	}
+	return false
+}
+
+// referenceFileText reads a referenced file, preferring the text of an open
+// document, as a server's locations can name a canonical path through which
+// the same document is open.
+func (c *Client) referenceFileText(path string) (string, bool) {
+	c.docMu.Lock()
+	doc := c.docs[path]
+	if doc == nil {
+		doc = c.docAliases[canonicalPath(path)]
+	}
+	if doc == nil {
+		doc = c.docs[canonicalPath(path)]
+	}
+	c.docMu.Unlock()
+	if doc != nil {
+		return doc.Text(), true
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	return string(data), true
+}
+
+// identifierAt is the identifier the cursor byte offset touches: the run of
+// letters, digits, underscores and dollars ending, covering or starting at
+// offset. It is empty on other text.
+func identifierAt(text string, offset int) string {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(text) {
+		offset = len(text)
+	}
+	start := offset
+	for start > 0 {
+		r, size := utf8.DecodeLastRuneInString(text[:start])
+		if !isIdentifierRune(r) {
+			break
+		}
+		start -= size
+	}
+	end := offset
+	for end < len(text) {
+		r, size := utf8.DecodeRuneInString(text[end:])
+		if !isIdentifierRune(r) {
+			break
+		}
+		end += size
+	}
+	return text[start:end]
+}
+
+func isIdentifierRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '$'
+}
+
+func waitContext(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 // Implementation are the locations the symbol at a byte offset of an open

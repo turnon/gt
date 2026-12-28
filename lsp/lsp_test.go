@@ -126,6 +126,8 @@ func TestLSPHelperProcess(t *testing.T) {
 func serveFake() {
 	r := bufio.NewReader(os.Stdin)
 	docs := map[string]string{}
+	staleReferences := os.Getenv("GT_LSP_STALE_REFERENCES") == "1"
+	referencesRefreshed := false
 	for {
 		body, err := readMessage(r)
 		if err != nil {
@@ -177,6 +179,7 @@ func serveFake() {
 			_ = json.Unmarshal(m.Params, &p)
 			delete(docs, p.TextDocument.URI)
 		case "workspace/didChangeWatchedFiles":
+			referencesRefreshed = true
 			if path := os.Getenv("GT_LSP_WATCH_FILE"); path != "" {
 				_ = os.WriteFile(path, m.Params, 0o644)
 			}
@@ -211,8 +214,11 @@ func serveFake() {
 		case "textDocument/references":
 			var p ReferenceParams
 			_ = json.Unmarshal(m.Params, &p)
-			line, start := 2, 13
+			line, start := 2, 14
 			if p.Context.IncludeDeclaration {
+				line, start = 0, 0
+			}
+			if staleReferences && !referencesRefreshed {
 				line, start = 0, 0
 			}
 			fakeReply(m.ID, []Location{{
@@ -365,5 +371,151 @@ func TestLanguageIDForPath(t *testing.T) {
 		if got != want || ok != (want != "") {
 			t.Errorf("LanguageIDForPath(%q) = %q, %v, want %q", path, got, ok, want)
 		}
+	}
+}
+
+func TestIdentifierAt(t *testing.T) {
+	text := "foo = bar_baz($x + 中名)"
+	tests := []struct {
+		at   int
+		want string
+	}{
+		{strings.Index(text, "foo"), "foo"},
+		{strings.Index(text, "foo") + 3, "foo"},
+		{strings.Index(text, "bar_baz") + 3, "bar_baz"},
+		{strings.Index(text, "$x") + 1, "$x"},
+		{strings.Index(text, "中名") + len("中"), "中名"},
+		{strings.Index(text, "=") + 1, ""},
+	}
+	for _, tt := range tests {
+		if got := identifierAt(text, tt.at); got != tt.want {
+			t.Errorf("identifierAt(%q, %d) = %q, want %q", text, tt.at, got, tt.want)
+		}
+	}
+}
+
+func TestJavaInCommentOrString(t *testing.T) {
+	text := "class A {\n" +
+		"  /** See {@link B#target()}. */\n" +
+		"  String s = \"target // not a comment\";\n" +
+		"  char c = '/';\n" +
+		"  void a() { B.target(); } // target\n" +
+		"}\n"
+	tests := []struct {
+		needle string
+		nth    int
+		want   bool
+	}{
+		{"target", 0, true},  // Javadoc link
+		{"target", 1, true},  // string literal
+		{"target", 2, false}, // real call
+		{"target", 3, true},  // line comment
+	}
+	for _, tt := range tests {
+		off := -1
+		rest := text
+		for i := 0; i <= tt.nth; i++ {
+			at := strings.Index(rest, tt.needle)
+			if at < 0 {
+				t.Fatalf("missing %q occurrence %d", tt.needle, tt.nth)
+			}
+			if i == tt.nth {
+				off = len(text) - len(rest) + at
+			}
+			rest = rest[at+len(tt.needle):]
+		}
+		if got := javaInCommentOrString(text, off); got != tt.want {
+			t.Errorf("javaInCommentOrString(%d) = %v, want %v", off, got, tt.want)
+		}
+	}
+}
+
+func TestLocationMatchesSymbolUsesRange(t *testing.T) {
+	text := "class A {\n  // target\n  void a() { target(); }\n}\n"
+	symbol := "target"
+	commentOff := strings.Index(text, "target")
+	loc := func(off int) Location {
+		return Location{URI: PathToURI("/tmp/A.java"), Range: Range{
+			Start: PositionAt(text, UTF16, off),
+			End:   PositionAt(text, UTF16, off+len(symbol)),
+		}}
+	}
+	if locationMatchesSymbol(text, UTF16, loc(commentOff), symbol) != true {
+		t.Error("the range spelling the symbol should match")
+	}
+	// A stale range on a line that happens to mention the symbol elsewhere
+	// must not pass.
+	bad := Location{URI: PathToURI("/tmp/A.java"), Range: Range{
+		Start: PositionAt(text, UTF16, strings.Index(text, "class")),
+		End:   PositionAt(text, UTF16, strings.Index(text, "class")+5),
+	}}
+	if locationMatchesSymbol(text, UTF16, bad, symbol) {
+		t.Error("a range spelling another word on a line with the symbol matched")
+	}
+}
+
+func TestFilterJavaCommentReferences(t *testing.T) {
+	path := "/tmp/FilterRefs.java"
+	text := "class A {\n  /** See {@link A#target()}. */\n  void a() { target(); }\n}\n"
+	doc := newDocument(path, PathToURI(path), "java", text, 1, UTF16)
+	c := &Client{
+		docs:       map[string]*Document{path: doc},
+		docAliases: map[string]*Document{},
+		enc:        UTF16,
+	}
+	makeLoc := func(off int) Location {
+		return Location{URI: PathToURI(path), Range: Range{
+			Start: PositionAt(text, UTF16, off),
+			End:   PositionAt(text, UTF16, off+len("target")),
+		}}
+	}
+	locs := []Location{
+		makeLoc(strings.Index(text, "target()")),
+		makeLoc(strings.LastIndex(text, "target")),
+	}
+	got := c.filterReferenceLocations(path, locs)
+	if len(got) != 1 || got[0].Range.Start.Line != 2 {
+		t.Fatalf("filtered references = %+v, want only the call on line 3", got)
+	}
+}
+
+func TestStaleReferenceFilesHandlesMovedAndDeletedFiles(t *testing.T) {
+	dir := t.TempDir()
+	srcPath := filepath.Join(dir, "A.java")
+	srcText := "class A { void a() { A.target(); } }\n"
+	if err := os.WriteFile(srcPath, []byte(srcText), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc := newDocument(srcPath, PathToURI(srcPath), "java", srcText, 1, UTF16)
+	c := &Client{
+		docs:       map[string]*Document{srcPath: doc},
+		docAliases: map[string]*Document{},
+		enc:        UTF16,
+	}
+	off := strings.Index(srcText, "target")
+	makeLoc := func(path string) Location {
+		return Location{
+			URI:   PathToURI(path),
+			Range: Range{Start: Position{Line: 0, Character: 0}, End: Position{Line: 0, Character: 6}},
+		}
+	}
+	missing := filepath.Join(dir, "Deleted.java")
+	movedFrom := filepath.Join(dir, "Moved.java")
+	if err := os.WriteFile(movedFrom, []byte("class Moved { void other() {} }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changes := c.staleReferenceFiles(srcPath, off, []Location{
+		makeLoc(missing),
+		makeLoc(movedFrom),
+	})
+	got := map[string]FileChangeType{}
+	for _, ch := range changes {
+		got[URIToPath(ch.URI)] = ch.Type
+	}
+	if got[missing] != FileDeleted {
+		t.Errorf("missing file event = %v, want FileDeleted (%v)", got[missing], got)
+	}
+	if got[movedFrom] != FileChanged {
+		t.Errorf("moved-from file event = %v, want FileChanged (%v)", got[movedFrom], got)
 	}
 }
