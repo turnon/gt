@@ -323,3 +323,27 @@ func TestGitDirsFollowLinkedWorktree(t *testing.T) {
 		t.Errorf("the linked worktree's git dirs = %q, want %q", got, want)
 	}
 }
+
+// Status reads the work tree without taking the index's lock, so it works
+// while another git command holds it and never leaves .git/index.lock behind
+// when the read times out.
+func TestGitStatusLeavesIndexLockAlone(t *testing.T) {
+	dir := t.TempDir()
+	runGit := gitRepo(t, dir)
+	write(t, filepath.Join(dir, "one.txt"), "one\n")
+	runGit("add", "-A")
+	runGit("commit", "-qm", "one")
+	write(t, filepath.Join(dir, "one.txt"), "changed\n")
+
+	lock := filepath.Join(dir, ".git", "index.lock")
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changes := git.Status(dir)
+	if changes[filepath.Join(dir, "one.txt")] != git.Modified {
+		t.Fatalf("Status = %v, want one.txt modified", changes)
+	}
+	if _, err := os.Stat(lock); err != nil {
+		t.Fatalf("Status changed the held lock: %v", err)
+	}
+}

@@ -32,12 +32,21 @@ const (
 	Conflicted
 )
 
+// gitCommand runs git in dir without optional locks: status would otherwise
+// refresh the index and take index.lock to write it back, racing the user's
+// git commands and, killed at the timeout while holding it, leaving the lock
+// behind for every git command that follows.
+func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	all := append([]string{"--no-optional-locks", "-C", dir}, args...)
+	return exec.CommandContext(ctx, "git", all...)
+}
+
 // HeadCommit is the commit HEAD is at in the work tree holding root, or ""
 // when root is outside a work tree or its repository has no commit yet.
 func HeadCommit(root string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "HEAD").Output()
+	out, err := gitCommand(ctx, root, "rev-parse", "HEAD").Output()
 	if err != nil {
 		return ""
 	}
@@ -108,7 +117,7 @@ func Dirs(root string) []string {
 func dirsOf(root string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "--absolute-git-dir", "--git-common-dir").Output()
+	out, err := gitCommand(ctx, root, "rev-parse", "--absolute-git-dir", "--git-common-dir").Output()
 	if err != nil {
 		return nil
 	}
@@ -187,7 +196,7 @@ func statusRoot(root, resolved string) (map[string]Change, bool) {
 	changes := map[string]Change{}
 	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "--show-toplevel").Output()
+	out, err := gitCommand(ctx, root, "rev-parse", "--show-toplevel").Output()
 	if err != nil {
 		return changes, false
 	}
@@ -195,7 +204,7 @@ func statusRoot(root, resolved string) (map[string]Change, bool) {
 	if resolvedTop, err := filepath.EvalSymlinks(top); err == nil {
 		top = resolvedTop
 	}
-	out, err = exec.CommandContext(ctx, "git", "-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all").Output()
+	out, err = gitCommand(ctx, root, "status", "--porcelain=v1", "-z", "--untracked-files=all").Output()
 	if err != nil {
 		return changes, true
 	}
@@ -267,11 +276,11 @@ func HeadText(path string) (string, bool) {
 	dir := filepath.Dir(path)
 	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--is-inside-work-tree").Output()
+	out, err := gitCommand(ctx, dir, "rev-parse", "--is-inside-work-tree").Output()
 	if err != nil || strings.TrimSpace(string(out)) != "true" {
 		return "", false
 	}
-	out, err = exec.CommandContext(ctx, "git", "-C", dir, "show", "HEAD:./"+filepath.Base(path)).Output()
+	out, err = gitCommand(ctx, dir, "show", "HEAD:./"+filepath.Base(path)).Output()
 	if err != nil {
 		return "", true
 	}
