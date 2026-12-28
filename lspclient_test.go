@@ -108,6 +108,93 @@ func TestGoModuleRoot(t *testing.T) {
 	}
 }
 
+func TestJavaProjectRoot(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "pom.xml"), []byte("<project/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	module := filepath.Join(root, "aec-core")
+	sub := filepath.Join(module, "src", "main", "java")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(module, "pom.xml"), []byte("<project/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(sub, "Main.java")
+
+	if got := lsp.JavaProjectRoot(file, root); got != root {
+		t.Errorf("project root = %q, want multi-module root %q", got, root)
+	}
+	if got := lsp.JavaProjectRoot(file, sub); got != root {
+		t.Errorf("project root above the workspace = %q, want %q", got, root)
+	}
+	if got := lsp.ProjectRoot(file, sub, "java"); got != root {
+		t.Errorf("ProjectRoot = %q, want %q", got, root)
+	}
+	if got := lsp.JavaProjectRoot(filepath.Join(t.TempDir(), "x.java"), root); got != "" {
+		t.Errorf("project root outside the workspace = %q", got)
+	}
+	if got := lsp.ProjectRoot(filepath.Join(t.TempDir(), "x.java"), root, "java"); got != root {
+		t.Errorf("ProjectRoot without marker = %q, want workspace %q", got, root)
+	}
+}
+
+func TestJavaProjectBelowWorkspaceRoot(t *testing.T) {
+	workspace := t.TempDir()
+	project := filepath.Join(workspace, "services", "billing")
+	sub := filepath.Join(project, "src", "main", "java")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "pom.xml"), []byte("<project/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(sub, "App.java")
+	if language, ok := lsp.LanguageIDForPath(file); !ok || language != "java" {
+		t.Fatalf("LanguageIDForPath(%q) = %q, %v; want java", file, language, ok)
+	}
+	if !lsp.SupportsLanguage("java") {
+		t.Fatal("java has no language server")
+	}
+	if got := lsp.JavaProjectRoot(file, workspace); got != project {
+		t.Errorf("JavaProjectRoot = %q, want nested project %q", got, project)
+	}
+	if got := lsp.ProjectRoot(file, workspace, "java"); got != project {
+		t.Errorf("ProjectRoot = %q, want nested project %q", got, project)
+	}
+	if got, ok := lsp.WatchedLanguage(file); !ok || got != "java" {
+		t.Errorf("WatchedLanguage(%q) = %q, %v; want java", file, got, ok)
+	}
+	if got, ok := lsp.WatchedLanguage(filepath.Join(project, "pom.xml")); !ok || got != "java" {
+		t.Errorf("WatchedLanguage(pom.xml) = %q, %v; want java", got, ok)
+	}
+}
+
+func TestAliasLocationsThroughSymlink(t *testing.T) {
+	base := t.TempDir()
+	realProject := filepath.Join(base, "real")
+	realFile := filepath.Join(realProject, "src", "Main.java")
+	if err := os.MkdirAll(filepath.Dir(realFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(realFile, []byte("class Main {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(base, "workspace")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realProject, filepath.Join(workspace, "project")); err != nil {
+		t.Fatal(err)
+	}
+	locs := aliasLocations(workspace, []lsp.Location{{URI: lsp.PathToURI(realFile)}})
+	wantFile := filepath.Join(workspace, "project", "src", "Main.java")
+	if got := lsp.URIToPath(locs[0].URI); got != wantFile {
+		t.Fatalf("aliased location = %q, want %q", got, wantFile)
+	}
+}
+
 func TestWorkspaceShellRunsBeforeLanguageServer(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

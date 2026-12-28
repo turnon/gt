@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -278,6 +279,44 @@ func fakeNotify(method string, params any) {
 	fakeSend(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
 }
 
+func TestDefinitionIsSelfThroughSymlink(t *testing.T) {
+	base := t.TempDir()
+	realDir := filepath.Join(base, "real")
+	if err := os.MkdirAll(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := filepath.Join(base, "link")
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	realFile := filepath.Join(realDir, "Main.java")
+	linkFile := filepath.Join(linkDir, "Main.java")
+	text := "class Main {\n    void run() {}\n}\n"
+	if err := os.WriteFile(realFile, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{docs: map[string]*Document{
+		linkFile: newDocument(linkFile, PathToURI(linkFile), "java", text, 1, UTF16),
+	}}
+	offset := strings.Index(text, "run")
+	loc := Location{
+		URI: PathToURI(realFile),
+		Range: Range{
+			Start: PositionAt(text, UTF16, offset),
+			End:   PositionAt(text, UTF16, offset+len("run")),
+		},
+	}
+	if !DefinitionIsSelf(c, linkFile, loc, offset) {
+		t.Error("definition at the symbol itself through a symlink was not treated as self")
+	}
+	if !DefinitionIsSelf(c, linkFile, loc, offset+1) {
+		t.Error("definition inside the symbol range should still be self")
+	}
+	if DefinitionIsSelf(c, linkFile, loc, offset-1) {
+		t.Error("definition outside the symbol was treated as self")
+	}
+}
+
 func TestWatchedLanguage(t *testing.T) {
 	tests := map[string]string{
 		"main.go":          "go",
@@ -286,6 +325,11 @@ func TestWatchedLanguage(t *testing.T) {
 		"a.py":             "python",
 		"pyproject.toml":   "python",
 		"requirements.txt": "python",
+		"Main.java":        "java",
+		"pom.xml":          "java",
+		"build.gradle":     "java",
+		"build.gradle.kts": "java",
+		"settings.gradle":  "java",
 		"README.md":        "",
 	}
 	for path, want := range tests {
@@ -298,10 +342,12 @@ func TestWatchedLanguage(t *testing.T) {
 
 func TestLanguageIDForPath(t *testing.T) {
 	tests := map[string]string{
-		"main.go": "go",
-		"a.py":    "python",
-		"b.PYI":   "python",
-		"c.txt":   "",
+		"main.go":    "go",
+		"a.py":       "python",
+		"b.PYI":      "python",
+		"Main.java":  "java",
+		"Other.JAVA": "java",
+		"c.txt":      "",
 	}
 	for path, want := range tests {
 		got, ok := LanguageIDForPath(path)

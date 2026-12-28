@@ -688,7 +688,11 @@ func (s *serverSession) prepareLSP(p lspPrepareParams) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	command, args, ok := lsp.ServerCommandEnv(language, env)
+	if env == nil {
+		env, _ = shellenv.Environment(workspace)
+	}
+	env = lsp.ServerEnv(language, env)
+	command, args, ok := lsp.ServerCommandEnvForRoot(language, root, env)
 	if !ok {
 		return LSPPrepareResult{Hint: lsp.ServerHint(language)}, nil
 	}
@@ -875,7 +879,8 @@ func (s *serverSession) lspReferences(p lspPositionParams) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+	// jdtls builds its search index on the first cross-file reference query.
+	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Minute)
 	defer cancel()
 	locs, err := c.References(ctx, p.Path, p.Offset, false)
 	if err != nil {

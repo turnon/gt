@@ -15,6 +15,7 @@ import (
 	"github.com/turnon/gt/lsp"
 	"github.com/turnon/gt/remote"
 	"github.com/turnon/gt/shellenv"
+	"github.com/turnon/gt/symlinkdir"
 )
 
 // revealTarget is where a definition opens: a position of a file, and the
@@ -30,7 +31,8 @@ type revealTarget struct {
 }
 
 // languageServers runs the language servers of the editor files, one per
-// workspace module or Python project: gopls for Go, ty for Python. A
+// workspace module, Python project or Java project: gopls for Go, ty for
+// Python, jdtls for Java. A
 // server starts when a file it serves opens, and stops with the window.
 // Operations go through a server's queue, so a document opens before it
 // is asked for completions and changes after it.
@@ -210,7 +212,11 @@ func (s *languageServer) run(a *app, m *languageServers, key string) {
 		m.warnOnce("shell:"+s.workspace, fmt.Sprintf("Shell setup for %s failed: %v", s.workspace, err))
 		return
 	}
-	command, args, ok := lsp.ServerCommandEnv(s.language, env)
+	if env == nil {
+		env, _ = shellenv.Environment(s.workspace)
+	}
+	env = lsp.ServerEnv(s.language, env)
+	command, args, ok := lsp.ServerCommandEnvForRoot(s.language, s.root, env)
 	if !ok {
 		hint := lsp.ServerHint(s.language)
 		s.mu.Lock()
@@ -681,6 +687,7 @@ func (m *languageServers) definition(f *editorTab, key editorKey, offset int) {
 			if target == "" {
 				return
 			}
+			target = symlinkdir.Alias(f.Root, target)
 			m.app.post(func() { m.app.revealDefinition(target, loc.Range.Start, res.Encoding) })
 		})
 		return
@@ -697,6 +704,7 @@ func (m *languageServers) definition(f *editorTab, key editorKey, offset int) {
 		if target == "" {
 			return
 		}
+		target = symlinkdir.Alias(f.Root, target)
 		enc := c.Encoding()
 		if lsp.DefinitionIsSelf(c, path, loc, offset) {
 			m.referencesWith(c, f, key, path, offset, enc, gen)
@@ -737,7 +745,9 @@ func (m *languageServers) references(f *editorTab, key editorKey, offset int) {
 // referenced files off the main thread, and shows them unless a newer
 // lookup has since started.
 func (m *languageServers) referencesWith(c *lsp.Client, f *editorTab, key editorKey, path string, offset int, enc lsp.PositionEncoding, gen int) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// jdtls builds its search index on the first cross-file reference query,
+	// which can take longer than a minute on a large project.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	locs, err := c.References(ctx, path, offset, false)
 	if err != nil {
@@ -752,6 +762,7 @@ func (m *languageServers) referencesWith(c *lsp.Client, f *editorTab, key editor
 		})
 		return
 	}
+	locs = aliasLocations(f.Root, locs)
 	res := buildReferencesWith(f.Root, locs, enc, m.app.backend.ReadReferenceFile)
 	m.app.post(func() {
 		if gen != m.app.referenceGen {
@@ -777,6 +788,7 @@ func (m *languageServers) finishReferences(f *editorTab, key editorKey, locs []l
 		})
 		return
 	}
+	locs = aliasLocations(f.Root, locs)
 	res := buildReferencesWith(f.Root, locs, enc, m.app.backend.ReadReferenceFile)
 	m.app.post(func() {
 		if gen != m.app.referenceGen {
@@ -788,6 +800,21 @@ func (m *languageServers) finishReferences(f *editorTab, key editorKey, locs []l
 		}
 		m.app.showReferences(key, f, res)
 	})
+}
+
+// aliasLocations rewrites locations a server reported with canonical paths
+// to the paths through symlinks under the workspace root, as the tree and
+// open editors use.
+func aliasLocations(root string, locs []lsp.Location) []lsp.Location {
+	out := make([]lsp.Location, len(locs))
+	for i, loc := range locs {
+		out[i] = loc
+		path := lsp.URIToPath(loc.URI)
+		if alias := symlinkdir.Alias(root, path); alias != path {
+			out[i].URI = lsp.PathToURI(alias)
+		}
+	}
+	return out
 }
 
 // applyLanguageDiagnostics shows a server's diagnostics in every editor

@@ -5,6 +5,7 @@ package symlinkdir
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/turnon/gt/search"
 )
@@ -81,4 +82,94 @@ func Scan(root string) map[string]Dir {
 	}
 	walk(rootReal, "")
 	return out
+}
+
+// Alias returns the path through a symlink under root that reaches path,
+// when there is one. root itself may be a symlink. Otherwise it returns
+// path unchanged, so a server that reports canonical paths, as jdtls does,
+// can be mapped back to the tree's paths through the links.
+func Alias(root, path string) string {
+	if root == "" || path == "" {
+		return path
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return path
+	}
+	pathAbs, err := filepath.Abs(path)
+	if err != nil {
+		return path
+	}
+	rootReal, err := filepath.EvalSymlinks(rootAbs)
+	if err != nil {
+		rootReal = rootAbs
+	}
+	if _, ok := relWithin(pathAbs, rootAbs); ok {
+		return path
+	}
+	pathReal, err := filepath.EvalSymlinks(pathAbs)
+	if err != nil {
+		pathReal = pathAbs
+	}
+	if rel, ok := relWithin(pathReal, rootReal); ok {
+		if rootAbs != rootReal {
+			return filepath.Join(rootAbs, rel)
+		}
+		return path
+	}
+	if alias := aliasUnder(rootAbs, pathReal); alias != "" {
+		return alias
+	}
+	return path
+}
+
+func aliasUnder(dir, pathReal string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	// Check links in this folder first so a direct link wins over a nested
+	// one and a large folder of ordinary files is not walked needlessly.
+	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink == 0 {
+			continue
+		}
+		full := filepath.Join(dir, entry.Name())
+		target, err := filepath.EvalSymlinks(full)
+		if err != nil {
+			continue
+		}
+		if rel, ok := relWithin(pathReal, target); ok {
+			return filepath.Join(full, rel)
+		}
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		full := filepath.Join(dir, name)
+		info, err := entry.Info()
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if search.Ignored(name, true) {
+			continue
+		}
+		if alias := aliasUnder(full, pathReal); alias != "" {
+			return alias
+		}
+	}
+	return ""
+}
+
+func relWithin(path, root string) (string, bool) {
+	rel, err := filepath.Rel(root, path)
+	if err != nil || rel == "." && path != root {
+		return "", false
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return rel, true
 }

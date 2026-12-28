@@ -66,6 +66,7 @@ type Client struct {
 
 	docMu       sync.Mutex
 	docs        map[string]*Document
+	docAliases  map[string]*Document
 	diagnostics map[string][]Diagnostic
 }
 
@@ -116,6 +117,7 @@ func Start(ctx context.Context, cfg Config) (*Client, error) {
 		enc:         UTF16,
 		cfg:         cfg,
 		docs:        map[string]*Document{},
+		docAliases:  map[string]*Document{},
 		diagnostics: map[string][]Diagnostic{},
 	}
 	c.installHandlers()
@@ -286,6 +288,7 @@ func (c *Client) Open(path, languageID, text string, revision uint64) error {
 	}
 	doc := newDocument(path, PathToURI(path), languageID, text, revision, c.enc)
 	c.docs[path] = doc
+	c.aliasDocumentLocked(doc)
 	params := DidOpenTextDocumentParams{TextDocument: TextDocumentItem{
 		URI:        doc.URI,
 		LanguageID: languageID,
@@ -294,6 +297,7 @@ func (c *Client) Open(path, languageID, text string, revision uint64) error {
 	}}
 	if err := c.conn.Notify("textDocument/didOpen", params); err != nil {
 		delete(c.docs, path)
+		c.removeDocumentAliasLocked(doc)
 		return err
 	}
 	return nil
@@ -379,6 +383,7 @@ func (c *Client) CloseDocument(path string) error {
 		return nil
 	}
 	delete(c.docs, path)
+	c.removeDocumentAliasLocked(doc)
 	delete(c.diagnostics, path)
 	return c.conn.Notify("textDocument/didClose", DidCloseTextDocumentParams{
 		TextDocument: TextDocumentIdentifier{URI: doc.URI},
@@ -421,6 +426,35 @@ func (c *Client) Diagnostics(path string) ([]Diagnostic, bool) {
 	return append([]Diagnostic(nil), ds...), true
 }
 
+// aliasDocumentLocked records a document under its symlink-resolved path,
+// since servers such as jdtls publish diagnostics with the canonical URI.
+func (c *Client) aliasDocumentLocked(doc *Document) {
+	if canonical := canonicalPath(doc.Path); canonical != doc.Path {
+		c.docAliases[canonical] = doc
+	}
+}
+
+func (c *Client) removeDocumentAliasLocked(doc *Document) {
+	for alias, d := range c.docAliases {
+		if d == doc {
+			delete(c.docAliases, alias)
+		}
+	}
+}
+
+// canonicalPath resolves the symlinks of path when it exists, else returns
+// the clean absolute path.
+func canonicalPath(path string) string {
+	abs, err := filepath.Abs(path)
+	if err == nil {
+		path = abs
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return filepath.Clean(path)
+}
+
 func (c *Client) publishDiagnostics(raw json.RawMessage) {
 	var params PublishDiagnosticsParams
 	if err := json.Unmarshal(raw, &params); err != nil {
@@ -430,6 +464,12 @@ func (c *Client) publishDiagnostics(raw json.RawMessage) {
 	path := URIToPath(params.URI)
 	c.docMu.Lock()
 	doc := c.docs[path]
+	if doc == nil {
+		doc = c.docAliases[canonicalPath(path)]
+		if doc != nil {
+			path = doc.Path
+		}
+	}
 	if doc == nil {
 		c.docMu.Unlock()
 		return
@@ -595,6 +635,8 @@ func LanguageIDForPath(path string) (string, bool) {
 		return "go", true
 	case ".py", ".pyi":
 		return "python", true
+	case ".java":
+		return "java", true
 	}
 	return "", false
 }

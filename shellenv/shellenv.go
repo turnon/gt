@@ -21,6 +21,23 @@ func Run(dir string, command string) ([]string, error) {
 	if strings.TrimSpace(command) == "" {
 		return nil, nil
 	}
+	return run(dir, command)
+}
+
+// Environment is the environment the user's shell has after its startup
+// files are read, without running any workspace setup commands. It lets a
+// program find tools, such as jdtls, that the shell's startup files add to
+// PATH even when the workspace configures no setup commands of its own.
+func Environment(dir string) ([]string, error) {
+	shell := DefaultShell()
+	noop := ":"
+	if strings.EqualFold(filepath.Base(shell), "fish") {
+		noop = "true"
+	}
+	return run(dir, noop)
+}
+
+func run(dir, command string) ([]string, error) {
 	shell := DefaultShell()
 	script := buildScript(shell, command)
 

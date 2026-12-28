@@ -193,7 +193,7 @@ gt -connect ws://server:7777 -token secret
 ```
 
 The server owns the workspace files, git status, search and replace,
-language servers (`gopls`, `ty`), pi agents and terminal shells. The client
+language servers (`gopls`, `ty`, `jdtls`), pi agents and terminal shells. The client
 runs only the native UI and its editor model; the two speak one WebSocket
 connection, so the client renders at its own window size and DPI, and its
 tabs, workspaces and layouts live in its own `~/.gt97/layout_<id>.json` (the
@@ -305,7 +305,11 @@ a Windows server reports them as unsupported.
   Go module, started when the first file of the module opens; `GT_GOPLS`
   names another executable. Python files use `ty server`, one server per
   project (`pyproject.toml`, `setup.py`, or `setup.cfg`), started when the
-  first file of the project opens; `GT_TY` names another executable.
+  first file of the project opens; `GT_TY` names another executable. Java
+  files use `jdtls`, one server per Maven or Gradle project (`pom.xml`,
+  `build.gradle`, `build.gradle.kts`, `settings.gradle`, or
+  `settings.gradle.kts`), started when the first file of the project opens;
+  `GT_JDTLS` names another executable.
   Files without a server, and copies cut short at
   512 KiB, stay with the editor alone. The client is package
   `github.com/turnon/gt/lsp`.

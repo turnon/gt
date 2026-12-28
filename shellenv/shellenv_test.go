@@ -41,6 +41,50 @@ func TestRunEmptyCommandDoesNothing(t *testing.T) {
 	}
 }
 
+func TestEnvironmentReadsShellStartupExports(t *testing.T) {
+	shell := os.Getenv("SHELL")
+	name := ""
+	switch filepath.Base(shell) {
+	case "zsh":
+		name = ".zshrc"
+	case "bash":
+		name = ".bashrc"
+	default:
+		if runtime.GOOS == "darwin" {
+			shell = "/bin/zsh"
+			name = ".zshrc"
+		} else {
+			t.Skip("no zsh or bash to test shell startup environment")
+		}
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("SHELL", shell)
+	rc := "export GT97_SHELL_ENV_TEST=from-rc\nexport PATH=\"$HOME/from-rc-bin:$PATH\"\n"
+	if err := os.WriteFile(filepath.Join(home, name), []byte(rc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if env, err := Run(t.TempDir(), ""); err != nil || env != nil {
+		t.Fatalf("Run with empty command = %v, %v; want nil, nil", env, err)
+	}
+	env, err := Environment(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(env, "GT97_SHELL_ENV_TEST=from-rc") {
+		t.Fatalf("Environment missing rc export")
+	}
+	path := ""
+	for _, entry := range env {
+		if v, ok := strings.CutPrefix(entry, "PATH="); ok {
+			path = v
+		}
+	}
+	if !strings.Contains(path, filepath.Join(home, "from-rc-bin")) {
+		t.Fatalf("Environment PATH = %q, want rc addition", path)
+	}
+}
+
 func TestRunReportsFailedCommand(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	_, err := Run(t.TempDir(), `echo boom >&2; false`)
