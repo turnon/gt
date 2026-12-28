@@ -38,15 +38,41 @@ type referenceNode struct {
 	Children []*referenceNode
 }
 
-// referenceResult is a references lookup: the tree of files and their
-// references, the hits by tree key, the text of every referenced file, and
-// the summary the layer's header shows.
-type referenceResult struct {
+// referenceSection is one kind of lookup: the references to a symbol, or
+// its implementations.
+type referenceSection struct {
+	Kind    string
 	Roots   []*referenceNode
 	Hits    map[string]*referenceHit
-	Texts   map[string]string
-	Enc     lsp.PositionEncoding
 	Summary string
+}
+
+// referenceResult is a references lookup: the tree of files and their
+// references, the hits by tree key, the text of every referenced file, and
+// the summary the layer's header shows. Implements is the implementations
+// lookup shown beside the references for Go and Java, when the server was
+// asked for them.
+type referenceResult struct {
+	Roots      []*referenceNode
+	Hits       map[string]*referenceHit
+	Texts      map[string]string
+	Enc        lsp.PositionEncoding
+	Summary    string
+	Implements *referenceSection
+}
+
+// sections returns the lookup's sections in the order they are shown.
+func (r *referenceResult) sections() []*referenceSection {
+	refs := &referenceSection{
+		Kind:    "references",
+		Roots:   r.Roots,
+		Hits:    r.Hits,
+		Summary: r.Summary,
+	}
+	if r.Implements != nil {
+		return []*referenceSection{refs, r.Implements}
+	}
+	return []*referenceSection{refs}
 }
 
 // beginReference starts a references lookup on the main thread and returns
@@ -83,20 +109,10 @@ func referenceLineSnippet(lines []string, line int) string {
 	return search.TruncateRunes(text, 160)
 }
 
-// buildReferences turns a server's reference locations into the tree the
-// references layer shows, reading the referenced files off the main thread.
-func buildReferences(root string, locs []lsp.Location, enc lsp.PositionEncoding) *referenceResult {
-	return buildReferencesWith(root, locs, enc, backend.ReadReferenceFile)
-}
-
-// buildReferencesWith is buildReferences with the reader the files come from,
-// so a remote window reads them on its server.
-func buildReferencesWith(root string, locs []lsp.Location, enc lsp.PositionEncoding, readFile func(string) (string, bool)) *referenceResult {
-	res := &referenceResult{
-		Hits:  map[string]*referenceHit{},
-		Texts: map[string]string{},
-		Enc:   enc,
-	}
+// collectReferenceSection turns a server's locations of one kind into the
+// section's tree, before the referenced files are read.
+func collectReferenceSection(root, kind string, locs []lsp.Location, enc lsp.PositionEncoding) (*referenceSection, []string, map[string][]*referenceHit) {
+	sec := &referenceSection{Kind: kind, Hits: map[string]*referenceHit{}}
 	sorted := append([]lsp.Location(nil), locs...)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		a, b := sorted[i], sorted[j]
@@ -117,7 +133,7 @@ func buildReferencesWith(root string, locs []lsp.Location, enc lsp.PositionEncod
 			continue
 		}
 		key := referenceHitKey(path, loc.Range.Start)
-		if _, dup := res.Hits[key]; dup {
+		if _, dup := sec.Hits[key]; dup {
 			continue
 		}
 		hit := &referenceHit{
@@ -127,25 +143,11 @@ func buildReferencesWith(root string, locs []lsp.Location, enc lsp.PositionEncod
 			Range: loc.Range,
 			Enc:   enc,
 		}
-		res.Hits[key] = hit
+		sec.Hits[key] = hit
 		if _, ok := byPath[path]; !ok {
 			paths = append(paths, path)
 		}
 		byPath[path] = append(byPath[path], hit)
-	}
-
-	// Read each referenced file once: the preview asks for its text, and
-	// the tree for each reference's line.
-	for _, path := range paths {
-		text, ok := readFile(path)
-		if !ok {
-			continue
-		}
-		res.Texts[path] = text
-		lines := strings.Split(text, "\n")
-		for _, hit := range byPath[path] {
-			hit.Text = referenceLineSnippet(lines, hit.Range.Start.Line)
-		}
 	}
 
 	sort.SliceStable(paths, func(i, j int) bool {
@@ -168,12 +170,81 @@ func buildReferencesWith(root string, locs []lsp.Location, enc lsp.PositionEncod
 			})
 			total++
 		}
-		res.Roots = append(res.Roots, group)
+		sec.Roots = append(sec.Roots, group)
 	}
-	res.Summary = fmt.Sprintf("%s in %s",
-		pluralCount(total, "reference", "references"),
-		pluralCount(len(res.Roots), "file", "files"))
+	one, many := "reference", "references"
+	if kind == "implements" {
+		one, many = "implementation", "implementations"
+	}
+	sec.Summary = fmt.Sprintf("%s in %s",
+		pluralCount(total, one, many),
+		pluralCount(len(sec.Roots), "file", "files"))
+	return sec, paths, byPath
+}
+
+// buildReferenceResultWith builds the references tree and, when asked, its
+// implementations tree, reading every referenced file once.
+func buildReferenceResultWith(root string, refs, impls []lsp.Location, includeImplements bool, enc lsp.PositionEncoding, readFile func(string) (string, bool)) *referenceResult {
+	res := &referenceResult{
+		Hits:  map[string]*referenceHit{},
+		Texts: map[string]string{},
+		Enc:   enc,
+	}
+	refSec, refPaths, refByPath := collectReferenceSection(root, "references", refs, enc)
+	res.Roots, res.Hits, res.Summary = refSec.Roots, refSec.Hits, refSec.Summary
+
+	var implPaths []string
+	var implByPath map[string][]*referenceHit
+	if includeImplements {
+		implSec, paths, byPath := collectReferenceSection(root, "implements", impls, enc)
+		res.Implements = implSec
+		implPaths, implByPath = paths, byPath
+	}
+
+	paths := append([]string(nil), refPaths...)
+	seen := map[string]bool{}
+	for _, path := range refPaths {
+		seen[path] = true
+	}
+	for _, path := range implPaths {
+		if !seen[path] {
+			seen[path] = true
+			paths = append(paths, path)
+		}
+	}
+	for _, path := range paths {
+		text, ok := readFile(path)
+		if !ok {
+			continue
+		}
+		res.Texts[path] = text
+		lines := strings.Split(text, "\n")
+		for _, hit := range refByPath[path] {
+			hit.Text = referenceLineSnippet(lines, hit.Range.Start.Line)
+		}
+		for _, hit := range implByPath[path] {
+			hit.Text = referenceLineSnippet(lines, hit.Range.Start.Line)
+		}
+	}
 	return res
+}
+
+// buildReferences turns a server's reference locations into the tree the
+// references layer shows, reading the referenced files off the main thread.
+func buildReferences(root string, locs []lsp.Location, enc lsp.PositionEncoding) *referenceResult {
+	return buildReferencesWith(root, locs, enc, backend.ReadReferenceFile)
+}
+
+// buildReferencesWith is buildReferences with the reader the files come from,
+// so a remote window reads them on its server.
+func buildReferencesWith(root string, locs []lsp.Location, enc lsp.PositionEncoding, readFile func(string) (string, bool)) *referenceResult {
+	return buildReferenceResultWith(root, locs, nil, false, enc, readFile)
+}
+
+// buildReferencesAndImplementationsWith builds the references and the
+// implementations sections together, so the layer can show both as tags.
+func buildReferencesAndImplementationsWith(root string, refs, impls []lsp.Location, enc lsp.PositionEncoding, readFile func(string) (string, bool)) *referenceResult {
+	return buildReferenceResultWith(root, refs, impls, true, enc, readFile)
 }
 
 // firstReferenceKey is the tree key of the first reference in the result.
@@ -202,16 +273,18 @@ func (a *app) openEditorText(path string) (string, bool) {
 // applyOpenReferenceTexts refreshes the result's texts and line snippets
 // from open editors, so the preview shows what the editor shows.
 func (a *app) applyOpenReferenceTexts(res *referenceResult) {
-	for _, group := range res.Roots {
-		text, ok := a.openEditorText(group.Path)
-		if !ok {
-			continue
-		}
-		res.Texts[group.Path] = text
-		lines := strings.Split(text, "\n")
-		for _, child := range group.Children {
-			if child.Hit != nil {
-				child.Hit.Text = referenceLineSnippet(lines, child.Hit.Range.Start.Line)
+	for _, sec := range res.sections() {
+		for _, group := range sec.Roots {
+			text, ok := a.openEditorText(group.Path)
+			if !ok {
+				continue
+			}
+			res.Texts[group.Path] = text
+			lines := strings.Split(text, "\n")
+			for _, child := range group.Children {
+				if child.Hit != nil {
+					child.Hit.Text = referenceLineSnippet(lines, child.Hit.Range.Start.Line)
+				}
 			}
 		}
 	}
@@ -314,39 +387,80 @@ func (a *app) closeReferences() {
 // showReferences opens the references layer over the editor pane key,
 // listing the result grouped by file and previewing the selected caller.
 func (a *app) showReferences(key editorKey, source *editorTab, res *referenceResult) {
-	if res == nil || len(res.Roots) == 0 {
+	if res == nil {
 		a.toast("No references found")
 		return
 	}
-	// One caller needs no chooser: jump straight to it.
-	if len(res.Hits) == 1 {
+	sections := res.sections()
+	total := 0
+	for _, sec := range sections {
+		total += len(sec.Hits)
+	}
+	if total == 0 {
+		a.toast("No references found")
+		return
+	}
+	// One hit needs no chooser: jump straight to it.
+	if total == 1 {
 		a.closeReferences()
-		for _, hit := range res.Hits {
-			a.editors.remember(key)
-			a.revealDefinition(hit.Path, hit.Range.Start, hit.Enc)
+		for _, sec := range sections {
+			for _, hit := range sec.Hits {
+				a.editors.remember(key)
+				a.revealDefinition(hit.Path, hit.Range.Start, hit.Enc)
+			}
 		}
 		return
 	}
 	a.commitReferenceTabs()
 	a.applyOpenReferenceTexts(res)
-	a.referenceHits = res.Hits
+	hits := map[string]*referenceHit{}
+	for _, sec := range sections {
+		for k, hit := range sec.Hits {
+			if _, ok := hits[k]; !ok {
+				hits[k] = hit
+			}
+		}
+	}
+	a.referenceHits = hits
 	a.referenceFiles = res.Texts
 	a.referenceKey.Set(key)
 	a.referenceSource.Set(source)
-	a.referenceExpanded.Clear()
-	for _, group := range res.Roots {
-		a.referenceExpanded.Add(group.Key)
+	a.referenceSections = sections
+	a.referenceActive = -1
+	active := 0
+	if len(sections) > 1 && len(sections[0].Hits) == 0 && len(sections[1].Hits) > 0 {
+		active = 1
 	}
-	a.referenceRoots.Set(res.Roots)
-	a.referenceSummary.Set(res.Summary)
-	first := firstReferenceKey(res.Roots)
-	if first == "" {
+	a.selectReferenceSection(active)
+	a.referenceOpen.Set(true)
+}
+
+// selectReferenceSection shows one of the references layer's tags: its tree,
+// summary and first hit, clearing the preview when the tag has no hits.
+func (a *app) selectReferenceSection(i int) {
+	if i < 0 || i >= len(a.referenceSections) {
 		return
 	}
+	a.referenceActive = i
+	a.referenceTag.Set(i)
+	sec := a.referenceSections[i]
+	a.referenceRoots.Set(sec.Roots)
+	a.referenceSummary.Set(sec.Summary)
+	a.referenceExpanded.Clear()
+	for _, group := range sec.Roots {
+		a.referenceExpanded.Add(group.Key)
+	}
+	first := firstReferenceKey(sec.Roots)
 	a.referencePreviewKey = ""
+	if first == "" {
+		a.referenceSel.Set("")
+		a.referencePreviewTab = nil
+		a.referencePreview.Set(nil)
+		a.referencePreviewLabel.Set("")
+		return
+	}
 	a.referenceSel.Set(first)
 	a.setReferencePreview(first)
-	a.referenceOpen.Set(true)
 }
 
 // setReferencePreview shows the file of the reference named by key in an
@@ -416,8 +530,11 @@ func (a *app) editorReferencesLayer(key paneKey) {
 		panel.OnShortcut(0, ui.KeyEnter, a.openReferenceSelection)
 		panel.Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(0, 10)).Children(func() {
-				ui.Text("References").Style(s.FontSize(13), s.FontWeight(s.Bold))
-				ui.Text(a.referenceSummary).Style(small)
+				title := "References"
+				if len(a.referenceSections) > 1 {
+					title = "Usages"
+				}
+				ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Bold))
 				ui.Spacer()
 				ui.Button("×").Style(tabClose).Label("Close references").Tooltip("Close references").
 					OnClick(a.closeReferences)
@@ -435,9 +552,47 @@ func (a *app) editorReferencesLayer(key paneKey) {
 					})
 				})
 			}, func() {
-				// Right: the callers grouped by file.
+				// Right: the hits grouped by file, with a tag per kind.
 				ui.Column().Style(referencePane).Children(func() {
-					ui.Text("Callers by file").Style(small, s.MaxLines(1), s.Padding(2, 8))
+					if len(a.referenceSections) > 1 {
+						tabs := ui.TabsBase(a.referenceTag)
+						tabs.List.Style(referenceTagList).Children(func() {
+							for i, sec := range a.referenceSections {
+								i, sec := i, sec
+								label := "References"
+								if sec.Kind == "implements" {
+									label = "Implements"
+								}
+								// Lines between tags belong to the tag after, and the last
+								// tag ends the row with a line on its right.
+								right := float32(0)
+								if i == len(a.referenceSections)-1 {
+									right = 1
+								}
+								left := float32(0)
+								if i > 0 {
+									left = 1
+								}
+								el := tabs.Tab().Style(referenceTag, s.BorderWidth(0, right, 0, left)).Label(label).Tooltip(label)
+								el.Children(func() {
+									ui.Row().Style(s.Of(referenceTagFace, s.When(func() bool { return a.referenceTag.Get() == i }, s.BorderColor(s.Palette.Accent)))).Children(func() {
+										ui.Text(label).Style(referenceTagText)
+									})
+								})
+							}
+						})
+					} else {
+						ui.Text("Callers by file").Style(small, s.MaxLines(1), s.Padding(2, 8))
+					}
+					ui.Text(a.referenceSummary).Style(small, s.MaxLines(1), s.Padding(2, 10))
+					ui.Show(func() bool { return len(a.referenceRoots.Get()) == 0 }, func() {
+						message := "No references found"
+						if a.referenceActive >= 0 && a.referenceActive < len(a.referenceSections) &&
+							a.referenceSections[a.referenceActive].Kind == "implements" {
+							message = "No implementations found"
+						}
+						ui.Text(message).Style(referenceEmpty)
+					})
 					ui.Tree(a.referenceRoots,
 						func(n *referenceNode) string { return n.Key },
 						func(n *referenceNode) []*referenceNode {
@@ -466,12 +621,17 @@ func (a *app) editorReferencesLayer(key paneKey) {
 							}
 						}).
 						Style(referenceList).
-						Label("Callers by file")
+						Label("References by file")
 				})
 			}).Reset(62).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0))
 			a.layerResizeHandle(a.referenceHeight, "Resize references")
 		})
 		ui.Watch(func() string { return a.referenceSel.Get() }, func(key, _ string) { a.setReferencePreview(key) })
+		ui.Watch(func() int { return a.referenceTag.Get() }, func(i, _ int) {
+			if i != a.referenceActive {
+				a.selectReferenceSection(i)
+			}
+		})
 		ui.Watch(func() uint64 {
 			if st := a.referencePreview.Get(); st != nil {
 				return st.Version()

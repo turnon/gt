@@ -201,6 +201,11 @@ type LSPReferencesResult struct {
 	Locations []lsp.Location       `json:"locations"`
 	Encoding  lsp.PositionEncoding `json:"encoding"`
 }
+type LSPImplementationsResult struct {
+	Locations []lsp.Location       `json:"locations"`
+	Encoding  lsp.PositionEncoding `json:"encoding"`
+	Supported bool                 `json:"supported"`
+}
 type remoteDiagnostic struct {
 	Start    int                    `json:"start"`
 	End      int                    `json:"end"`

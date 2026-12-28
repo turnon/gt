@@ -123,6 +123,14 @@ func TestClientDocumentRequests(t *testing.T) {
 		t.Fatalf("references with declaration = %+v", decls)
 	}
 
+	impls, err := c.Implementation(ctx, path, strings.Index(text, "bad"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(impls) != 1 || impls[0].URI != PathToURI(path) || impls[0].Range.Start.Line != 3 {
+		t.Fatalf("implementations = %+v", impls)
+	}
+
 	next := "package main\n\nfunc main() { }\n"
 	if err := c.Sync(path, next, 8); err != nil {
 		t.Fatal(err)
@@ -154,7 +162,8 @@ func TestClientInitializationAndShutdown(t *testing.T) {
 	if c.Encoding() != UTF16 {
 		t.Errorf("encoding = %s", c.Encoding())
 	}
-	if !c.Capabilities().HasCompletion() || !c.Capabilities().HasHover() || !c.Capabilities().HasDefinition() {
+	if !c.Capabilities().HasCompletion() || !c.Capabilities().HasHover() || !c.Capabilities().HasDefinition() ||
+		!c.Capabilities().HasReferences() || !c.Capabilities().HasImplementation() {
 		t.Errorf("capabilities = %+v", c.Capabilities())
 	}
 	if c.Capabilities().TextDocumentSync.Change != SyncIncremental {

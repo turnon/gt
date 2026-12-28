@@ -676,10 +676,7 @@ func (m *languageServers) definition(f *editorTab, key editorKey, offset int) {
 				return
 			}
 			if res.Self {
-				refs, err := rc.LSPReferences(session, path, offset)
-				if err == nil {
-					m.finishReferences(f, key, refs.Locations, refs.Encoding, gen)
-				}
+				m.remoteReferencesWith(rc, session, f, key, path, offset, gen)
 				return
 			}
 			loc := res.Locations[0]
@@ -728,11 +725,7 @@ func (m *languageServers) references(f *editorTab, key editorKey, offset int) {
 	path := f.Path
 	if s.remote != nil {
 		s.remote.Enqueue(func(rc *remote.Client, session string) {
-			refs, err := rc.LSPReferences(session, path, offset)
-			if err != nil {
-				return
-			}
-			m.finishReferences(f, key, refs.Locations, refs.Encoding, gen)
+			m.remoteReferencesWith(rc, session, f, key, path, offset, gen)
 		})
 		return
 	}
@@ -741,45 +734,78 @@ func (m *languageServers) references(f *editorTab, key editorKey, offset int) {
 	})
 }
 
-// referencesWith asks a server for references on its queue, reads the
-// referenced files off the main thread, and shows them unless a newer
-// lookup has since started.
+// languageHasImplementations reports whether references lookups also ask
+// for implementations: Go interfaces and Java types and methods.
+func languageHasImplementations(path string) bool {
+	language, _ := lsp.LanguageIDForPath(path)
+	return language == "go" || language == "java"
+}
+
+// remoteReferencesWith asks the server for references and, for Go and Java
+// when the server supports them, implementations.
+func (m *languageServers) remoteReferencesWith(rc *remote.Client, session string, f *editorTab, key editorKey, path string, offset, gen int) {
+	refs, refErr := rc.LSPReferences(session, path, offset)
+	enc := refs.Encoding
+	var impls []lsp.Location
+	showImpl := false
+	if languageHasImplementations(path) {
+		res, err := rc.LSPImplementations(session, path, offset)
+		if err == nil && res.Supported {
+			showImpl = true
+			impls = res.Locations
+			if enc == "" {
+				enc = res.Encoding
+			}
+		}
+	}
+	if refErr != nil {
+		if len(impls) == 0 {
+			return
+		}
+		refs.Locations = nil
+	}
+	m.showReferenceLookup(f, key, refs.Locations, impls, showImpl, enc, gen)
+}
+
+// referencesWith asks a server for references on its queue, and for Go and
+// Java implementations beside them, reads the referenced files off the main
+// thread, and shows them unless a newer lookup has since started.
 func (m *languageServers) referencesWith(c *lsp.Client, f *editorTab, key editorKey, path string, offset int, enc lsp.PositionEncoding, gen int) {
 	// jdtls builds its search index on the first cross-file reference query,
 	// which can take longer than a minute on a large project.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
 	locs, err := c.References(ctx, path, offset, false)
+	cancel()
+	var impls []lsp.Location
+	showImpl := false
+	if languageHasImplementations(path) && c.Capabilities().HasImplementation() {
+		ictx, icancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		found, ierr := c.Implementation(ictx, path, offset)
+		icancel()
+		if ierr == nil {
+			showImpl = true
+			impls = found
+		}
+	}
 	if err != nil {
-		return
-	}
-	if len(locs) == 0 {
-		m.app.post(func() {
-			if gen != m.app.referenceGen {
-				return
-			}
-			m.app.toast("No references found")
-		})
-		return
-	}
-	locs = aliasLocations(f.Root, locs)
-	res := buildReferencesWith(f.Root, locs, enc, m.app.backend.ReadReferenceFile)
-	m.app.post(func() {
-		if gen != m.app.referenceGen {
+		if len(impls) == 0 {
 			return
 		}
-		p := m.app.editors.pane(key)
-		if p == nil || p.activeTab() != f {
-			return
-		}
-		m.app.showReferences(key, f, res)
-	})
+		locs = nil
+	}
+	m.showReferenceLookup(f, key, locs, impls, showImpl, enc, gen)
 }
 
 // finishReferences shows a references lookup's result, reading the files it
 // names through the app's backend.
 func (m *languageServers) finishReferences(f *editorTab, key editorKey, locs []lsp.Location, enc lsp.PositionEncoding, gen int) {
-	if len(locs) == 0 {
+	m.showReferenceLookup(f, key, locs, nil, false, enc, gen)
+}
+
+// showReferenceLookup builds the references section and, when asked, the
+// implementations section, and publishes them for the layer.
+func (m *languageServers) showReferenceLookup(f *editorTab, key editorKey, refs, impls []lsp.Location, showImpl bool, enc lsp.PositionEncoding, gen int) {
+	if len(refs) == 0 && len(impls) == 0 {
 		m.app.post(func() {
 			if gen != m.app.referenceGen {
 				return
@@ -788,8 +814,14 @@ func (m *languageServers) finishReferences(f *editorTab, key editorKey, locs []l
 		})
 		return
 	}
-	locs = aliasLocations(f.Root, locs)
-	res := buildReferencesWith(f.Root, locs, enc, m.app.backend.ReadReferenceFile)
+	refs = aliasLocations(f.Root, refs)
+	impls = aliasLocations(f.Root, impls)
+	var res *referenceResult
+	if showImpl {
+		res = buildReferencesAndImplementationsWith(f.Root, refs, impls, enc, m.app.backend.ReadReferenceFile)
+	} else {
+		res = buildReferencesWith(f.Root, refs, enc, m.app.backend.ReadReferenceFile)
+	}
 	m.app.post(func() {
 		if gen != m.app.referenceGen {
 			return

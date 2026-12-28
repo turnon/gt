@@ -300,7 +300,10 @@ a Windows server reports them as unsupported.
   file with the caller selected, flush against the tree and split by a
   divider the user can drag. Choosing another caller previews it;
   double-clicking the preview editor or a caller line closes the layer and
-  jumps there, keeping unsaved preview edits as open tags. Escape or `×`
+  jumps there, keeping unsaved preview edits as open tags. For Go and Java,
+  the layer also asks the server for implementations and shows them beside
+  the references under **References** and **Implements** tags, each grouped
+  by file with its own summary and preview. Escape or `×`
   closes the layer, as does switching files. Go files use `gopls`, one server per
   Go module, started when the first file of the module opens; `GT_GOPLS`
   names another executable. Python files use `ty server`, one server per

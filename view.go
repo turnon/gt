@@ -112,6 +112,11 @@ var (
 	layerResizeGrip      = s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(6), s.Cursor(s.CursorResizeNS), s.ZIndex(1))
 	referencePane        = s.Of(s.Direction(s.Vertical), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(0), s.Background(s.Palette.Background), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
 	referenceList        = s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(1))
+	referenceTagList     = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Justify(s.Start), s.Gap(0), s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
+	referenceTag         = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)), s.Checked(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text)))
+	referenceTagFace     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Padding(4, 10), s.BorderWidth(2, 0, 0, 0), s.BorderColor(s.Transparent))
+	referenceTagText     = s.Of(s.FontSize(12), s.MaxLines(1))
+	referenceEmpty       = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Padding(8, 10))
 )
 
 // The diff layer shows ten lines of its text at most, centered in its

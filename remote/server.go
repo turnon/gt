@@ -445,6 +445,12 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return s.lspReferences(p)
+	case "lsp_implementations":
+		var p lspPositionParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return s.lspImplementations(p)
 	case "lsp_close":
 		var p lspSessionParams
 		if err := decodeParams(raw, &p); err != nil {
@@ -887,6 +893,23 @@ func (s *serverSession) lspReferences(p lspPositionParams) (any, error) {
 		return nil, err
 	}
 	return LSPReferencesResult{Locations: locs, Encoding: c.Encoding()}, nil
+}
+
+func (s *serverSession) lspImplementations(p lspPositionParams) (any, error) {
+	c, err := s.lspClient(p.Session)
+	if err != nil {
+		return nil, err
+	}
+	if !c.Capabilities().HasImplementation() {
+		return LSPImplementationsResult{Encoding: c.Encoding()}, nil
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 2*time.Minute)
+	defer cancel()
+	locs, err := c.Implementation(ctx, p.Path, p.Offset)
+	if err != nil {
+		return nil, err
+	}
+	return LSPImplementationsResult{Locations: locs, Encoding: c.Encoding(), Supported: true}, nil
 }
 
 // --- terminals --------------------------------------------------------------

@@ -529,3 +529,154 @@ func TestReferencesPreviewOfOpenFileDoesNotShareState(t *testing.T) {
 		t.Error("the edited open editor is not marked modified")
 	}
 }
+
+func TestBuildReferencesIncludesImplementations(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.go")
+	b := filepath.Join(dir, "b.go")
+	c := filepath.Join(dir, "c.go")
+	files := map[string]string{
+		a: "package x\n\ntype Doer interface {\n\tDo()\n}\n",
+		b: "package x\n\nfunc use(d Doer) {\n\td.Do()\n}\n",
+		c: "package x\n\ntype Impl struct{}\n\nfunc (Impl) Do() {}\n",
+	}
+	for path, text := range files {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refs := []lsp.Location{{
+		URI:   lsp.PathToURI(b),
+		Range: lsp.Range{Start: lsp.Position{Line: 3, Character: 3}, End: lsp.Position{Line: 3, Character: 8}},
+	}}
+	impls := []lsp.Location{{
+		URI:   lsp.PathToURI(c),
+		Range: lsp.Range{Start: lsp.Position{Line: 4, Character: 12}, End: lsp.Position{Line: 4, Character: 14}},
+	}}
+	readFile := func(path string) (string, bool) {
+		text, ok := files[path]
+		return text, ok
+	}
+	res := buildReferencesAndImplementationsWith(dir, refs, impls, lsp.UTF8, readFile)
+	if got, want := res.Summary, "1 reference in 1 file"; got != want {
+		t.Errorf("references summary = %q, want %q", got, want)
+	}
+	if res.Implements == nil {
+		t.Fatal("no implementations section")
+	}
+	if got, want := res.Implements.Kind, "implements"; got != want {
+		t.Errorf("implementations kind = %q, want %q", got, want)
+	}
+	if got, want := res.Implements.Summary, "1 implementation in 1 file"; got != want {
+		t.Errorf("implementations summary = %q, want %q", got, want)
+	}
+	if len(res.Implements.Roots) != 1 || len(res.Implements.Roots[0].Children) != 1 {
+		t.Fatalf("implementations roots = %+v", res.Implements.Roots)
+	}
+	if got := res.Implements.Roots[0].Children[0].Hit.Text; got != "func (Impl) Do() {}" {
+		t.Errorf("implementation snippet = %q", got)
+	}
+	if _, ok := res.Texts[c]; !ok {
+		t.Error("c.go's text was not read for the preview")
+	}
+}
+
+func TestReferencesLayerShowsImplementsTag(t *testing.T) {
+	dir := t.TempDir()
+	aPath := filepath.Join(dir, "a.go")
+	bPath := filepath.Join(dir, "b.go")
+	cPath := filepath.Join(dir, "c.go")
+	files := map[string]string{
+		aPath: "package x\n\ntype Doer interface {\n\tDo()\n}\n",
+		bPath: "package x\n\nfunc use(d Doer) {\n\td.Do()\n\td.Do()\n}\n",
+		cPath: "package x\n\ntype Impl struct{}\n\nfunc (Impl) Do() {}\n",
+	}
+	for path, text := range files {
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := newTestApp()
+	app.setConfig(workspaceConfig{
+		Active: []string{dir},
+		Workspaces: []workspace{{
+			ID: dir,
+			Layout: &layoutNode{Direction: "horizontal", Children: []layoutNode{
+				{Type: paneTree},
+				{Type: paneEditor},
+			}},
+		}},
+	})
+	tt := ui.NewTester(app.view, 980, 760)
+	tt.Frame()
+	app.openEditorFile(aPath)
+	waitForAccessText(t, tt, "type Doer interface")
+	tab := app.activeEditorTab()
+	key, ok := app.fileEditorKey()
+	if !ok || tab == nil {
+		t.Fatal("a.go did not open")
+	}
+	refs := []lsp.Location{
+		{URI: lsp.PathToURI(bPath), Range: lsp.Range{Start: lsp.Position{Line: 3, Character: 3}, End: lsp.Position{Line: 3, Character: 8}}},
+		{URI: lsp.PathToURI(bPath), Range: lsp.Range{Start: lsp.Position{Line: 4, Character: 3}, End: lsp.Position{Line: 4, Character: 8}}},
+	}
+	impls := []lsp.Location{{
+		URI:   lsp.PathToURI(cPath),
+		Range: lsp.Range{Start: lsp.Position{Line: 4, Character: 12}, End: lsp.Position{Line: 4, Character: 14}},
+	}}
+	readFile := func(path string) (string, bool) {
+		text, ok := files[path]
+		return text, ok
+	}
+	res := buildReferencesAndImplementationsWith(dir, refs, impls, lsp.UTF8, readFile)
+	app.showReferences(key, tab, res)
+	tt.Frame()
+	tt.Frame()
+
+	if !tt.HasExactText("Usages") || !tt.HasExactText("References") || !tt.HasExactText("Implements") {
+		t.Fatalf("tags missing: %q", tt.Texts())
+	}
+	if !tt.HasText("2 references in 1 file") {
+		t.Fatalf("references summary missing: %q", tt.Texts())
+	}
+	if !tt.HasText("4  d.Do()") || tt.HasText("5  func (Impl) Do() {}") {
+		t.Fatalf("references tree wrong: %q", tt.Texts())
+	}
+
+	if err := tt.Click("Implements"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if app.referenceActive != 1 {
+		t.Fatalf("active tag = %d, want implements", app.referenceActive)
+	}
+	if !tt.HasText("1 implementation in 1 file") {
+		t.Fatalf("implementations summary missing: %q", tt.Texts())
+	}
+	if !tt.HasText("5  func (Impl) Do() {}") {
+		t.Fatalf("implementations tree missing: %q", tt.Texts())
+	}
+	if got := app.referencePreviewLabel.Peek(); got != "c.go:5" {
+		t.Errorf("preview label = %q, want c.go:5", got)
+	}
+	preview := app.referencePreview.Get()
+	if preview == nil {
+		t.Fatal("no implementation preview")
+	}
+	if got := preview.SelectedText(); got != "Do" {
+		t.Errorf("preview selection = %q, want Do", got)
+	}
+
+	if err := tt.Click("References"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if app.referenceActive != 0 {
+		t.Fatalf("active tag = %d, want references", app.referenceActive)
+	}
+	if !tt.HasText("2 references in 1 file") {
+		t.Fatalf("references summary did not return: %q", tt.Texts())
+	}
+}

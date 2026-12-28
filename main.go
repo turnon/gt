@@ -224,11 +224,13 @@ type app struct {
 
 	// referenceOpen shows the references layer over the editor pane
 	// referenceKey names, for the file referenceSource: referenceRoots is
-	// the callers grouped by file, referenceSel the selected caller,
+	// the active tag's hits grouped by file, referenceSel the selected hit,
 	// referenceExpanded the files open in its tree, referencePreview the
-	// read-only editor of the selected caller, and referenceSummary and
-	// referencePreviewLabel the texts its header shows. referenceGen tells
-	// a newer lookup from one that finished after it.
+	// read-only editor of the selected hit, and referenceSummary and
+	// referencePreviewLabel the texts its header shows. referenceSections
+	// are the tags, references and implements, with referenceTag the one
+	// chosen. referenceGen tells a newer lookup from one that finished
+	// after it.
 	referenceOpen         *ui.Signal[bool]
 	referenceKey          *ui.Signal[editorKey]
 	referenceSource       *ui.Signal[*editorTab]
@@ -245,6 +247,9 @@ type app struct {
 	referenceHits         map[string]*referenceHit
 	referenceFiles        map[string]string
 	referencePreviewKey   string
+	referenceSections     []*referenceSection
+	referenceTag          *ui.Signal[int]
+	referenceActive       int
 	referenceSplit        *ui.Signal[float32]
 	referenceHeight       *ui.Signal[float32]
 	referenceGen          int
@@ -336,6 +341,8 @@ func newApp(cfg config) *app {
 		referenceInitial:      map[string]uint64{},
 		referenceSummary:      ui.NewSignal(""),
 		referencePreviewLabel: ui.NewSignal(""),
+		referenceSections:     nil,
+		referenceTag:          ui.NewSignal(0),
 		referenceSplit:        ui.NewSignal(float32(62)),
 		referenceHeight:       ui.NewSignal(float32(diffPeekHeight)),
 		workspaceRoots:        ui.NewSignalFunc[[]*fileNode](nil, nil),

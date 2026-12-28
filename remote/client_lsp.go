@@ -65,6 +65,14 @@ func (rc *Client) LSPReferences(session, path string, offset int) (LSPReferences
 	return res, err
 }
 
+func (rc *Client) LSPImplementations(session, path string, offset int) (LSPImplementationsResult, error) {
+	var res LSPImplementationsResult
+	err := rc.conn.call("lsp_implementations", lspPositionParams{
+		Session: session, Path: path, Offset: offset,
+	}, &res)
+	return res, err
+}
+
 func (rc *Client) LSPWatchedFiles(session string, changes []LSPFileChange) error {
 	return rc.conn.call("lsp_watched_files", lspWatchedFilesParams{Session: session, Changes: changes}, nil)
 }

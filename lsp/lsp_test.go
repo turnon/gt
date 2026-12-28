@@ -146,10 +146,11 @@ func serveFake() {
 						"change":    2,
 						"save":      map[string]any{"includeText": true},
 					},
-					"completionProvider": map[string]any{"triggerCharacters": []string{"."}},
-					"hoverProvider":      true,
-					"definitionProvider": true,
-					"referencesProvider": true,
+					"completionProvider":     map[string]any{"triggerCharacters": []string{"."}},
+					"hoverProvider":          true,
+					"definitionProvider":     true,
+					"implementationProvider": true,
+					"referencesProvider":     true,
 				},
 				"serverInfo": map[string]any{"name": "fake", "version": "1"},
 			})
@@ -219,6 +220,16 @@ func serveFake() {
 				Range: Range{
 					Start: Position{Line: line, Character: start},
 					End:   Position{Line: line, Character: start + 3},
+				},
+			}})
+		case "textDocument/implementation":
+			var p ImplementationParams
+			_ = json.Unmarshal(m.Params, &p)
+			fakeReply(m.ID, []Location{{
+				URI: p.TextDocument.URI,
+				Range: Range{
+					Start: Position{Line: 3, Character: 4},
+					End:   Position{Line: 3, Character: 7},
 				},
 			}})
 		default:

@@ -574,6 +574,24 @@ func (c *Client) References(ctx context.Context, path string, offset int, includ
 	return decodeLocations(raw)
 }
 
+// Implementation are the locations the symbol at a byte offset of an open
+// document is implemented at.
+func (c *Client) Implementation(ctx context.Context, path string, offset int) ([]Location, error) {
+	doc, ok := c.Document(path)
+	if !ok {
+		return nil, ErrDocumentNotOpen
+	}
+	params := ImplementationParams{
+		TextDocument: TextDocumentIdentifier{URI: doc.URI},
+		Position:     doc.Position(offset),
+	}
+	var raw json.RawMessage
+	if err := c.conn.Request(ctx, "textDocument/implementation", params, &raw); err != nil {
+		return nil, err
+	}
+	return decodeLocations(raw)
+}
+
 // DidChangeWatchedFiles tells the server which files changed on disk, as
 // the workspace watcher saw them, for files not open with the client.
 func (c *Client) DidChangeWatchedFiles(changes []FileEvent) error {
