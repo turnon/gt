@@ -38,6 +38,13 @@ type treePane struct {
 	gen          int
 	searchCancel context.CancelFunc
 
+	// reveal is the file the pane's tree should scroll to show, numbered so
+	// the same file can be revealed again; revealDone is the request its
+	// scroll already served.
+	reveal     *ui.Signal[treeReveal]
+	revealSeq  uint64
+	revealDone uint64
+
 	listQuery *ui.Signal[string]
 	listRegex *ui.Signal[bool]
 	files     *ui.Signal[[]search.File]
@@ -65,6 +72,7 @@ func (a *app) treeStateAt(key paneKey) *treePane {
 		matchCase:   ui.NewSignal(false),
 		regex:       ui.NewSignal(false),
 		collapsed:   ui.NewSet[string](),
+		reveal:      ui.NewSignal(treeReveal{}),
 		listQuery:   ui.NewSignal(""),
 		listRegex:   ui.NewSignal(false),
 		files:       ui.NewSignalFunc[[]search.File](nil, nil),
@@ -149,7 +157,7 @@ func (a *app) activeTreeRootPaths() []string {
 func (a *app) treePaneBody(key paneKey) {
 	st := a.treeStateAt(key)
 	ui.Show(func() bool { return st.mode.Get() == treeModeFiles }, func() {
-		a.workspaceTree()
+		a.workspaceTree(key)
 	}, func() {
 		ui.Show(func() bool { return st.mode.Get() == treeModeList }, func() {
 			a.treeListBody(key, st)
@@ -177,7 +185,11 @@ func (a *app) treeListBody(key paneKey, st *treePane) {
 	}, func(x, y treeFileFilter) bool {
 		return x.err == y.err && slices.Equal(x.files, y.files)
 	})
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(6), s.Padding(6, 8)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(6), s.Padding(6, 8)).OnHover(func(in bool) {
+		if in {
+			a.touchTree(key)
+		}
+	}).Children(func() {
 		field := ui.TextInput(st.listQuery).Search()
 		field.Label("Search files")
 		field.Placeholder("Search files by name")
@@ -347,7 +359,11 @@ func (a *app) treeSearchBody(key paneKey, st *treePane) {
 	}, func(string, string) {
 		a.runTreeSearch(st)
 	})
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(6), s.Padding(6, 8)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(6), s.Padding(6, 8)).OnHover(func(in bool) {
+		if in {
+			a.touchTree(key)
+		}
+	}).Children(func() {
 		queryField := ui.TextInput(st.query).Search()
 		queryField.Label("Search")
 		queryField.Placeholder("Search")

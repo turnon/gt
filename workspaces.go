@@ -92,6 +92,9 @@ type fileNode struct {
 	kids    *ui.Signal[[]*fileNode]
 	loaded  bool
 	loading bool
+	// onLoaded runs on the main thread once the folder's children arrived,
+	// for a reveal that has to walk down through folders not listed yet.
+	onLoaded []func()
 }
 
 // noKids is what an unloaded folder's children are: non-nil, so the tree
@@ -235,6 +238,11 @@ func (a *app) refreshDir(n *fileNode) {
 			n.kids.Set(kids)
 			if err != nil {
 				a.toast(fmt.Sprintf("Cannot read %s: %v", dir, err))
+			}
+			callbacks := n.onLoaded
+			n.onLoaded = nil
+			for _, fn := range callbacks {
+				fn()
 			}
 		})
 	}()

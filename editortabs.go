@@ -65,6 +65,14 @@ func (a *app) watchSelectedFile() {
 		if path == prev || path == "" {
 			return
 		}
+		// A reveal made for an editor tag chose its row: the tag is open
+		// already, so it must not be opened again, possibly through another
+		// path spelling as a symlink is.
+		if a.skipTreeSelOpen == path {
+			a.skipTreeSelOpen = ""
+			return
+		}
+		a.skipTreeSelOpen = ""
 		// A folder opens in the tree, not in the editor.
 		if info, err := a.backend.Stat(path); err == nil && info.Dir {
 			return

@@ -241,7 +241,11 @@ func (a *app) treeTags(key paneKey) {
 		{"Search and replace", searchIcon},
 	}
 	tabs := ui.TabsBase(st.mode)
-	tabs.List.Style(treeTagList).Children(func() {
+	tabs.List.Style(treeTagList).OnHover(func(in bool) {
+		if in {
+			a.touchTree(key)
+		}
+	}).Children(func() {
 		for i, item := range items {
 			i, item := i, item
 			el := tabs.Tab().Style(treeTag).Label(item.label).Tooltip(item.label)
@@ -332,6 +336,17 @@ func revealActiveTag(el ui.Element, key string, active func() bool, act *tagActi
 func (a *app) editorTags(key paneKey) {
 	ek := a.editorKeyAt(key)
 	p := a.editors.paneAt(ek)
+	ui.Watch(func() string {
+		if tab := p.activeTab(); tab != nil {
+			return tab.Path
+		}
+		return ""
+	}, func(path, prev string) {
+		if path == "" || path == prev {
+			return
+		}
+		a.revealEditorTag(ek, path)
+	})
 	tabs := ui.TabsBase(p.Active)
 	tabs.List.Style(editorTagList).KeepScrollbars(true).TrackScroll(p.TagScroll).
 		ScrollbarStyle(ui.ScrollbarStyle{TrackWidth: 4, ThumbWidth: 4, MinLength: 24}).
@@ -365,6 +380,9 @@ func (a *app) editorTags(key paneKey) {
 						a.recordEditorNavigation(ek)
 					}
 					a.editors.remember(ek)
+					if p.activeTab() == f {
+						a.revealEditorTag(ek, f.Path)
+					}
 				}
 			})
 			el.Children(func() {
@@ -483,13 +501,14 @@ func (a *app) activeTreeItems() []*fileNode {
 
 // workspaceTree is the tree pane's file tree: the active tab's workspace
 // contents, its folders opening to the files inside.
-func (a *app) workspaceTree() {
+func (a *app) workspaceTree(key paneKey) {
 	roots := ui.NewMemoFunc(a.activeTreeRoots, func(x, y []*fileNode) bool {
 		return slices.Equal(x, y)
 	})
 	items := ui.NewMemoFunc(a.activeTreeItems, func(x, y []*fileNode) bool {
 		return slices.Equal(x, y)
 	})
+	st := a.treeStateAt(key)
 	ui.Show(func() bool { return len(roots.Get()) == 0 }, func() {
 		ui.Column().Style(s.Gap(2), s.Padding(6, 10)).Children(func() {
 			ui.Text("No workspaces").Style(emptyHead)
@@ -503,7 +522,7 @@ func (a *app) workspaceTree() {
 				a.loadDir(root)
 			}
 		})
-		ui.Tree(items, func(n *fileNode) string { return n.Path }, func(n *fileNode) []*fileNode {
+		tree := ui.Tree(items, func(n *fileNode) string { return n.Path }, func(n *fileNode) []*fileNode {
 			return n.children()
 		}, func(n *fileNode, r ui.TreeRow) {
 			a.workspaceRow(n, r)
@@ -511,6 +530,29 @@ func (a *app) workspaceTree() {
 			RowLabel(func(n *fileNode) string { return n.Name }).
 			Label("Workspaces").Style(workspaceList).
 			SelectionColor(s.Palette.SurfacePressed)
+		tree.OnHover(func(in bool) {
+			if in {
+				a.touchTree(key)
+			}
+		})
+		tree.OnFocus(func(on bool) {
+			if on {
+				a.touchTree(key)
+			}
+		})
+		ui.Watch(func() treeRevealRow {
+			req := st.reveal.Get()
+			if req.Path == "" {
+				return treeRevealRow{}
+			}
+			return treeRevealRow{Seq: req.Seq, Index: treeRowIndex(items.Get(), a.filesExpanded, req.Path)}
+		}, func(cur, _ treeRevealRow) {
+			if cur.Seq == 0 || cur.Index < 0 || st.revealDone == cur.Seq {
+				return
+			}
+			tree.ScrollTo(cur.Index, 0)
+			st.revealDone = cur.Seq
+		})
 	})
 }
 

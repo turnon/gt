@@ -114,7 +114,14 @@ type app struct {
 	workspaceRoots *ui.Signal[[]*fileNode]
 	filesExpanded  *ui.Set[string]
 	fileSel        *ui.Signal[string]
-	workspaceErr   string
+	// lastTree is the tree pane each workspace touched last, by layout cell
+	// id: a workspace may have more than one tree, and an editor tag reveals
+	// its file in that one.
+	lastTree map[string]string
+	// skipTreeSelOpen is a selection reveal made for an editor tag, which
+	// the selection watcher must not open again.
+	skipTreeSelOpen string
+	workspaceErr    string
 
 	// openedEntries is what opened.json held at startup, keyed by sub-window
 	// id, kept while new tabs restore their panes from it. openedRestoring
@@ -349,6 +356,7 @@ func newApp(cfg config) *app {
 		workspaceRoots:        ui.NewSignalFunc[[]*fileNode](nil, nil),
 		filesExpanded:         ui.NewSet[string](),
 		fileSel:               ui.NewSignal(""),
+		lastTree:              map[string]string{},
 		gitStatus:             ui.NewSignalFunc[map[string]git.Change](map[string]git.Change{}, nil),
 		watches:               map[string]*workspaceWatch{},
 		pending:               ui.NewSignal[*uiAsk](nil),
@@ -713,6 +721,9 @@ func (a *app) onPaneClosed(key paneKey, workspace string) {
 		if k.Cell == key.Cell && a.PaneWorkspace(k) == workspace {
 			delete(a.treePanes, k)
 		}
+	}
+	if a.lastTree[workspace] == key.Cell {
+		delete(a.lastTree, workspace)
 	}
 }
 
