@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
+	layout "github.com/turnon/layout/lib"
 )
 
 // openedConfig is ~/.gt97/opened.json: the state of what is open in each

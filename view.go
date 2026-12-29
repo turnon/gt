@@ -9,8 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
-	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
+	layout "github.com/turnon/layout/lib"
 )
 
 // closeIcon is the cross that closes a tag, as the single image view's

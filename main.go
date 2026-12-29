@@ -19,9 +19,9 @@ import (
 	"github.com/turnon/editor/lib/backend"
 	"github.com/turnon/editor/lib/shellenv"
 	"github.com/turnon/editor/lib/tree"
-	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
 	"github.com/turnon/gt/remote"
+	layout "github.com/turnon/layout/lib"
 )
 
 // config is everything the command line decides.

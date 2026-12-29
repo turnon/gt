@@ -20,9 +20,9 @@ import (
 	"github.com/turnon/editor/lib/backend"
 	"github.com/turnon/editor/lib/git"
 	"github.com/turnon/editor/lib/lsp"
-	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
 	"github.com/turnon/gt/pty"
+	layout "github.com/turnon/layout/lib"
 
 	"github.com/turnon/editor/lib/search"
 	"github.com/turnon/editor/lib/shellenv"

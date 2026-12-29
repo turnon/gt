@@ -10,7 +10,7 @@ import (
 	"github.com/turnon/editor/lib/backend"
 	"github.com/turnon/editor/lib/search"
 	"github.com/turnon/editor/lib/tree"
-	"github.com/turnon/gt/layout"
+	layout "github.com/turnon/layout/lib"
 )
 
 // The tree pane's view modes, matching the tree package's modes.

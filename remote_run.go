@@ -12,8 +12,8 @@ import (
 
 	"github.com/egoist/mygo/plugins/terminal"
 
-	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/remote"
+	layout "github.com/turnon/layout/lib"
 )
 
 // runServer starts gt as a headless remote server: it opens no window and

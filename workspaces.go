@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/turnon/editor/lib/tree"
-	"github.com/turnon/gt/layout"
+	layout "github.com/turnon/layout/lib"
 )
 
 // gtConfigPath is ~/.gt97/layout.json, the file that lists the folders gt

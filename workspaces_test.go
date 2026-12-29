@@ -12,7 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	gtlayout "github.com/turnon/gt/layout"
+	gtlayout "github.com/turnon/layout/lib"
 
 	"github.com/turnon/gt/pi"
 )
