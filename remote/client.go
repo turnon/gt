@@ -14,12 +14,12 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
-	"github.com/turnon/gt/backend"
-	"github.com/turnon/gt/git"
-	"github.com/turnon/gt/lsp"
+	"github.com/turnon/editor/lib/backend"
+	"github.com/turnon/editor/lib/git"
+	"github.com/turnon/editor/lib/lsp"
 	"github.com/turnon/gt/pi"
 
-	"github.com/turnon/gt/search"
+	"github.com/turnon/editor/lib/search"
 )
 
 // Client is a window's connection to a server. It implements backend by

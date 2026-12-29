@@ -55,7 +55,7 @@ func TestRobotPageListsSessionsAndTalksSyncedWithConversation(t *testing.T) {
 			t.Fatalf("robot page missing %q in %q", want, tt.Texts())
 		}
 	}
-	if _, ok := tt.AccessByRole(ui.RoleGroup, paneTree); ok {
+	if _, ok := tt.AccessByRole(ui.RoleGroup, paneEditor); ok {
 		t.Fatal("the layout is still shown on the robot page")
 	}
 

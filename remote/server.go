@@ -17,15 +17,15 @@ import (
 	"golang.org/x/net/websocket"
 
 	"github.com/egoist/mygo"
-	"github.com/turnon/gt/backend"
-	"github.com/turnon/gt/git"
+	"github.com/turnon/editor/lib/backend"
+	"github.com/turnon/editor/lib/git"
 	"github.com/turnon/gt/layout"
-	"github.com/turnon/gt/lsp"
+	"github.com/turnon/editor/lib/lsp"
 	"github.com/turnon/gt/pi"
 	"github.com/turnon/gt/pty"
 
-	"github.com/turnon/gt/search"
-	"github.com/turnon/gt/shellenv"
+	"github.com/turnon/editor/lib/search"
+	"github.com/turnon/editor/lib/shellenv"
 )
 
 // Config is what gt's command line decides for a headless server.

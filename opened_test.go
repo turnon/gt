@@ -177,7 +177,7 @@ func TestOpenedRestoresEditorFilesAndLines(t *testing.T) {
 	for i := 0; i < 300; i++ {
 		tt.Frame()
 		tabs := a.editors.tags(editorKey{path: dir, cell: paneID})
-		if len(tabs) == 2 && tabs[0].loaded && tabs[1].loaded {
+		if len(tabs) == 2 && tabs[0].Loaded && tabs[1].Loaded {
 			break
 		}
 		time.Sleep(time.Millisecond)
@@ -186,7 +186,7 @@ func TestOpenedRestoresEditorFilesAndLines(t *testing.T) {
 	if len(tabs) != 2 || tabs[0].Path != path || tabs[1].Path != other {
 		t.Fatalf("restored editor tabs = %+v", tabs)
 	}
-	if !tabs[0].loaded || !tabs[1].loaded {
+	if !tabs[0].Loaded || !tabs[1].Loaded {
 		t.Fatal("restored files did not load")
 	}
 	if got := tabs[0].State.CursorPos().Line; got != 2 {

@@ -7,10 +7,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/turnon/gt/backend"
+	"github.com/turnon/editor/lib/backend"
+	"github.com/turnon/editor/lib/search"
+	"github.com/turnon/editor/lib/tree"
 	"github.com/turnon/gt/layout"
-	"github.com/turnon/gt/search"
-	"github.com/turnon/gt/tree"
 )
 
 // The tree pane's view modes, matching the tree package's modes.
@@ -48,10 +48,10 @@ var (
 	splitDown  = layout.SplitDown
 )
 
-// defaultLayout opens a tree beside the conversation.
+// defaultLayout opens an editor beside the conversation.
 func defaultLayout() *layout.Node {
 	return &layout.Node{ID: layout.NewUUID7(), Direction: "horizontal", Children: []layout.Node{
-		{ID: layout.NewUUID7(), Type: paneTree},
+		{ID: layout.NewUUID7(), Type: paneEditor},
 		{ID: layout.NewUUID7(), Type: paneConversation},
 	}}
 }
@@ -204,7 +204,8 @@ func (a *app) treePaneFor(workspace, lastCell string) (tree.Key, bool) {
 	if tabID == 0 {
 		return tree.Key{}, false
 	}
-	panes := layout.PanesOf(a.workspaceLayout(workspace), paneTree)
+	root := a.workspaceLayout(workspace)
+	panes := layout.PanesOf(root, paneEditor)
 	if len(panes) == 0 {
 		return tree.Key{}, false
 	}
@@ -224,29 +225,4 @@ func (a *app) treePaneFor(workspace, lastCell string) (tree.Key, bool) {
 		return tree.Key{}, false
 	}
 	return tree.Key{Tab: tabID, Cell: cell}, true
-}
-
-// appTreeState keeps the window's older test helper naming the tree pane's
-// mode and content search signals.
-type appTreeState struct {
-	mode        *ui.Signal[int]
-	query       *ui.Signal[string]
-	replacement *ui.Signal[string]
-	matchCase   *ui.Signal[bool]
-	search      *tree.SearchState
-}
-
-func (a *app) treeStateAt(key paneKey) appTreeState {
-	st := a.contentSearchView.Pane(treeKey(key))
-	return appTreeState{
-		mode:        a.treeModeAt(key),
-		query:       st.Query,
-		replacement: st.Replacement,
-		matchCase:   st.MatchCase,
-		search:      st,
-	}
-}
-
-func (a *app) runTreeSearch(st appTreeState) {
-	a.contentSearchView.RunSearchPane(st.search)
 }

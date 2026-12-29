@@ -7,7 +7,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/turnon/gt/layout"
@@ -216,65 +215,6 @@ func (a *app) view() {
 
 }
 
-// treeModeAt returns the tree pane's chosen view: the file tree, the file
-// list, or search and replace.
-func (a *app) treeModeAt(key paneKey) *ui.Signal[int] {
-	if mode := a.treeModes[key]; mode != nil {
-		return mode
-	}
-	mode := ui.NewSignal(0)
-	a.treeModes[key] = mode
-	return mode
-}
-
-// treePaneBody shows the file tree, the file list or search and replace, as
-// the pane's header tags choose.
-func (a *app) treePaneBody(key paneKey) {
-	mode := a.treeModeAt(key)
-	tk := treeKey(key)
-	ui.Show(func() bool { return mode.Get() == 0 }, func() {
-		a.treeView.Body(tk)
-	}, func() {
-		ui.Show(func() bool { return mode.Get() == 1 }, func() {
-			a.fileListView.Body(tk)
-		}, func() {
-			a.contentSearchView.Body(tk)
-		})
-	})
-}
-
-// treeTags is the tree pane's header: a tag for the file system tree, one
-// for the file list by name, and one for search and replace, each just an
-// icon. The header chrome stays in the window; the tree package draws only
-// the views.
-func (a *app) treeTags(key paneKey) {
-	mode := a.treeModeAt(key)
-	items := []struct {
-		label string
-		icon  *ui.SVG
-	}{
-		{"File system tree", fileTreeIcon},
-		{"File list", fileListIcon},
-		{"Search and replace", searchIcon},
-	}
-	tabs := ui.TabsBase(mode)
-	tabs.List.Style(treeTagList).OnHover(func(in bool) {
-		if in {
-			a.tree.Touch(treeKey(key))
-		}
-	}).Children(func() {
-		for i, item := range items {
-			i, item := i, item
-			el := tabs.Tab().Style(treeTag).Label(item.label).Tooltip(item.label)
-			el.Children(func() {
-				ui.Row().Style(s.Of(treeTagFace, s.When(func() bool { return mode.Get() == i }, s.BorderColor(s.Palette.Accent)))).Children(func() {
-					ui.Icon(item.icon).Style(s.Width(14), s.Height(14))
-				})
-			})
-		}
-	})
-}
-
 // conversationHeader is the header of a conversation pane: the plus that
 // picks sessions, the tags of the sessions picked, and its state. The session
 // menu opens below it, from the top of the sub-window.
@@ -354,7 +294,7 @@ func (a *app) editorTags(key paneKey) {
 	ek := a.editorKeyAt(key)
 	p := a.editors.paneAt(ek)
 	ui.Watch(func() string {
-		if tab := p.activeTab(); tab != nil {
+		if tab := p.ActiveTab(); tab != nil {
 			return tab.Path
 		}
 		return ""
@@ -393,11 +333,11 @@ func (a *app) editorTags(key paneKey) {
 			})
 			el.OnPress(func(down bool) {
 				if down {
-					if p.activeTab() != f {
+					if p.ActiveTab() != f {
 						a.recordEditorNavigation(ek)
 					}
 					a.editors.remember(ek)
-					if p.activeTab() == f {
+					if p.ActiveTab() == f {
 						a.tree.RevealIn(ek.path, f.Path)
 					}
 				}
@@ -405,7 +345,7 @@ func (a *app) editorTags(key paneKey) {
 			el.Children(func() {
 				// The accent runs along the top of the tag showing, over the
 				// face both its name and its cross sit on.
-				ui.Row().Style(s.Of(editorTagFace, s.When(func() bool { return p.activeTab() == f }, s.BorderColor(s.Palette.Accent)))).Children(func() {
+				ui.Row().Style(s.Of(editorTagFace, s.When(func() bool { return p.ActiveTab() == f }, s.BorderColor(s.Palette.Accent)))).Children(func() {
 					ui.Show(f.Modified, func() {
 						ui.Text("●").Label("Unsaved changes").Style(editorTagDirty)
 					})
@@ -423,64 +363,9 @@ func (a *app) editorTags(key paneKey) {
 						})
 				})
 			})
-			revealActiveTag(el, f.Path, func() bool { return p.activeTab() == f }, p.reveal)
+			p.RevealActiveTag(el, f.Path, func() bool { return p.ActiveTab() == f })
 		})
 	})
-}
-
-// editorBody shows the file the editor pane's chosen tag holds.
-func (a *app) editorBody(key paneKey) {
-	ek := a.editorKeyAt(key)
-	p := a.editors.paneAt(ek)
-	ui.Watch(func() int { return p.Active.Get() }, func(_, _ int) { a.saveOpened() })
-	body := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(6))
-	// A press anywhere in the pane, on its path, or on its empty state makes
-	// it the editor viewed last; the editor itself says so on its own presses.
-	body.OnPointer(func(ui.PointerEvent) { a.editors.remember(ek) })
-	body.Children(func() {
-		// The body follows the pane's chosen file here, not by the layout's
-		// Dynamic around the panes: that would remake the whole layout, the
-		// tree included, and lose its scroll.
-		ui.Dynamic(func() {
-			tab := p.activeTab()
-			if tab == nil {
-				ui.Text("Select a file in the tree.").Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted), s.Padding(6, 10))
-				return
-			}
-			ui.Text(tab.Path).Style(s.Font("monospace"), s.FontSize(12), s.MaxLines(2), s.TextColor(s.Palette.TextMuted), s.Padding(6, 10, 0, 10), editorTagDeleted(tab, s.Palette.TextMuted))
-			ui.Show(func() bool { return tab.Err.Get() != "" }, func() {
-				ui.Text(tab.Err).Style(errorText, s.Padding(0, 10))
-			})
-			ui.Show(func() bool { return tab.Truncated.Get() }, func() {
-				ui.Text("This file is larger than 512 KiB; showing a read-only copy.").Style(small, s.Padding(0, 10))
-			})
-			ui.Show(tab.Deleted, func() {
-				ui.Text("This file was deleted from disk; saving writes it again.").Style(errorText, s.Padding(0, 10))
-			})
-			// The tag's mark follows the buffer's saved text, as undo can take an
-			// edit back to it. Moving the caret or editing also makes the pane the
-			// one viewed last, where the next file opened shows.
-			used := false
-			ui.Watch(func() uint64 { return tab.State.Version() }, func(_, _ uint64) {
-				tab.Modified.Set(tab.State.Buffer.Modified())
-				a.languageServers.syncDocument(tab)
-				if used {
-					a.editors.remember(ek)
-				}
-				used = true
-			})
-			ed := editor.View(tab.State).Style(editorBox)
-			// A press anywhere in the editor makes its pane the last one
-			// viewed, even before the caret moves.
-			ed.OnPointer(func(ui.PointerEvent) { a.editors.remember(ek) })
-		})
-	})
-}
-
-// activeTreeItems is the tree view's rows, kept for the window's tests that
-// inspect what the tree shows.
-func (a *app) activeTreeItems() []*fileNode {
-	return a.tree.ActiveItems()
 }
 
 // editorTagDeleted marks a file deleted from disk: its name red and struck
@@ -1381,88 +1266,6 @@ func (a *app) sessionSheet(c *conversation, g *pi.Agent, anchor, pane ui.Element
 // app's, over the theme's rounded dialog style.
 func (a *app) alertDialog(open *ui.Signal[bool], title, message *ui.Signal[string], buttons ...ui.AlertButton) {
 	layout.AlertDialog(open, title, message, buttons...)
-}
-
-// closeFileDialog confirms closing a file tag with unsaved changes.
-func (a *app) closeFileDialog() {
-	a.alertDialog(a.closeFileOpen, a.closeFileTitle, a.closeFileMessage,
-		ui.AlertButton{Label: "Cancel", OnClick: a.cancelPendingEditorClose},
-		ui.AlertButton{Label: "Discard", Destructive: true, OnClick: a.discardPendingEditorFile},
-		ui.AlertButton{Label: "Save", OnClick: a.savePendingEditorFile},
-	)
-}
-
-// editorDiffLayer shows a file's changes against HEAD over the editor
-// sub-window whose gutter raised them: a layer as wide as the sub-window,
-// centered in it, as high as ten lines at most and never taller than the
-// sub-window, its diff unified and every unchanged line shown. The keyboard
-// goes to the layer, so that the editor it covers takes no keys while it
-// shows, and Escape closes it, as does the pane showing another file.
-func (a *app) editorDiffLayer(key paneKey) {
-	ek := a.editorKeyAt(key)
-	// The layer shows the file that raised it: the pane showing another file,
-	// as a tag or the tree chose, closes it.
-	shown := func() bool {
-		return a.diffOpen.Get() && a.diffKey == ek && a.editors.paneAt(ek).activeTab() == a.diffTab
-	}
-	ui.Watch(shown, func(on, _ bool) {
-		if on || !a.diffOpen.Peek() {
-			return
-		}
-		// Another file shows where the diff was: it goes.
-		if a.diffKey == ek && a.editors.paneAt(ek).activeTab() != a.diffTab {
-			a.diffOpen.Set(false)
-		}
-	})
-	ui.Show(shown, func() {
-		panel := ui.Column().Style(diffLayer, s.Height(a.diffHeight)).Label("Changes against HEAD")
-		panel.OnShortcut(0, ui.KeyEscape, func() { a.diffOpen.Set(false) })
-		panel.Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text("HEAD → working tree").Style(small)
-				ui.Spacer()
-				ui.Button("×").Style(tabClose).Label("Close diff").Tooltip("Close diff").
-					OnClick(func() { a.diffOpen.Set(false) })
-			})
-			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Background(s.Palette.Surface)).Children(func() {
-				if a.diffState != nil {
-					editor.DiffView(a.diffState).Style(s.Width(s.Fill), s.Height(s.Fill))
-				}
-			})
-			a.layerResizeHandle(a.diffHeight, "Resize diff")
-		})
-		panel.Focusable().Focus()
-	})
-}
-
-// layerResizeHandle adds the strip along a layer's bottom border that resizes
-// it as the pointer drags. The layer is centered in its sub-window, so both
-// edges move: the height changes by twice the pointer's travel along the
-// vertical axis, keeping the bottom border under the pointer.
-func (a *app) layerResizeHandle(height *ui.Signal[float32], label string) {
-	var fromY, fromH float32
-	var dragging bool
-	ui.Box().Style(layerResizeGrip).Label(label).OnPointer(func(ev ui.PointerEvent) {
-		if ev.Button != 0 && (ev.Kind == ui.PointerPress || ev.Kind == ui.PointerMove) {
-			return
-		}
-		switch ev.Kind {
-		case ui.PointerPress:
-			dragging = true
-			fromY, fromH = ev.Window.Y, height.Peek()
-		case ui.PointerMove:
-			if !dragging {
-				return
-			}
-			h := fromH + 2*(ev.Window.Y-fromY)
-			if maxH := ui.Current().Size().Get().Height; maxH > layerMinHeight {
-				h = min(h, maxH)
-			}
-			height.Set(max(h, layerMinHeight))
-		case ui.PointerRelease, ui.PointerCancel:
-			dragging = false
-		}
-	})
 }
 
 func (a *app) infoDialog() {

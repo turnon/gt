@@ -86,7 +86,7 @@ func TestSidebarShowsFolderAndSettings(t *testing.T) {
 	if _, ok := tt.Find("Settings"); !ok {
 		t.Fatalf("no gear icon in %q", tt.Texts())
 	}
-	if _, ok := tt.AccessByRole(ui.RoleGroup, paneTree); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleGroup, paneEditor); !ok {
 		t.Fatalf("the layout is not shown with the folder selected: %q", tt.Texts())
 	}
 
@@ -100,7 +100,7 @@ func TestSidebarShowsFolderAndSettings(t *testing.T) {
 	if err := tt.Focus("Shell command"); err == nil {
 		t.Fatal("the workspace section should be folded by default")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleGroup, paneTree); ok {
+	if _, ok := tt.AccessByRole(ui.RoleGroup, paneEditor); ok {
 		t.Fatalf("the layout is still shown on the settings page")
 	}
 
@@ -108,7 +108,7 @@ func TestSidebarShowsFolderAndSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleGroup, paneTree); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleGroup, paneEditor); !ok {
 		t.Fatalf("the folder icon did not bring the layout back: %q", tt.Texts())
 	}
 }

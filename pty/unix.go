@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"github.com/turnon/gt/shellenv"
+	"github.com/turnon/gt/shellsetup"
 )
 
 // ServerPTY is a shell running in a pseudo-terminal on the server.
@@ -81,7 +81,7 @@ func StartServerShellWithCommands(dir, commands string, cols, rows int) (ServerP
 	if !hasLang {
 		setEnv("LANG=en_US.UTF-8")
 	}
-	setup, err := shellenv.SetupTerminal(path, commands)
+	setup, err := shellsetup.SetupTerminal(path, commands)
 	if err != nil {
 		return nil, err
 	}

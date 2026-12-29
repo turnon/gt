@@ -11,12 +11,12 @@ import (
 	"golang.org/x/net/websocket"
 
 	"github.com/egoist/mygo"
-	"github.com/turnon/gt/backend"
-	"github.com/turnon/gt/git"
-	"github.com/turnon/gt/lsp"
+	"github.com/turnon/editor/lib/backend"
+	"github.com/turnon/editor/lib/git"
+	"github.com/turnon/editor/lib/lsp"
 	"github.com/turnon/gt/pi"
 
-	"github.com/turnon/gt/search"
+	"github.com/turnon/editor/lib/search"
 )
 
 // remoteMsg is one frame of the remote protocol: a request, its answer, or an

@@ -17,8 +17,8 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/turnon/gt/git"
-	"github.com/turnon/gt/search"
+	"github.com/turnon/editor/lib/git"
+	"github.com/turnon/editor/lib/search"
 )
 
 func startTestRemote(t *testing.T, cfg Config, cwd string) (string, func()) {

@@ -53,7 +53,7 @@ func TestRemoteClientAppOpensServerFile(t *testing.T) {
 	a.remote = rc
 	a.SetBackend(rc)
 	a.autoStart = false
-	a.languageServers.disabled = true
+	a.languageServers.Disabled = true
 	a.modelsConfigPath = ""
 	a.configuredModels = nil
 	a.newTerminal = func(string) (*terminal.Terminal, error) { return nil, errNoTerminalTest }

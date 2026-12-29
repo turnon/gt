@@ -194,12 +194,12 @@ func (a *app) openedEditorState(workspace, cell string) ([]openedFile, string) {
 		}
 		rel = filepath.ToSlash(rel)
 		line := 1
-		if f.pendingLine > 0 {
-			line = f.pendingLine
+		if f.PendingLine > 0 {
+			line = f.PendingLine
 		} else if f.State != nil {
 			line = f.State.CursorPos().Line + 1
 		}
-		f.savedLine = line
+		f.SavedLine = line
 		files = append(files, openedFile{Path: rel, LineNo: line})
 		if i == activeIndex {
 			active = rel
@@ -329,7 +329,7 @@ func (a *app) restoreOpened() {
 				}
 				f := a.openEditorFileIn(key, filepath.Clean(path))
 				if f != nil && file.LineNo > 0 {
-					f.pendingLine = file.LineNo
+					f.PendingLine = file.LineNo
 				}
 			}
 			var active string
@@ -341,7 +341,7 @@ func (a *app) restoreOpened() {
 					for i, f := range p.Tabs.Peek() {
 						rel, err := filepath.Rel(ws.ID, f.Path)
 						if err == nil && filepath.ToSlash(rel) == active {
-							p.activate(i)
+							p.Activate(i)
 							break
 						}
 					}
@@ -472,6 +472,9 @@ func (a *app) saveOpened() {
 			}
 			fields["opened"] = mustRawJSON(opened)
 			fields["active"] = mustRawJSON(active)
+			if size := a.editorSplits[editorKey{path: pane.Workspace, cell: pane.ID}]; size != nil {
+				fields["filesWidth"] = mustRawJSON(size.Peek())
+			}
 		case paneConversation:
 			delete(fields, "files")
 			if a.conversationPaneLive(pane.Workspace, pane.ID) {

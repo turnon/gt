@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/turnon/gt/backend"
+	"github.com/turnon/editor/lib/backend"
 )
 
 // settingsConfig is gt's own settings, kept apart from the layout

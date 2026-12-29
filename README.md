@@ -12,7 +12,7 @@ picker.
 ┌──────────────────────────────────────────────────────────────┐
 │ [gt ×] [pig ×]                                   +           │
 ├────────────────────┬─────────────────────────────────────────┤
-│ tree            ⋯  │ conversation                         ⋯  │
+│ editor          ⋯  │ conversation                         ⋯  │
 │ ▾ pig              │  You                    Review the RPC  │
 │   ▾ gt             │                         client          │
 │     main.go        │  I read rpc.go and found two things:    │
@@ -92,7 +92,9 @@ started in when it is missing:
 - `workspaces` lists the folders the tabs can show, each with its `id` and
   `layout`. Paths may start with `~` and are made absolute.
 - `layout` is a tree of sub-windows. A node with a `type` is a pane; `type` is
-  one of `tree`, `conversation`, `editor`, or `terminal`. A node with
+  one of `editor`, `conversation`, or `terminal` (older files may still hold a
+  `tree` pane, which keeps working but is not offered when opening a new
+  sub-window). A node with
   `"direction": "horizontal"` places its `children` side by side, and
   `"direction": "vertical"` places them one above the other; children share their
   room equally unless the split sets `size`, the percentage of the room its
@@ -115,8 +117,11 @@ started in when it is missing:
 Older files that use `"tabs"` for `active`, `"path"` for a workspace `id`, or
 `"layout"` for a node's direction are still read and rewritten in the current
 shape. The layout tree and configuration live in the reusable `layout`
-package (see `layout/README.md`); the file-browsing views live in `tree/`
-(see `tree/README.md`).
+package (see `layout/README.md`). The file tree and editor, including git
+marks, language servers, references, file watching and the interaction
+between tree and editor, live in the reusable library `github.com/turnon/editor/lib`
+(`../editor/lib`); `gt` imports it, while keeping its own sub-window header
+file tags built on the library's opened files.
 
 Application settings live apart from the layout in `~/.gt97/settings.json`:
 
@@ -139,11 +144,16 @@ shell's startup after its own startup files, in the interactive shell itself.
 A workspace's `systemPrompt`, when set, is appended to pi's system prompt each
 time gt starts a new pi process in that workspace.
 
-The default layout is a tree beside the conversation. Folders in the tree open
-when clicked and their contents are read off the main thread; hidden entries
-(dotfiles and folders) are listed too. The tree, tab list, and workspaces are
-saved back to the file when tabs or workspaces are added or closed, and when a
-pane is split or closed. Closing a pane re-arranges the panes left: a split
+The default layout is an editor beside the conversation. An editor sub-window
+has two columns: the file tree, file list, or content search on the left, and
+the editor on the right. Its header has the folder, file list, and magnifier
+tags by default; opening a file adds its tag to the same header, with the file
+tags starting where the editor column starts. Dragging the vertical divider
+between the columns adjusts their widths, and the chosen width is saved in
+`~/.gt97/opened.json`. Folders in the tree open when clicked and their contents
+are read off the main thread; hidden entries (dotfiles and folders) are listed
+too. The tab list and workspaces are saved back to the file when tabs or
+workspaces are added or closed, and when a pane is split or closed. Closing a pane re-arranges the panes left: a split
 that loses one of its two children closes up, and the closing pane's sibling
 takes its room while the other panes keep their sizes. Closing every pane leaves an empty layout, where the
 tab offers the pane kinds to open a new sub-window with.
@@ -231,20 +241,20 @@ a Windows server reports them as unsupported.
   to `~/.gt97/settings.json`.
 - **Tabs.** The header lists the open tabs with a `×` to close one and a `+`
   to open another. A new tab's panel picks an existing workspace or creates
-  one from a folder. Each tab shows its workspace's layout: a tree of
-  `tree`, `conversation`, `editor`, and `terminal` panes, as described above.
+  one from a folder. Each tab shows its workspace's layout: `editor`,
+  `conversation`, and `terminal` panes, as described above.
 - **Sub-windows.** Every pane carries a `⋯` menu on the right. The menu
   has **Focus**, which enlarges the sub-window over the others with the rest
   blurred, **Split** with **Left**, **Right**, **Up**,
   and **Down**, and **Swap**. A split makes a new sub-window on that side and
-  lists the pane types (`Tree`,
-  `Conversation`, `Editor`, `Terminal`) in its center; choosing one fills the
-  sub-window. A focused sub-window's menu only has **Restore**, which puts it
+  lists the pane types (`Editor`, `Conversation`, `Terminal`) in its center;
+  choosing one fills the sub-window. A focused sub-window's menu only has **Restore**, which puts it
   back in its place. **Close** asks for confirmation before removing the pane and
   saving the change. Closing a conversation pane stops every tag's pi agent,
   closing a tag stops that tag's agent, and closing a terminal pane hangs up
   its shell; closing a tab stops all of that tab's agents and shells.
-- **Tree pane.** Its header has two icon-only tags: a file tree and a
+- **Editor files column.** The editor sub-window's header tags switch its
+  first column between the file tree, the file list searching names, and the
   magnifier for search and replace. The file tree opens and closes the
   workspace's folders when clicked, with their files indented below; hidden
   entries, such as `.gitignore`, are listed too. Right-clicking an entry in
@@ -258,8 +268,9 @@ a Windows server reports them as unsupported.
   and keeping its file name pinned while its entries scroll, with the matched
   words highlighted in each entry, and opens a file at the match when clicked. **Replace all** replaces every match in those files,
   including the text of an editor open on one without unsaved changes.
-- **Editor and terminal panes.** Choosing a file in the tree shows it in an
-  `editor` pane (`github.com/egoist/mygo/ui/editor`), read off the main thread,
+- **Editor and terminal panes.** Choosing a file in the tree or file list shows
+  it in the right column of an `editor` pane
+  (`github.com/egoist/mygo/ui/editor`), read off the main thread,
   with syntax highlighting, line numbers, and selection. A workspace may hold
   several editor panes, each with its own tags; gt remembers the editor pane
   the user viewed or edited last, clicking a pane even when it is empty, and
@@ -332,7 +343,7 @@ a Windows server reports them as unsupported.
   `{@link}` to the symbol, so references point at call sites.
   Files without a server, and copies cut short at
   512 KiB, stay with the editor alone. The client is package
-  `github.com/turnon/gt/lsp`.
+  `github.com/turnon/editor/lib/lsp`.
 - **Composer.** Type a prompt and press `⇧⏎` (Shift+Enter) to send; `⏎`
   (Enter) adds a newline. While pi works, **Stop** aborts the run, and sending
   again steers the current run instead of rejecting the message. Each conversation tag
@@ -416,30 +427,26 @@ prompt templates are handled by pi itself.
 | `main.go` | flags, window startup, app state, the pi host, shutdown |
 | `workspaces.go` | configuration file paths and workspace helpers |
 | `panes.go` | pane kinds, workspace layout helpers, and tree pane modes |
+| `editorpane.go` | the editor sub-window's header view tags, files column, and editor split |
 | `view.go` | native UI: tabs, transcript, composer, bars, dialogs |
 | `conversation.go` | conversation pane tags: one pi agent per tag |
 | `extension.go` | extension dialogs and their queue |
 | `terminal.go` | terminal pane view, tags, and shell lifecycle |
-| `editortabs.go` | editor file tabs: opening, closing with confirmation, persistence, and the editor load |
-| `editormodel.go` | editor pane keys and model state |
-| `navigation.go` | editor navigation locations (back and forward) |
-| `opened.go` | `~/.gt97/opened.json`: open editors and conversation tags per node |
-| `references.go` | go-to-references: the callers tree and preview layer |
-| `rename.go` | propagating file and folder renames to open editors |
-| `gitstatus.go` | refreshing git status marks |
-| `lspclient.go` | editor language-server integration: definitions and references |
+| `editorlib.go` | adapters from gt's layout and backend to `editor/lib` |
+| `opened.go` | `~/.gt97/opened.json`: editors from `editor/lib` and conversation tags per node |
+| `remoteeditor.go` | adapts the remote client to `editor/lib`'s watch and LSP interfaces |
 | `notify.go` | system notifications when a conversation run settles |
 | `settings.go`, `settingsconfig.go` | sidebar settings page and `~/.gt97/settings.json` |
-| `treebackend.go` | adapts the window's backend to `tree.Backend` |
-| `symlinkwatch.go`, `workspacewatch.go` | folder and symlink watch events |
 | `robot.go` | robot-mode session listing for app tests |
 | `remote_run.go` | remote server/client mode startup |
 | `layout/` | workspaces, tabs, pane layout tree, chrome, and `layout.json` config; see `layout/README.md` |
-| `tree/` | reusable tree views: folder tree, file search by name, content search and replace; see `tree/README.md` |
-| `backend/` | local/remote boundary for files, workspace paths, and trash |
-| `search/` | workspace content search and replace |
-| `git/` | git status and change queries |
-| `lsp/` | language-server clients for `gopls`, `ty`, and `jdtls` |
+| `../editor/lib/` | reusable tree and editor library: opened files, editor tabs, git marks, LSP, references, watchers, rename/delete sync, and tree/editor interaction; `../editor/main.go` is a standalone single-editor app using it |
+| `../editor/lib/tree/` | folder tree, file search by name, content search and replace; see `../editor/lib/tree/README.md` |
+| `../editor/lib/backend/` | local/remote boundary for files, workspace paths, and trash |
+| `../editor/lib/search/` | workspace content search and replace |
+| `../editor/lib/git/` | git status and change queries |
+| `../editor/lib/lsp/` | language-server clients for `gopls`, `ty`, and `jdtls` |
+| `../editor/lib/shellenv/` | user shell environment and workspace startup commands |
 | `pi/agent.go` | one pi child per conversation tag: RPC lifecycle and event routing |
 | `pi/rpc.go` | RPC child process client: framing, command/response correlation, events |
 | `pi/model.go` | conversation model: message/tool/thinking/compaction events → rows |
@@ -450,7 +457,6 @@ prompt templates are handled by pi itself.
 | `pi/format.go` | token, duration, tool argument/result formatting |
 | `remote/` | headless server, WebSocket protocol, and client backend, agents, terminals, and LSP |
 | `pty/` | pseudo-terminals for server-side terminal panes |
-| `shellenv/` | user shell environment and workspace startup commands |
 | `main_test.go`, `navigation_test.go`, `references_test.go`, `robot_test.go` | view tests with a fake backend, streaming, commands, dialogs, and navigation |
 | `workspaces_test.go`, `opened_test.go`, `settings_test.go`, `remote_test.go` | config, persistence, and remote-mode tests |
 | `pi/rpc_test.go`, `pi/sessions_test.go` | framing, dispatch, and child process startup |

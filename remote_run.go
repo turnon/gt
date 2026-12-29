@@ -72,6 +72,7 @@ func runRemoteClient(cfg config) error {
 	a := newApp(cfg)
 	a.remote = rc
 	a.SetBackend(rc)
+	a.lib.SetRemote(remoteEditor{rc})
 	a.defaultPath = hello.Cwd
 	a.Layout.DefaultWorkspace = hello.Cwd
 	a.ConfigPath = configPath
@@ -92,7 +93,7 @@ func runRemoteClient(cfg config) error {
 			a.workspaceErr = err.Error()
 		}
 	}
-	rc.SetLSPDiagnosticsHandler(a.applyLanguageDiagnostics)
+	rc.SetLSPDiagnosticsHandler(a.lib.ApplyLanguageDiagnostics)
 
 	setupSystemNotifications()
 	mygo.App.WhenReady(func() {

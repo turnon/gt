@@ -62,7 +62,7 @@ func newTestApp() *app {
 	a.modelsConfigPath = ""
 	a.configuredModels = nil
 	// Tests do not start gopls: the editors' language servers stay quiet.
-	a.languageServers.disabled = true
+	a.languageServers.Disabled = true
 	// Tests draw the panes without starting shells. The error is what a
 	// terminal pane shows without libghostty-vt.
 	a.newTerminal = func(string) (*terminal.Terminal, error) {

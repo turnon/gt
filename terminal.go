@@ -9,7 +9,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/turnon/gt/shellenv"
+	"github.com/turnon/editor/lib/shellenv"
+	"github.com/turnon/gt/shellsetup"
 )
 
 // termView fills the room a pane gives its terminal, and termErrText wraps
@@ -68,7 +69,7 @@ func (a *app) initTerminals() {
 		// The font matches the panes' other output, and no theme leaves the
 		// terminal the colors of the window's appearance. Shell integration
 		// makes zsh report its working directory and shell status for the tag.
-		setup, err := shellenv.SetupTerminal(shellenv.DefaultShell(), a.workspaceShell(dir))
+		setup, err := shellsetup.SetupTerminal(shellenv.DefaultShell(), a.workspaceShell(dir))
 		if err != nil {
 			return nil, err
 		}

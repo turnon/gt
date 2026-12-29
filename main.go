@@ -15,12 +15,13 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
-	"github.com/turnon/gt/backend"
+	"github.com/turnon/editor/lib"
+	"github.com/turnon/editor/lib/backend"
+	"github.com/turnon/editor/lib/shellenv"
+	"github.com/turnon/editor/lib/tree"
 	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
 	"github.com/turnon/gt/remote"
-	"github.com/turnon/gt/shellenv"
-	"github.com/turnon/gt/tree"
 )
 
 // config is everything the command line decides.
@@ -102,25 +103,18 @@ type app struct {
 	robotOpen   *ui.Signal[bool]
 	robotSheets *paneSheets
 
-	// tree is the reusable tree model shared by the three tree views: the
-	// folder tree, the file list by name, and content search and replace.
+	// lib owns the extracted file tree, editor panes, git marks, language
+	// servers, references and watches.
+	lib *lib.Model
+	// Compatibility aliases into lib for gt's older helpers and tests.
 	tree              *tree.Model
 	treeView          *tree.TreeView
 	fileListView      *tree.FileListView
 	contentSearchView *tree.ContentSearchView
-	// treeModes holds which body each tree pane shows: the file tree, the
-	// file list, or search and replace. The header tags that switch it live
-	// in the window, not in the tree package.
-	treeModes map[paneKey]*ui.Signal[int]
-
-	// workspaceRoots, filesExpanded and fileSel are aliases into the tree
-	// model: the configured workspaces' tree roots, the folders the tree has
-	// open, and the row the user chose. workspaceErr says why the workspace
-	// file could not be read.
-	workspaceRoots *ui.Signal[[]*fileNode]
-	filesExpanded  *ui.Set[string]
-	fileSel        *ui.Signal[string]
-	workspaceErr   string
+	workspaceRoots    *ui.Signal[[]*fileNode]
+	filesExpanded     *ui.Set[string]
+	fileSel           *ui.Signal[string]
+	workspaceErr      string
 
 	// openedEntries is what opened.json held at startup, keyed by sub-window
 	// id, kept while new tabs restore their panes from it. openedRestoring
@@ -135,27 +129,35 @@ type app struct {
 	pendingPosts []func()
 
 	// gitStatus is the tree model's changes signal, aliased here for the
-	// window's git refresh helpers. heads is, per workspace root, the HEAD
-	// the editors open under it last read the base their gutter marks
-	// changes against: a commit moves it, and their base with it.
+	// window's git refresh helpers.
 	gitStatus *ui.Signal[map[string]tree.Change]
-	heads     map[string]*headAt
-
-	// watches follow the workspaces' files and refresh the tree and the
-	// editors open on them, by root: canceling one stops its watch.
-	watches map[string]*workspaceWatch
 
 	// The editor panes show the files opened from the tree: editors keeps,
 	// per editor pane of a workspace, the files open there, the one showing,
 	// and where their tags scroll, with the pane the user viewed or edited
 	// last. syncEditors drops the panes the workspaces no longer place.
 	editors editorModel
+	// editorSplits keeps the width of each editor sub-window's files column,
+	// dragged at the divider between its files column and its editor.
+	editorSplits map[editorKey]*ui.Signal[float32]
+	// editorColumnWidths measures each editor sub-window's files column, so
+	// its header keeps the file tags aligned with the editor column.
+	editorColumnWidths map[paneKey]*ui.Signal[float32]
 
-	// languageServers runs the language servers of the open editor files,
-	// one per Go module for gopls, and pendingReveal holds the definition a
-	// file opened for before its text loaded.
+	// languageServers runs the language servers of the open editor files.
 	languageServers *languageServers
-	pendingReveal   map[string]revealTarget
+
+	// Compatibility signal aliases to lib's editor overlays and dialogs.
+	closeFileOpen         *ui.Signal[bool]
+	closeFileTitle        *ui.Signal[string]
+	closeFileMessage      *ui.Signal[string]
+	diffOpen              *ui.Signal[bool]
+	diffState             *editor.DiffState
+	diffHeight            *ui.Signal[float32]
+	referenceOpen         *ui.Signal[bool]
+	referencePreview      *ui.Signal[*editor.State]
+	referencePreviewLabel *ui.Signal[string]
+	referenceSel          *ui.Signal[string]
 
 	// modelsConfigPath and configuredModels put the models models.json
 	// declares at the front of the model list.
@@ -191,59 +193,6 @@ type app struct {
 	pickOpen  *ui.Signal[bool]
 	pickTitle *ui.Signal[string]
 	pickItems *ui.Signal[[]pi.PickItem]
-
-	// closeFile* is the confirmation closing edited files raises;
-	// pendingCloseFile is the file it confirms, pendingCloseDirty the edited
-	// files still to confirm, and pendingCloseTargets every file to close once
-	// they are answered, in the editor pane pendingCloseKey names.
-	closeFileOpen       *ui.Signal[bool]
-	closeFileTitle      *ui.Signal[string]
-	closeFileMessage    *ui.Signal[string]
-	pendingCloseFile    *editorTab
-	pendingCloseDirty   []*editorTab
-	pendingCloseTargets []*editorTab
-	pendingCloseKey     editorKey
-
-	// diffOpen shows the diff of an editor's file against HEAD, raised by a
-	// click on a line's change in its gutter; diffState is the diff it shows,
-	// diffTab the file it shows, and diffKey the editor pane it shows over.
-	diffOpen   *ui.Signal[bool]
-	diffState  *editor.DiffState
-	diffTab    *editorTab
-	diffKey    editorKey
-	diffHeight *ui.Signal[float32]
-
-	// referenceOpen shows the references layer over the editor pane
-	// referenceKey names, for the file referenceSource: referenceRoots is
-	// the active tag's hits grouped by file, referenceSel the selected hit,
-	// referenceExpanded the files open in its tree, referencePreview the
-	// read-only editor of the selected hit, and referenceSummary and
-	// referencePreviewLabel the texts its header shows. referenceSections
-	// are the tags, references and implements, with referenceTag the one
-	// chosen. referenceGen tells a newer lookup from one that finished
-	// after it.
-	referenceOpen         *ui.Signal[bool]
-	referenceKey          *ui.Signal[editorKey]
-	referenceSource       *ui.Signal[*editorTab]
-	referenceRoots        *ui.Signal[[]*referenceNode]
-	referenceSel          *ui.Signal[string]
-	referenceExpanded     *ui.Set[string]
-	referencePreview      *ui.Signal[*editor.State]
-	referencePreviewTab   *editorTab
-	referenceTabs         map[string]*editorTab
-	referenceEdited       map[string]bool
-	referenceInitial      map[string]uint64
-	referenceSummary      *ui.Signal[string]
-	referencePreviewLabel *ui.Signal[string]
-	referenceHits         map[string]*referenceHit
-	referenceFiles        map[string]string
-	referencePreviewKey   string
-	referenceSections     []*referenceSection
-	referenceTag          *ui.Signal[int]
-	referenceActive       int
-	referenceSplit        *ui.Signal[float32]
-	referenceHeight       *ui.Signal[float32]
-	referenceGen          int
 
 	// pending is the extension dialog showing, and uiQueue the ones waiting
 	// their turn, each tied to the agent that asked.
@@ -282,58 +231,37 @@ func newApp(cfg config) *app {
 	settingsFile := gtSettingsPath()
 	settings, settingsErr := loadSettings(settingsFile)
 	a := &app{
-		cfg:                   cfg,
-		backend:               backend.Local{},
-		autoStart:             true,
-		md:                    markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
-		agents:                map[paneKey]*pi.Agent{},
-		convs:                 map[paneKey]*conversation{},
-		retiring:              map[*pi.Agent]pi.SessionInfo{},
-		lists:                 map[*pi.Agent]*ui.ListElement[int, int]{},
-		composers:             map[*pi.Agent]*ui.TextAreaElement{},
-		sidebarSection:        ui.NewSignal(sidebarFolder),
-		shellDrafts:           map[string]*ui.Signal[string]{},
-		systemPromptDrafts:    map[string]*ui.Signal[string]{},
-		settingsOpen:          map[string]*ui.Signal[bool]{},
-		settingsFile:          settingsFile,
-		settings:              settings,
-		infoOpen:              ui.NewSignal(false),
-		infoTitle:             ui.NewSignal(""),
-		infoBody:              ui.NewSignal(""),
-		nameOpen:              ui.NewSignal(false),
-		nameDraft:             ui.NewSignal(""),
-		pickOpen:              ui.NewSignal(false),
-		pickTitle:             ui.NewSignal(""),
-		pickItems:             ui.NewSignalFunc[[]pi.PickItem](nil, nil),
-		sheets:                map[paneKey]*paneSheets{},
-		robotAgent:            ui.NewSignal[*pi.Agent](nil),
-		robotOpen:             ui.NewSignal(false),
-		robotSheets:           newPaneSheets(),
-		treeModes:             map[paneKey]*ui.Signal[int]{},
-		closeFileOpen:         ui.NewSignal(false),
-		closeFileTitle:        ui.NewSignal(""),
-		closeFileMessage:      ui.NewSignal(""),
-		diffOpen:              ui.NewSignal(false),
-		diffHeight:            ui.NewSignal(float32(diffPeekHeight)),
-		referenceOpen:         ui.NewSignal(false),
-		referenceKey:          ui.NewSignal(editorKey{}),
-		referenceSource:       ui.NewSignal[*editorTab](nil),
-		referenceRoots:        ui.NewSignalFunc[[]*referenceNode](nil, nil),
-		referenceSel:          ui.NewSignal(""),
-		referenceExpanded:     ui.NewSet[string](),
-		referencePreview:      ui.NewSignal[*editor.State](nil),
-		referenceTabs:         map[string]*editorTab{},
-		referenceEdited:       map[string]bool{},
-		referenceInitial:      map[string]uint64{},
-		referenceSummary:      ui.NewSignal(""),
-		referencePreviewLabel: ui.NewSignal(""),
-		referenceSections:     nil,
-		referenceTag:          ui.NewSignal(0),
-		referenceSplit:        ui.NewSignal(float32(62)),
-		referenceHeight:       ui.NewSignal(float32(diffPeekHeight)),
-		watches:               map[string]*workspaceWatch{},
-		pending:               ui.NewSignal[*uiAsk](nil),
-		systemNotify:          showSystemNotification,
+		cfg:                cfg,
+		backend:            backend.Local{},
+		autoStart:          true,
+		md:                 markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
+		agents:             map[paneKey]*pi.Agent{},
+		convs:              map[paneKey]*conversation{},
+		retiring:           map[*pi.Agent]pi.SessionInfo{},
+		lists:              map[*pi.Agent]*ui.ListElement[int, int]{},
+		composers:          map[*pi.Agent]*ui.TextAreaElement{},
+		sidebarSection:     ui.NewSignal(sidebarFolder),
+		shellDrafts:        map[string]*ui.Signal[string]{},
+		systemPromptDrafts: map[string]*ui.Signal[string]{},
+		settingsOpen:       map[string]*ui.Signal[bool]{},
+		settingsFile:       settingsFile,
+		settings:           settings,
+		infoOpen:           ui.NewSignal(false),
+		infoTitle:          ui.NewSignal(""),
+		infoBody:           ui.NewSignal(""),
+		nameOpen:           ui.NewSignal(false),
+		nameDraft:          ui.NewSignal(""),
+		pickOpen:           ui.NewSignal(false),
+		pickTitle:          ui.NewSignal(""),
+		pickItems:          ui.NewSignalFunc[[]pi.PickItem](nil, nil),
+		sheets:             map[paneKey]*paneSheets{},
+		editorSplits:       map[editorKey]*ui.Signal[float32]{},
+		editorColumnWidths: map[paneKey]*ui.Signal[float32]{},
+		robotAgent:         ui.NewSignal[*pi.Agent](nil),
+		robotOpen:          ui.NewSignal(false),
+		robotSheets:        newPaneSheets(),
+		pending:            ui.NewSignal[*uiAsk](nil),
+		systemNotify:       showSystemNotification,
 	}
 	if settingsErr != nil {
 		a.settingsErr = settingsErr.Error()
@@ -341,33 +269,64 @@ func newApp(cfg config) *app {
 	if cwd, err := os.Getwd(); err == nil {
 		a.defaultPath = cwd
 	}
-	a.tree = tree.New(tree.Options{
-		Backend:         newTreeBackend(a.backend),
-		ActiveRootPaths: func() []string { return activeRootPathsOf(a.Tabs.Get(), a.ActiveTab.Get(), a.tree.Roots.Get()) },
+	a.lib = lib.New(lib.Options{
+		Backend:         a.backend,
+		Post:            a.post,
+		Toast:           a.toast,
+		CopyText:        a.copyText,
+		WorkspaceShell:  a.workspaceShell,
+		ActiveRootPaths: func() []string { return activeRootPathsOf(a.Tabs.Get(), a.ActiveTab.Get(), a.lib.Tree.Roots.Get()) },
 		ActiveRootPathsPeek: func() []string {
-			return activeRootPathsOf(a.Tabs.Peek(), a.ActiveTab.Peek(), a.tree.Roots.Peek())
+			return activeRootPathsOf(a.Tabs.Peek(), a.ActiveTab.Peek(), a.lib.Tree.Roots.Peek())
 		},
 		PaneWorkspace: func(key tree.Key) string {
 			return a.PaneWorkspace(layout.Key{Tab: key.Tab, Cell: key.Cell})
 		},
-		FindTreePane:    a.treePaneFor,
-		WorkspaceLabel:  workspaceLabel,
-		Post:            a.post,
-		Toast:           a.toast,
-		CopyText:        a.copyText,
-		OnOpenFile:      a.openEditorFile,
-		OnOpenSelection: a.openEditorSelection,
-		ReplacedFile:    a.applyReplacedFile,
-		Renamed:         a.onTreeRename,
-		Deleted:         a.onTreeDelete,
+		FindTreePane:   a.treePaneFor,
+		WorkspaceLabel: workspaceLabel,
+		ActiveWorkspace: func() (string, bool) {
+			tabs := a.Tabs.Peek()
+			if len(tabs) == 0 {
+				return "", false
+			}
+			i := a.ActiveTab.Peek()
+			if i < 0 || i >= len(tabs) {
+				i = 0
+			}
+			return tabs[i].Workspace, true
+		},
+		EditorPanes: func(workspace string) []lib.Key {
+			var keys []lib.Key
+			for _, node := range editorPanes(a.workspaceLayout(workspace)) {
+				if node.ID == "" {
+					continue
+				}
+				keys = append(keys, lib.Key{Path: workspace, Cell: node.ID})
+			}
+			return keys
+		},
+		LiveEditors:    func() map[lib.Key]bool { return a.liveEditorsLib() },
+		OnOpenedChange: func() { a.saveOpened() },
 	})
-	a.treeView = tree.NewTreeView(a.tree)
-	a.fileListView = tree.NewFileListView(a.tree)
-	a.contentSearchView = tree.NewContentSearchView(a.tree)
-	a.workspaceRoots = a.tree.Roots
-	a.filesExpanded = a.tree.Expanded
-	a.fileSel = a.tree.Selected
-	a.gitStatus = a.tree.Changes
+	a.tree = a.lib.Tree
+	a.treeView = a.lib.TreeView
+	a.fileListView = a.lib.FileListView
+	a.contentSearchView = a.lib.ContentSearchView
+	a.workspaceRoots = a.lib.Tree.Roots
+	a.filesExpanded = a.lib.Tree.Expanded
+	a.fileSel = a.lib.Tree.Selected
+	a.gitStatus = a.lib.Tree.Changes
+	a.editors = editorModel{a.lib.Editors}
+	a.languageServers = a.lib.LanguageServers
+	a.closeFileOpen = a.lib.CloseFileOpen
+	a.closeFileTitle = a.lib.CloseFileTitle
+	a.closeFileMessage = a.lib.CloseFileMessage
+	a.diffOpen = a.lib.DiffOpen
+	a.diffHeight = a.lib.DiffHeight
+	a.referenceOpen = a.lib.ReferenceOpen
+	a.referencePreview = a.lib.ReferencePreview
+	a.referencePreviewLabel = a.lib.ReferencePreviewLabel
+	a.referenceSel = a.lib.ReferenceSel
 	a.Layout = layout.New(layout.Options{
 		ConfigPath:                configPath,
 		ConfigLabel:               cfg.configLabel(),
@@ -424,8 +383,6 @@ func newApp(cfg config) *app {
 		Toast: a.toast,
 	})
 	a.initTerminals()
-	a.languageServers = newLanguageServers(a)
-	a.pendingReveal = map[string]revealTarget{}
 	a.modelsConfigPath = pi.ModelsConfigPath()
 	a.configuredModels = pi.ConfiguredModelsFrom(a.modelsConfigPath)
 	return a
@@ -627,17 +584,19 @@ func (a *app) withConversation(fn func(*conversation)) {
 	}
 }
 
-// paneKinds lists the pane kinds gt places in a layout.
+// paneKinds lists the pane kinds a new sub-window can become. The editor
+// carries its own file tree, list, and search views, so the chooser offers
+// just editor, conversation, and terminal.
 func (a *app) paneKinds() []layout.Kind {
 	return []layout.Kind{
 		{
-			Name:  paneTree,
-			Label: "Tree",
+			Name:  paneEditor,
+			Label: "Editor",
 			Header: func(s *layout.Layout, key layout.Key) {
-				a.treeTags(key)
+				a.editorPaneHeader(key)
 			},
 			Body: func(s *layout.Layout, key layout.Key, pane ui.Element) {
-				a.treePaneBody(key)
+				a.editorPaneBody(key)
 			},
 		},
 		{
@@ -654,18 +613,6 @@ func (a *app) paneKinds() []layout.Kind {
 			},
 			Body: func(s *layout.Layout, key layout.Key, pane ui.Element) {
 				a.conversationBody(key, pane)
-			},
-		},
-		{
-			Name:  paneEditor,
-			Label: "Editor",
-			Header: func(s *layout.Layout, key layout.Key) {
-				a.editorTags(key)
-			},
-			Body: func(s *layout.Layout, key layout.Key, pane ui.Element) {
-				a.editorBody(key)
-				a.editorDiffLayer(key)
-				a.editorReferencesLayer(key)
 			},
 		},
 		{
@@ -717,12 +664,9 @@ func (a *app) onPaneClosed(key paneKey, workspace string) {
 	a.stopTerminals(func(k paneKey) bool {
 		return k.Cell == key.Cell && a.PaneWorkspace(k) == workspace
 	})
-	a.tree.ClosePane(treeKey(key), workspace)
-	for k := range a.treeModes {
-		if k.Cell == key.Cell && a.PaneWorkspace(k) == workspace {
-			delete(a.treeModes, k)
-		}
-	}
+	delete(a.editorSplits, a.editorKeyAt(key))
+	delete(a.editorColumnWidths, key)
+	a.lib.ClosePane(lib.PaneKey{Tab: key.Tab, Cell: key.Cell}, workspace)
 }
 
 // resolveWorkspace turns the folder typed in gt's new-tab panel into a
@@ -793,18 +737,18 @@ func (a *app) closeTabProcesses(id int) {
 		a.stopAgent(k)
 	}
 	a.stopTerminals(func(k paneKey) bool { return k.Tab == id })
-	a.tree.CloseTab(id)
-	for k := range a.treeModes {
+	for k := range a.editorColumnWidths {
 		if k.Tab == id {
-			delete(a.treeModes, k)
+			delete(a.editorColumnWidths, k)
 		}
 	}
+	a.lib.CloseTab(id)
 }
 
 func (a *app) SetBackend(b backend.Backend) {
 	a.backend = b
-	if a.tree != nil {
-		a.tree.SetBackend(newTreeBackend(b))
+	if a.lib != nil {
+		a.lib.SetBackend(b)
 	}
 }
 
@@ -1075,7 +1019,7 @@ func run(cfg config) error {
 // language servers, waiting for the agents together.
 func (a *app) shutdown() {
 	a.saveOpened()
-	a.languageServers.closeAll()
+	a.languageServers.CloseAll()
 	a.stopTerminals(func(paneKey) bool { return true })
 	list := make([]*pi.Agent, 0, len(a.agents))
 	seen := map[*pi.Agent]bool{}
