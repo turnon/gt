@@ -61,6 +61,7 @@ started in when it is missing:
 {
   "id": "0195c3f0-7b1d-7a20-8e41-3c0a5a6f9b12",
   "active": ["/path/to/dir1", "/path/to/dir2"],
+  "activeTab": 1,
   "workspaces": [
     {
       "id": "/path/to/dir1",
@@ -89,6 +90,9 @@ started in when it is missing:
 - `active` lists the workspace paths open as tabs, in order. A path may
   repeat, so two tabs can show one workspace. A workspace named by a tab but
   missing from `workspaces` is added with the default layout.
+- `activeTab` is the zero-based index into `active` of the tab that opens
+  active on startup. Selecting a tab saves it; when it is missing or out of
+  range the first tab opens active.
 - `workspaces` lists the folders the tabs can show, each with its `id` and
   `layout`. Paths may start with `~` and are made absolute.
 - `layout` is a tree of sub-windows. A node with a `type` is a pane; `type` is
@@ -415,10 +419,11 @@ prompt templates are handled by pi itself.
   `Context.Post`; signals are written only in handlers. `mygo vet` checks this.
 - **Framing**: stdout is parsed strictly on `LF` (never on `U+2028`/`U+2029`),
   matching pi's framing rules; pi's stderr passes through untouched.
-- **Tabs**: `~/.gt97/layout.json` is the source of truth. The tab list and each
-  tab's workspace layout tree are read at startup and written back when a tab
-  is opened or closed, a workspace is added, or a pane is split or closed, so
-  the tree and its node ids survive the next launch.
+- **Tabs**: `~/.gt97/layout.json` is the source of truth. The tab list, the
+  active tab, and each tab's workspace layout tree are read at startup and
+  written back when a tab is selected, opened or closed, a workspace is added,
+  or a pane is split or closed, so the active workspace, the tree and its node
+  ids survive the next launch.
 
 ## Layout
 

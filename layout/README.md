@@ -12,7 +12,7 @@ the application:
   horizontally or vertically. Nodes keep their `ID` across restarts, and splits keep the divider
   `Size` the user dragged.
 - `Config` / `Workspace` — the JSON document a layout saves: a stable `ID`, the active workspaces
-  opened as tabs, and every workspace with its layout.
+  opened as tabs, the active tab index, and every workspace with its layout.
 - `Kind` — a pane kind the application registers, with its `Label`, optional `Header` and `Decorate`
   callbacks, and the `Body` that draws its contents.
 
@@ -98,12 +98,13 @@ whose centered list lets the user choose what it shows.
 
 `LoadConfig` reads the JSON document, writing a new file with `firstID` as its workspace when the
 file is missing. It drops blank and repeated workspace IDs, adds a workspace entry for every tab
-named in `active`, and gives every workspace a layout from `ConfigOptions.DefaultLayout` when it has
-none. A present but empty layout stays empty.
+named in `active`, keeps `activeTab` inside the tab list (defaulting to the first tab), and gives
+every workspace a layout from `ConfigOptions.DefaultLayout` when it has none. A present but empty
+layout stays empty.
 
-`WriteConfig` and `WriteWorkspaces` save the document; the layout calls them itself on every tab,
-pane, split, and divider change through `PersistConfig`. `NormalizeConfig` and `NormalizeWorkspaces`
-apply the same cleanup. Legacy files using `"path"` for a workspace ID, `"tabs"` for the active
+`WriteConfig` and `WriteWorkspaces` save the document; the layout calls them itself on every tab
+selection, tab, pane, split, and divider change through `PersistConfig`. `NormalizeConfig` and
+`NormalizeWorkspaces` apply the same cleanup. Legacy files using `"path"` for a workspace ID, `"tabs"` for the active
 list, or `"layout"` for a node's direction are still read.
 
 ## Layout tree helpers

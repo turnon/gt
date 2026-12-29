@@ -1008,6 +1008,7 @@ func run(cfg config) error {
 			// The watches write the app's map of them, as syncWatches does:
 			// they stop here, on the main thread, before the goroutine.
 			a.stopWatches()
+			a.PersistConfig()
 			a.saveOpened()
 			go a.shutdown()
 		})

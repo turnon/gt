@@ -97,6 +97,32 @@ func TestConfigNormalizesAndPersists(t *testing.T) {
 	if again.Active[0] != cfg.Active[0] {
 		t.Fatalf("saved active = %v, want %v", again.Active, cfg.Active)
 	}
+
+	// The active tab index survives a save, and an index past the tabs
+	// falls back to the first.
+	cfg.Active = []string{"/work/project", "/work/other"}
+	cfg.ActiveTab = 1
+	if err := WriteConfig(path, cfg, opts); err != nil {
+		t.Fatal(err)
+	}
+	again, err = LoadConfig(path, "", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ActiveTab != 1 {
+		t.Fatalf("saved active tab = %d, want 1", again.ActiveTab)
+	}
+	cfg.ActiveTab = 5
+	if err := WriteConfig(path, cfg, opts); err != nil {
+		t.Fatal(err)
+	}
+	again, err = LoadConfig(path, "", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ActiveTab != 0 {
+		t.Fatalf("out-of-range active tab = %d, want 0", again.ActiveTab)
+	}
 }
 
 func TestConfigReadsLegacyTabsKey(t *testing.T) {

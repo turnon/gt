@@ -9,6 +9,7 @@ import (
 
 // Header is the row of tabs, with the button that opens another.
 func (s *Layout) Header() {
+	s.watchActiveTab()
 	ui.Row().Style(header).Children(func() {
 		ui.Dynamic(func() {
 			open := s.Tabs.Get()

@@ -117,6 +117,10 @@ type Layout struct {
 	ConfigPath string
 	// ConfigID is the configuration's stable ID, preserved across saves.
 	ConfigID string
+	// savedActiveTab is the active tab index last loaded or written, so a
+	// change of ActiveTab can be saved without writing the file again when
+	// the index did not move.
+	savedActiveTab int
 	// DefaultWorkspace is the workspace panes of tab 0 belong to.
 	DefaultWorkspace string
 
@@ -240,7 +244,20 @@ func (s *Layout) SetConfig(cfg Config) {
 		tabs = append(tabs, Tab{ID: s.nextTabID, Workspace: id})
 	}
 	s.Tabs.Set(tabs)
-	s.ActiveTab.Set(0)
+	s.ActiveTab.Set(cfg.ActiveTab)
+	s.savedActiveTab = cfg.ActiveTab
+}
+
+// watchActiveTab saves the configuration when the user switches tabs, so the
+// next launch opens the tab that was active. It belongs to the view that
+// draws the header, and skips the first run and any index already saved.
+func (s *Layout) watchActiveTab() {
+	ui.Watch(func() int { return s.ActiveTab.Get() }, func(i, _ int) {
+		if !s.Configured || i == s.savedActiveTab {
+			return
+		}
+		s.PersistConfig()
+	})
 }
 
 // SetWorkspaces loads workspaces as tabs, one tab each, for callers that
@@ -457,9 +474,11 @@ func (s *Layout) PersistConfig() {
 	if s.ConfigID == "" {
 		s.ConfigID = NewUUID7()
 	}
+	activeTab := activeTabIndex(s.ActiveTab.Peek(), len(tabs))
 	cfg := Config{
 		ID:         s.ConfigID,
 		Active:     make([]string, 0, len(tabs)),
+		ActiveTab:  activeTab,
 		Workspaces: s.Workspaces.Peek(),
 	}
 	for _, t := range tabs {
@@ -469,6 +488,7 @@ func (s *Layout) PersistConfig() {
 		s.toast(fmt.Sprintf("Cannot save %s: %v", path, err))
 		return
 	}
+	s.savedActiveTab = activeTab
 	if s.opts.OnConfigSaved != nil {
 		s.opts.OnConfigSaved(s)
 	}

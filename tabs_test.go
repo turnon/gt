@@ -456,6 +456,7 @@ func TestDraggedSplitSizeIsSavedAndRestored(t *testing.T) {
 }
 
 func TestTabsSwitchWorkspaces(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := newTestApp()
 	base := t.TempDir()
 	one := filepath.Join(base, "alpha")
@@ -494,6 +495,38 @@ func TestTabsSwitchWorkspaces(t *testing.T) {
 	}
 	if got := a.ActiveTab.Peek(); got != 1 {
 		t.Errorf("active tab = %d, want 1", got)
+	}
+}
+
+func TestActiveTabIsRememberedAcrossRestarts(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	a := newTestApp()
+	one, two := t.TempDir(), t.TempDir()
+	a.setWorkspaces([]workspace{{ID: one}, {ID: two}})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	tt.Frame()
+	if err := tt.Click(workspaceLabel(two)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := a.ActiveTab.Peek(); got != 1 {
+		t.Fatalf("active tab = %d, want 1", got)
+	}
+
+	cfg, err := loadConfig(gtConfigPath(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ActiveTab != 1 {
+		t.Fatalf("saved active tab = %d, want 1", cfg.ActiveTab)
+	}
+
+	restarted := newTestApp()
+	restarted.setConfig(cfg)
+	if got := restarted.ActiveTab.Peek(); got != 1 {
+		t.Fatalf("restored active tab = %d, want 1", got)
 	}
 }
 
@@ -906,6 +939,7 @@ func TestEachConversationPaneHasItsOwnAgent(t *testing.T) {
 }
 
 func TestTabConversationAgentUsesItsWorkspace(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	a := newTestApp()
 	one, two := t.TempDir(), t.TempDir()
 	a.setWorkspaces([]workspace{{ID: one}, {ID: two}})

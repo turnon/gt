@@ -39,11 +39,13 @@ func (w *Workspace) UnmarshalJSON(data []byte) error {
 }
 
 // Config is the document a layout's configuration holds: its stable ID, the
-// active workspaces shown at startup, and all workspaces with their layouts.
-// The active list is joined to workspaces by workspace ID.
+// active workspaces shown at startup, which of those tabs was active, and all
+// workspaces with their layouts. The active list is joined to workspaces by
+// workspace ID.
 type Config struct {
 	ID         string      `json:"id,omitempty"`
 	Active     []string    `json:"active"`
+	ActiveTab  int         `json:"activeTab,omitempty"`
 	Workspaces []Workspace `json:"workspaces"`
 }
 
@@ -53,6 +55,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		ID         string      `json:"id"`
 		Active     []string    `json:"active"`
+		ActiveTab  int         `json:"activeTab"`
 		Tabs       []string    `json:"tabs"`
 		Workspaces []Workspace `json:"workspaces"`
 	}
@@ -65,6 +68,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	}
 	c.ID = raw.ID
 	c.Active = active
+	c.ActiveTab = raw.ActiveTab
 	c.Workspaces = raw.Workspaces
 	return nil
 }
@@ -219,7 +223,16 @@ func NormalizeConfig(cfg Config, opts ConfigOptions) Config {
 	if len(tabs) == 0 {
 		tabs = append(tabs, WorkspaceIDs(workspaces)...)
 	}
-	return Config{ID: id, Active: tabs, Workspaces: workspaces}
+	return Config{ID: id, Active: tabs, ActiveTab: activeTabIndex(cfg.ActiveTab, len(tabs)), Workspaces: workspaces}
+}
+
+// activeTabIndex keeps an active tab index inside a tab list, choosing the
+// first tab when the saved index is missing or out of range.
+func activeTabIndex(i, tabs int) int {
+	if i < 0 || i >= tabs {
+		return 0
+	}
+	return i
 }
 
 // NormalizeWorkspaces drops blank and repeated IDs and gives every
