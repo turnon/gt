@@ -22,6 +22,31 @@ func terminalLayout(t *testing.T, a *app) (string, paneKey) {
 	return dir, paneKey{Tab: tab.ID, Cell: a.Workspaces.Peek()[0].Layout.ID}
 }
 
+// stopTestTerminals hangs up every shell the panes run and waits for them to
+// finish: a shell writes its history into the test's HOME as it exits, which
+// must be done before the test's temp folders go.
+func stopTestTerminals(t *testing.T, a *app) {
+	t.Helper()
+	var terms []*terminal.Terminal
+	seen := map[*terminal.Terminal]bool{}
+	for _, p := range a.termPanes {
+		for _, tag := range p.order {
+			if tag.term != nil && !seen[tag.term] {
+				seen[tag.term] = true
+				terms = append(terms, tag.term)
+			}
+		}
+	}
+	a.stopTerminals(func(paneKey) bool { return true })
+	for _, term := range terms {
+		select {
+		case <-term.Done():
+		case <-time.After(10 * time.Second):
+			t.Error("a pane's shell still runs")
+		}
+	}
+}
+
 // A pane starts one shell, in its workspace folder, and keeps it across
 // frames; one that cannot start says why instead of trying again.
 func TestTerminalPaneStartsOneShell(t *testing.T) {
@@ -96,7 +121,7 @@ func TestTerminalPaneRunsAShell(t *testing.T) {
 		return terminal.New(terminal.Options{Command: []string{"/bin/sh"}, Dir: dir})
 	}
 	dir, key := terminalLayout(t, a)
-	defer a.stopTerminals(func(paneKey) bool { return true })
+	defer stopTestTerminals(t, a)
 
 	tt := ui.NewTester(a.view, 640, 400)
 	tt.Frame()
@@ -187,7 +212,7 @@ func TestTerminalTagShowsShellDirAndCloses(t *testing.T) {
 		})
 	}
 	dir, key := terminalLayout(t, a)
-	defer a.stopTerminals(func(paneKey) bool { return true })
+	defer stopTestTerminals(t, a)
 
 	tt := ui.NewTester(a.view, 640, 400)
 	tt.Frame()
@@ -290,7 +315,7 @@ func TestTerminalTagShowsShellIdleState(t *testing.T) {
 		})
 	}
 	_, key := terminalLayout(t, a)
-	defer a.stopTerminals(func(paneKey) bool { return true })
+	defer stopTestTerminals(t, a)
 
 	tt := ui.NewTester(a.view, 640, 400)
 	tt.Frame()
