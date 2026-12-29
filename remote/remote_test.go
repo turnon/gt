@@ -160,16 +160,19 @@ func TestRemoteBackendFileGitSearch(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("changed\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		changes := rc.GitStatus(dir)
+		changes, err := rc.GitStatus(context.Background(), dir)
+		if err != nil {
+			t.Fatalf("GitStatus: %v", err)
+		}
 		if changes[filepath.Join(dir, "a.txt")] != git.Modified {
 			t.Errorf("GitStatus = %#v", changes)
 		}
-		if base, has := rc.GitHeadText(filepath.Join(dir, "a.txt")); !has || base != "one pin\n" {
-			t.Errorf("GitHeadText = %q, %v", base, has)
+		if base, has, err := rc.GitHeadText(context.Background(), filepath.Join(dir, "a.txt")); err != nil || !has || base != "one pin\n" {
+			t.Errorf("GitHeadText = %q, %v, %v", base, has, err)
 		}
-		commit := rc.GitHeadCommit(dir)
-		if commit == "" {
-			t.Error("GitHeadCommit empty")
+		commit, err := rc.GitHeadCommit(context.Background(), dir)
+		if err != nil || commit == "" {
+			t.Errorf("GitHeadCommit = %q, %v", commit, err)
 		}
 	}
 }

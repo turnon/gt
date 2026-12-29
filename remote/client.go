@@ -196,36 +196,44 @@ func (rc *Client) Trash(path string) error {
 	return rc.conn.call("trash", pathParams{Path: path}, nil)
 }
 
-func (rc *Client) GitStatus(root string) map[string]git.Change {
+func (rc *Client) CreateFile(path string) error {
+	return rc.conn.call("create_file", pathParams{Path: path}, nil)
+}
+
+func (rc *Client) CreateDir(path string) error {
+	return rc.conn.call("create_dir", pathParams{Path: path}, nil)
+}
+
+func (rc *Client) GitStatus(ctx context.Context, root string) (map[string]git.Change, error) {
 	var res gitStatusResult
-	if err := rc.conn.call("git_status", gitRootParams{Root: root}, &res); err != nil {
-		return nil
+	if err := rc.conn.callContext(ctx, "git_status", gitRootParams{Root: root}, &res); err != nil {
+		return nil, err
 	}
-	return res.Changes
+	return res.Changes, nil
 }
 
-func (rc *Client) GitHeadCommit(root string) string {
+func (rc *Client) GitHeadCommit(ctx context.Context, root string) (string, error) {
 	var res gitHeadCommitResult
-	if err := rc.conn.call("git_head_commit", gitRootParams{Root: root}, &res); err != nil {
-		return ""
+	if err := rc.conn.callContext(ctx, "git_head_commit", gitRootParams{Root: root}, &res); err != nil {
+		return "", err
 	}
-	return res.Commit
+	return res.Commit, nil
 }
 
-func (rc *Client) GitHeadState(root string) string {
+func (rc *Client) GitHeadState(ctx context.Context, root string) (string, error) {
 	var res gitHeadStateResult
-	if err := rc.conn.call("git_head_state", gitRootParams{Root: root}, &res); err != nil {
-		return ""
+	if err := rc.conn.callContext(ctx, "git_head_state", gitRootParams{Root: root}, &res); err != nil {
+		return "", err
 	}
-	return res.State
+	return res.State, nil
 }
 
-func (rc *Client) GitHeadText(path string) (string, bool) {
+func (rc *Client) GitHeadText(ctx context.Context, path string) (string, bool, error) {
 	var res gitHeadTextResult
-	if err := rc.conn.call("git_head_text", pathParams{Path: path}, &res); err != nil {
-		return "", false
+	if err := rc.conn.callContext(ctx, "git_head_text", pathParams{Path: path}, &res); err != nil {
+		return "", false, err
 	}
-	return res.Text, res.Has
+	return res.Text, res.Has, nil
 }
 
 func (rc *Client) ListWorkspaceFiles(roots []string) []search.File {

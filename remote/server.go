@@ -19,8 +19,8 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/turnon/editor/lib/backend"
 	"github.com/turnon/editor/lib/git"
-	"github.com/turnon/gt/layout"
 	"github.com/turnon/editor/lib/lsp"
+	"github.com/turnon/gt/layout"
 	"github.com/turnon/gt/pi"
 	"github.com/turnon/gt/pty"
 
@@ -282,33 +282,68 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 		}
 		return nil, nil
 
+	case "create_file":
+		var p pathParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		if err := backend.CreateFile(p.Path); err != nil {
+			return nil, err
+		}
+		return nil, nil
+
+	case "create_dir":
+		var p pathParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		if err := backend.CreateDir(p.Path); err != nil {
+			return nil, err
+		}
+		return nil, nil
+
 	case "git_status":
 		var p gitRootParams
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		return gitStatusResult{Changes: git.Status(p.Root)}, nil
+		changes, err := git.Status(s.ctx, p.Root)
+		if err != nil {
+			return nil, err
+		}
+		return gitStatusResult{Changes: changes}, nil
 
 	case "git_head_commit":
 		var p gitRootParams
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		return gitHeadCommitResult{Commit: git.HeadCommit(p.Root)}, nil
+		commit, err := git.HeadCommit(s.ctx, p.Root)
+		if err != nil {
+			return nil, err
+		}
+		return gitHeadCommitResult{Commit: commit}, nil
 
 	case "git_head_state":
 		var p gitRootParams
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		return gitHeadStateResult{State: git.HeadState(p.Root)}, nil
+		state, err := git.HeadState(s.ctx, p.Root)
+		if err != nil {
+			return nil, err
+		}
+		return gitHeadStateResult{State: state}, nil
 
 	case "git_head_text":
 		var p pathParams
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		text, has := git.HeadText(p.Path)
+		text, has, err := git.HeadText(s.ctx, p.Path)
+		if err != nil {
+			return nil, err
+		}
 		return gitHeadTextResult{Text: text, Has: has}, nil
 
 	case "list_workspace_files":
@@ -1150,7 +1185,7 @@ func (s *serverSession) watchLoop(ctx context.Context, root string, w *serverWat
 		}
 		s.mu.Unlock()
 	}()
-	lastCommit := git.HeadState(root)
+	lastCommit, _ := git.HeadState(ctx, root)
 	ticker := time.NewTicker(300 * time.Millisecond)
 	defer ticker.Stop()
 	ticks := 0
@@ -1168,7 +1203,7 @@ func (s *serverSession) watchLoop(ctx context.Context, root string, w *serverWat
 			if events := diffTree(prev, next); len(events) > 0 {
 				prev = next
 				s.push("file_events", fileEventsEvent{Root: root, Events: events})
-				if commit := git.HeadState(root); commit != lastCommit {
+				if commit, err := git.HeadState(ctx, root); err == nil && commit != lastCommit {
 					lastCommit = commit
 					s.push("git_event", gitEvent{Root: root})
 				}
@@ -1176,7 +1211,7 @@ func (s *serverSession) watchLoop(ctx context.Context, root string, w *serverWat
 			}
 			prev = next
 			if ticks%4 == 0 {
-				if commit := git.HeadState(root); commit != lastCommit {
+				if commit, err := git.HeadState(ctx, root); err == nil && commit != lastCommit {
 					lastCommit = commit
 					s.push("git_event", gitEvent{Root: root})
 				}

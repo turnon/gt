@@ -18,8 +18,8 @@ github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZb
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
-github.com/turnon/editor v0.1.1 h1:lhC1R20dkjaBZU9XvrwZMvk0421U9f5bOBUj9q19evE=
-github.com/turnon/editor v0.1.1/go.mod h1:YQ8bv+2khpN337BgARxKFl7q+hU7MgOTEw40LEnGxpI=
+github.com/turnon/editor v0.2.0 h1:Jru2gSprBuOauOlflsi5pRylD3G54whh+DTpXihbKL8=
+github.com/turnon/editor v0.2.0/go.mod h1:YQ8bv+2khpN337BgARxKFl7q+hU7MgOTEw40LEnGxpI=
 github.com/ulikunitz/xz v0.5.15 h1:9DNdB5s+SgV3bQ2ApL10xRc35ck0DuIX/isZvIk+ubY=
 github.com/ulikunitz/xz v0.5.15/go.mod h1:nbz6k7qbPmH4IRqmfOplQw/tblSgqTqBwxkY0oWt/14=
 go.digitalxero.dev/rpm v0.3.4 h1:iq+rx7zB6wQeNhLQ1mcvW92v9ZqNaxCvuu0+nPVit4w=
