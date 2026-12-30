@@ -18,10 +18,10 @@ github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZb
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
-github.com/turnon/editor v0.2.0 h1:Jru2gSprBuOauOlflsi5pRylD3G54whh+DTpXihbKL8=
-github.com/turnon/editor v0.2.0/go.mod h1:YQ8bv+2khpN337BgARxKFl7q+hU7MgOTEw40LEnGxpI=
-github.com/turnon/layout v0.2.0 h1:mK0KyZYoZShxLvzgSbXIsPvw/1Dsgk0dL9ik01yGvF4=
-github.com/turnon/layout v0.2.0/go.mod h1:Qb7TuzjrKOK+BPrggmw7aMSZoDXTN9ZqxAgqta69J+U=
+github.com/turnon/editor v0.2.1 h1:/qFDMAE7YOyV+NkaP3+rtXcIwGtwk08hAvS6cqYsKG8=
+github.com/turnon/editor v0.2.1/go.mod h1:YQ8bv+2khpN337BgARxKFl7q+hU7MgOTEw40LEnGxpI=
+github.com/turnon/layout v0.2.1 h1:XoGbJr5QtqDD/gxSv21NPSmipAb7pn3hEoVVJnKD04M=
+github.com/turnon/layout v0.2.1/go.mod h1:mV2G/9t/RtYoCEhdFP5LXCKnl71bccsQd74Ms7BPuyQ=
 github.com/ulikunitz/xz v0.5.15 h1:9DNdB5s+SgV3bQ2ApL10xRc35ck0DuIX/isZvIk+ubY=
 github.com/ulikunitz/xz v0.5.15/go.mod h1:nbz6k7qbPmH4IRqmfOplQw/tblSgqTqBwxkY0oWt/14=
 go.digitalxero.dev/rpm v0.3.4 h1:iq+rx7zB6wQeNhLQ1mcvW92v9ZqNaxCvuu0+nPVit4w=

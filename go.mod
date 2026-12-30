@@ -6,8 +6,8 @@ tool github.com/egoist/mygo/cmd/mygo
 
 require (
 	github.com/egoist/mygo v1.0.0-beta.17
-	github.com/turnon/editor v0.2.0
-	github.com/turnon/layout v0.2.0
+	github.com/turnon/editor v0.2.1
+	github.com/turnon/layout v0.2.1
 	golang.org/x/net v0.59.0
 )
 
