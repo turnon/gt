@@ -260,6 +260,17 @@ type piSessionsParams struct {
 type piSessionsResult struct {
 	Sessions []pi.SessionInfo `json:"sessions"`
 }
+type piSearchSessionsParams struct {
+	Cwd       string   `json:"cwd"`
+	Query     string   `json:"query"`
+	MatchCase bool     `json:"matchCase"`
+	Regex     bool     `json:"regex"`
+	Roles     []string `json:"roles,omitempty"`
+}
+type piSearchSessionsResult struct {
+	Groups  []pi.SessionGroup `json:"groups"`
+	Matches int               `json:"matches"`
+}
 
 type termStartParams struct {
 	Dir   string `json:"dir"`

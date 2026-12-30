@@ -17,7 +17,7 @@ import (
 func startTestRemote(t *testing.T, cfg remote.Config, cwd string) (string, func()) {
 	t.Helper()
 	if cfg.PiBin == "" {
-		cfg.PiBin = "pi2"
+		cfg.PiBin = "pi"
 	}
 	srv := remote.NewServer(cfg, cwd)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -48,7 +48,7 @@ func TestRemoteClientAppOpensServerFile(t *testing.T) {
 	}
 	defer rc.Close()
 
-	cfg := config{piBin: "pi2", streamingBehavior: "steer", configPath: filepath.Join(t.TempDir(), "client.json")}
+	cfg := config{piBin: "pi", streamingBehavior: "steer", configPath: filepath.Join(t.TempDir(), "client.json")}
 	a := newApp(cfg)
 	a.remote = rc
 	a.SetBackend(rc)

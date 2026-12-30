@@ -28,13 +28,13 @@ picker.
 ## Requirements
 
 - Go 1.27+ and MyGo 1.0.0-beta.15 (the `go.mod` pins them)
-- `pi2` on `PATH` (override with `-pi <path>` or `GT_PI`)
+- `pi` on `PATH` (override with `-pi <path>` or `GT_PI`)
 
 Each tag in a conversation pane starts its own RPC child, with the pane's
 workspace folder as its working directory:
 
 ```bash
-cd /path/to/workspace && pi2 --mode rpc
+cd /path/to/workspace && pi --mode rpc
 ```
 
 Pass `-no-session` if you want pi to use an ephemeral session instead.
@@ -183,7 +183,7 @@ go tool mygo vet .
 
 | Flag | Meaning |
 |---|---|
-| `-pi <path>` | pi executable (default `pi2`, or `$GT_PI`/`$GI_PI`) |
+| `-pi <path>` | pi executable (default `pi`, or `$GT_PI`) |
 | `-dir <dir>` | working directory of the window, and of a tab-less conversation |
 | `-provider <name>` | passed through to pi (requires `-model`) |
 | `-model <pattern>` | passed through to pi |

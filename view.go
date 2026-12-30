@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/turnon/editor/lib/search"
 	"github.com/turnon/gt/pi"
 	layout "github.com/turnon/layout/lib"
 )
@@ -90,6 +91,11 @@ var (
 	statsChip            = s.Of(statusChip, s.Underline(false), s.Hover(s.Background(s.Palette.SurfaceHover), s.Underline(false)))
 	promptForkSwitch     = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 	pickRow              = s.Of(s.Width(s.Fill), s.Padding(6, 8), s.Radius(0), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Border)))
+	sessionGroupToggle   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(18), s.Height(18), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
+	sessionSearchToggle  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Width(24), s.Height(24), s.Padding(0), s.NoShrink(true), s.Radius(0), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)), s.Checked(s.TextColor(s.Palette.Accent)))
+	sessionGroupTitle    = s.Of(s.FontSize(12), s.FontWeight(s.Bold), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
+	sessionMatchRole     = s.Of(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+	sessionMatchText     = s.Of(s.Font("monospace"), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0.01), s.MaxLines(1))
 	menuPanel            = s.Of(s.Padding(12), s.Gap(8), s.Radius(0), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip), ui.Animate(&ui.Transition{Animation: ui.Snappy, Flip: true}), s.Enter(s.Opacity(0), s.Y(-6)), s.Exit(s.Opacity(0), s.Y(-6)))
 	sheetInput           = s.Of(s.Width(s.Fill), s.Padding(7, 10), s.Radius(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Focused(s.BorderColor(s.Palette.Accent)))
 	widgetBar            = s.Of(s.Padding(4, 20), s.Gap(2))
@@ -1227,39 +1233,214 @@ func (a *app) sessionAgentState(s pi.SessionInfo) (streaming, done bool) {
 	return
 }
 
-// sessionSheet raises the session menu below a conversation pane's header
-// plus: this project's saved sessions, newest first, with the one in use
-// marked, prompts of sessions with a live agent highlighted, and a row to
-// start another. Choosing one adds its tag to the header.
-func (a *app) sessionSheet(c *conversation, g *pi.Agent, anchor, pane ui.Element, open *ui.Signal[bool]) {
-	a.paneMenuPanel(anchor, pane, ui.SideBottom, open, nil, "Switch session", "", "", nil, func() []sheetItem {
-		list := g.Sessions.Get()
-		id, path := g.SessionID.Get(), g.SessionPath.Get()
-		items := make([]sheetItem, 0, len(list)+1)
-		items = append(items, sheetItem{
-			key:    "\x00new",
-			label:  "New session",
-			detail: "⌘N",
-			choose: c.NewSession,
-		})
-		for _, s := range list {
-			key := s.ID
-			if key == "" {
-				key = s.Path
-			}
-			streaming, done := a.sessionAgentState(s)
-			items = append(items, sheetItem{
-				key:       key,
-				label:     pi.SessionTitle(s),
-				detail:    pi.SessionMeta(s),
-				current:   id != "" && s.ID == id || path != "" && s.Path == path,
-				streaming: streaming,
-				done:      done,
-				choose:    func() { c.OpenSession(s) },
-			})
+// sessionSearchResultsWidth is how wide the session search results are:
+// the widest session heading, with its toggle and count, or the widest shown
+// match line, with its type and row padding.
+func sessionSearchResultsWidth(st *sessionSearchState, groups []pi.SessionGroup) float32 {
+	var maxW float32
+	for _, grp := range groups {
+		title := pi.SessionTitle(grp.Session)
+		w := float32(18+2*6+8) +
+			ui.ShapeText(title, sessionGroupTitle, 0).Width +
+			ui.ShapeText(strconv.Itoa(len(grp.Matches)), small, 0).Width
+		if w > maxW {
+			maxW = w
 		}
-		return items
+		if st.Collapsed.Has(grp.Session.Path) {
+			continue
+		}
+		for _, m := range grp.Matches {
+			role := m.Category
+			if role == "" {
+				role = m.Role
+			}
+			w := float32(6+26) +
+				ui.ShapeText(role, sessionMatchRole, 0).Width +
+				6 + ui.ShapeText(m.Text, sessionMatchText, 0).Width
+			if w > maxW {
+				maxW = w
+			}
+		}
+	}
+	return maxW
+}
+
+// sessionSheet raises the session menu below a conversation pane's header
+// plus: a keyword field over the project's saved sessions, newest first. An
+// empty field lists the sessions, with the one in use marked and a row to
+// start another; typing searches every session's full history and groups the
+// matches by session. Choosing a session, or one of its matches, adds its tag
+// to the header.
+func (a *app) sessionSheet(c *conversation, g *pi.Agent, anchor, pane ui.Element, sh *paneSheets) {
+	st := sh.sessionSearch
+	open := sh.session
+	ui.Popover(anchor, open, func(panel ui.Element) {
+		room := menuRoom(pane, anchor, ui.SideBottom)
+		panel.Label("Switch session")
+		panel.Style(menuPanel, s.Width(menuWidth(pane)), s.MaxHeight(room))
+		ui.OnCleanup(func() {
+			st.cancelSearch()
+			st.gen++
+		})
+		ui.Watch(func() string {
+			return sessionSearchWatchKey(g, st)
+		}, func(string, string) {
+			a.runSessionSearch(c, g, st)
+		})
+		// At least one message type stays chosen: removing the last one puts
+		// back what was chosen before it.
+		ui.WatchFunc(func() []string {
+			return st.Roles.Get()
+		}, func(v, prev []string) {
+			if len(v) != 0 {
+				return
+			}
+			if len(prev) > 0 {
+				st.Roles.Set(append([]string(nil), prev...))
+				return
+			}
+			st.Roles.Set(append([]string(nil), defaultSessionSearchRoles...))
+		}, slices.Equal[[]string])
+
+		ui.Text("Switch session").Style(dialogTitle)
+		filter := ui.TextInput(st.Query).Search()
+		filter.Style(sheetInput, s.Padding(7, 54, 7, 10))
+		filter.Label("Search sessions")
+		filter.Placeholder("Search session history…")
+		filter.Focus()
+		filter.Children(func() {
+			ui.Row().Style(
+				s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(4),
+				s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(0),
+			).Children(func() {
+				ui.ToggleBase(st.MatchCase).Style(sessionSearchToggle).Label("Match case").Tooltip("Match case").Children(func() {
+					ui.Text("Aa").Style(s.FontSize(12))
+				})
+				ui.ToggleBase(st.Regex).Style(sessionSearchToggle).Label("Use regular expression").Tooltip("Use regular expression").Children(func() {
+					ui.Text(".*").Style(s.FontSize(12))
+				})
+			})
+		})
+
+		ui.MultiSelect(st.Roles, []string{
+			pi.SessionRoleUser, pi.SessionRoleAssistant, pi.SessionRoleThink,
+		}).Label("Message types").Placeholder("Choose message types").Style(s.Width(s.Fill))
+
+		listHeight := room - 170
+		if h := pane.LayoutBounds().H; h > 0 {
+			listHeight = min(listHeight, 0.7*h)
+		}
+
+		items := ui.NewMemoFunc(func() []sheetItem {
+			return a.sessionSheetItems(c, g)
+		}, func(x, y []sheetItem) bool {
+			return slices.EqualFunc(x, y, func(p, q sheetItem) bool {
+				return p.key == q.key && p.label == q.label && p.detail == q.detail &&
+					p.current == q.current && p.streaming == q.streaming && p.done == q.done
+			})
+		})
+
+		ui.Show(func() bool { return strings.TrimSpace(st.Query.Get()) == "" }, func() {
+			ui.ScrollView().Style(s.MaxHeight(max(listHeight, 80)), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+					ui.For(items, func(it sheetItem) string { return it.key }, func(it sheetItem) {
+						choiceRow(open, it)
+					})
+				})
+			})
+		})
+
+		ui.Show(func() bool { return strings.TrimSpace(st.Query.Get()) != "" }, func() {
+			ui.Show(func() bool { return st.Searching.Get() }, func() {
+				ui.Text("Searching…").Style(small)
+			})
+			ui.Show(func() bool { return !st.Searching.Get() && st.Status.Get() != "" }, func() {
+				ui.Text(st.Status).Style(small)
+			})
+			ui.ScrollView().Style(s.MaxHeight(max(listHeight, 80)), s.Width(s.Fill), s.Overflow(s.ScrollBoth)).Children(func() {
+				ui.Column().Style(s.MinWidth(s.Fill), s.Width(func() float32 {
+					return sessionSearchResultsWidth(st, st.Results.Get())
+				}), s.Gap(6)).Children(func() {
+					ui.For(st.Results, func(grp pi.SessionGroup) string { return grp.Session.Path }, func(grp pi.SessionGroup) {
+						ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
+							title := pi.SessionTitle(grp.Session)
+							ui.Row().Style(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center), s.Width(s.Fill), s.Padding(2, 4)).Children(func() {
+								ui.ButtonBase().Style(sessionGroupToggle).Label(func() string {
+									if st.Collapsed.Has(grp.Session.Path) {
+										return "Expand " + title
+									}
+									return "Collapse " + title
+								}).OnClick(func() {
+									st.Collapsed.Toggle(grp.Session.Path)
+								}).Children(func() {
+									ui.Text(func() string {
+										if st.Collapsed.Has(grp.Session.Path) {
+											return "▸"
+										}
+										return "▾"
+									}).Style(s.FontSize(11))
+								})
+								ui.Text(title).Style(sessionGroupTitle).Tooltip(pi.SessionMeta(grp.Session))
+								ui.Text(strconv.Itoa(len(grp.Matches))).Style(small, s.NoShrink(true))
+							})
+							ui.Show(func() bool { return !st.Collapsed.Has(grp.Session.Path) }, func() {
+								ui.Column().Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
+									ui.For(grp.Matches, func(m pi.SessionMatch) string { return m.Key() }, func(m pi.SessionMatch) {
+										ui.Button("").Style(pickRow, s.Padding(3, 6, 3, 26)).Label(m.Text).Children(func() {
+											ui.Row().Style(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+												role := m.Category
+												if role == "" {
+													role = m.Role
+												}
+												ui.Text(role).Style(sessionMatchRole)
+												ui.Spans(highlightSpans(m.Text, m.Query, search.Options{MatchCase: m.MatchCase, Regex: m.Regex})).Style(sessionMatchText)
+											})
+										}).OnClick(func() {
+											open.Set(false)
+											c.OpenSession(grp.Session)
+										})
+									})
+								})
+							})
+						})
+					})
+				})
+			})
+		})
+
+		ui.Text("Type to search full history · Esc to close").Style(small)
+	}, ui.Placement{Side: ui.SideBottom, Align: s.Center, Offset: 4})
+}
+
+// sessionSheetItems lists the rows of the session menu when no keyword is
+// typed: New session and this project's saved sessions, newest first.
+func (a *app) sessionSheetItems(c *conversation, g *pi.Agent) []sheetItem {
+	list := g.Sessions.Get()
+	id, path := g.SessionID.Get(), g.SessionPath.Get()
+	items := make([]sheetItem, 0, len(list)+1)
+	items = append(items, sheetItem{
+		key:    "\x00new",
+		label:  "New session",
+		detail: "⌘N",
+		choose: c.NewSession,
 	})
+	for _, sess := range list {
+		key := sess.ID
+		if key == "" {
+			key = sess.Path
+		}
+		streaming, done := a.sessionAgentState(sess)
+		items = append(items, sheetItem{
+			key:       key,
+			label:     pi.SessionTitle(sess),
+			detail:    pi.SessionMeta(sess),
+			current:   id != "" && sess.ID == id || path != "" && sess.Path == path,
+			streaming: streaming,
+			done:      done,
+			choose:    func() { c.OpenSession(sess) },
+		})
+	}
+	return items
 }
 
 // alertDialog is AlertDialog with square corners: its panel takes the

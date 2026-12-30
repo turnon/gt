@@ -290,6 +290,19 @@ func (rc *Client) ListSessions(cwd string) []pi.SessionInfo {
 	return res.Sessions
 }
 
+// SearchSessions searches the saved sessions of cwd's project on the server,
+// grouping the matches by session.
+func (rc *Client) SearchSessions(ctx context.Context, cwd, query string, opts pi.SessionSearchOptions) ([]pi.SessionGroup, int, error) {
+	var res piSearchSessionsResult
+	err := rc.conn.callContext(ctx, "pi_search_sessions", piSearchSessionsParams{
+		Cwd: cwd, Query: query, MatchCase: opts.MatchCase, Regex: opts.Regex, Roles: opts.Roles,
+	}, &res)
+	if err != nil {
+		return nil, 0, err
+	}
+	return res.Groups, res.Matches, nil
+}
+
 // --- watches ---------------------------------------------------------------
 
 func (rc *Client) Watch(root string, onFile func([]mygo.FileEvent), onGit func(), onErr func(error)) error {

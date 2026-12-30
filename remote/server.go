@@ -525,6 +525,18 @@ func (s *serverSession) call(method string, raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return piSessionsResult{Sessions: pi.ListSessions(pi.SessionsDirForCwd(p.Cwd))}, nil
+	case "pi_search_sessions":
+		var p piSearchSessionsParams
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		groups, matches, err := pi.SearchSessionsContext(context.Background(), pi.SessionsDirForCwd(p.Cwd), p.Query, pi.SessionSearchOptions{
+			MatchCase: p.MatchCase, Regex: p.Regex, Roles: p.Roles,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return piSearchSessionsResult{Groups: groups, Matches: matches}, nil
 
 	case "term_start":
 		var p termStartParams

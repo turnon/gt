@@ -24,7 +24,7 @@ import (
 func startTestRemote(t *testing.T, cfg Config, cwd string) (string, func()) {
 	t.Helper()
 	if cfg.PiBin == "" {
-		cfg.PiBin = "pi2"
+		cfg.PiBin = "pi"
 	}
 	srv := NewServer(cfg, cwd)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

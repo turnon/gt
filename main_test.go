@@ -56,7 +56,7 @@ func testAgent(a *app) *pi.Agent { return a.primaryAgent() }
 // newTestApp makes an app whose view runs without starting pi. Commands go
 // through exec, which tests replace.
 func newTestApp() *app {
-	a := newApp(config{piBin: "pi2", streamingBehavior: "steer"})
+	a := newApp(config{piBin: "pi", streamingBehavior: "steer"})
 	a.autoStart = false
 	// Tests decide the models and their order, not the machine's models.json.
 	a.modelsConfigPath = ""

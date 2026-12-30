@@ -207,12 +207,13 @@ type app struct {
 // paneSheets are the menus of one conversation sub-window, raised from its
 // header.
 type paneSheets struct {
-	model      *ui.Signal[bool]
-	query      *ui.Signal[string]
-	thinking   *ui.Signal[bool]
-	session    *ui.Signal[bool]
-	prompts    *ui.Signal[bool]
-	promptFork *ui.Signal[bool]
+	model         *ui.Signal[bool]
+	query         *ui.Signal[string]
+	thinking      *ui.Signal[bool]
+	session       *ui.Signal[bool]
+	sessionSearch *sessionSearchState
+	prompts       *ui.Signal[bool]
+	promptFork    *ui.Signal[bool]
 }
 
 // defaultPaneKey is the conversation of a window with no tabs: the folder
@@ -510,12 +511,13 @@ func (a *app) sheetsAt(key paneKey) *paneSheets {
 
 func newPaneSheets() *paneSheets {
 	return &paneSheets{
-		model:      ui.NewSignal(false),
-		query:      ui.NewSignal(""),
-		thinking:   ui.NewSignal(false),
-		session:    ui.NewSignal(false),
-		prompts:    ui.NewSignal(false),
-		promptFork: ui.NewSignal(false),
+		model:         ui.NewSignal(false),
+		query:         ui.NewSignal(""),
+		thinking:      ui.NewSignal(false),
+		session:       ui.NewSignal(false),
+		sessionSearch: newSessionSearchState(),
+		prompts:       ui.NewSignal(false),
+		promptFork:    ui.NewSignal(false),
 	}
 }
 
@@ -565,6 +567,9 @@ func (a *app) openSheet(g *pi.Agent, kind sheetKind) {
 	if kind == sheetModel {
 		sh.query.Set("")
 	}
+	if kind == sheetSession && sh.sessionSearch != nil {
+		sh.sessionSearch.reset()
+	}
 	if kind == sheetPrompts {
 		sh.promptFork.Set(false)
 	}
@@ -609,7 +614,7 @@ func (a *app) paneKinds() []layout.Kind {
 				c := a.convAt(key)
 				g := c.ShownAgent()
 				sh := a.sheetsAt(key)
-				a.sessionSheet(c, g, bar, paneEl, sh.session)
+				a.sessionSheet(c, g, bar, paneEl, sh)
 			},
 			Body: func(s *layout.Layout, key layout.Key, pane ui.Element) {
 				a.conversationBody(key, pane)
@@ -897,7 +902,7 @@ func parseFlags(args []string) (config, error) {
 		fs.PrintDefaults()
 	}
 
-	bin := fs.String("pi", envOr("GT_PI", envOr("GI_PI", "pi2")), "pi executable to run in RPC mode")
+	bin := fs.String("pi", envOr("GT_PI", "pi"), "pi executable to run in RPC mode")
 	cwd := fs.String("dir", "", "working directory for pi (default: current directory)")
 	provider := fs.String("provider", "", "provider passed to pi")
 	model := fs.String("model", "", "model passed to pi")
