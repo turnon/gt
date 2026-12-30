@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -126,8 +128,9 @@ func SearchSessionsContext(ctx context.Context, dir, query string, opts SessionS
 	return SearchSessionFiles(ctx, ListSessions(dir), query, opts)
 }
 
-// SearchSessionFiles searches the histories of the given sessions, keeping
-// their order. A session whose file cannot be read is skipped.
+// SearchSessionFiles searches the histories of the given sessions in
+// parallel, keeping their order. A session whose file cannot be read is
+// matched by its saved metadata if it has any.
 func SearchSessionFiles(ctx context.Context, sessions []SessionInfo, query string, opts SessionSearchOptions) ([]SessionGroup, int, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
@@ -139,65 +142,166 @@ func SearchSessionFiles(ctx context.Context, sessions []SessionInfo, query strin
 	if err != nil {
 		return nil, 0, err
 	}
+	if len(sessions) == 0 {
+		return nil, 0, nil
+	}
+
+	type job struct {
+		index   int
+		session SessionInfo
+	}
+	type outcome struct {
+		session SessionInfo
+		matches []SessionMatch
+	}
+	// Each session's answer has its own slot, so workers finishing out of
+	// order wait there while the main goroutine commits results in session
+	// order.
+	results := make([]chan outcome, len(sessions))
+	for i := range results {
+		results[i] = make(chan outcome, 1)
+	}
+	jobs := make(chan job, max(1, min(runtime.GOMAXPROCS(0), sessionSearchWorkers, len(sessions)))*2)
+	done := make(chan struct{})
+	var stopOnce sync.Once
+	stop := func() { stopOnce.Do(func() { close(done) }) }
+
+	var feedWG, workWG sync.WaitGroup
+	feedWG.Add(1)
+	go func() {
+		defer feedWG.Done()
+		defer close(jobs)
+		for i, s := range sessions {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			default:
+			}
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case jobs <- job{index: i, session: s}:
+			}
+		}
+	}()
+	workers := max(1, min(runtime.GOMAXPROCS(0), sessionSearchWorkers, len(sessions)))
+	for range workers {
+		workWG.Add(1)
+		go func() {
+			defer workWG.Done()
+			for {
+				select {
+				case <-done:
+					return
+				case <-ctx.Done():
+					return
+				default:
+				}
+				select {
+				case <-done:
+					return
+				case <-ctx.Done():
+					return
+				case j, ok := <-jobs:
+					if !ok {
+						return
+					}
+					results[j.index] <- searchSessionFile(ctx, j.session, query, opts, re)
+				}
+			}
+		}()
+	}
 
 	var groups []SessionGroup
 	total := 0
-	for _, s := range sessions {
-		if err := ctx.Err(); err != nil {
-			return nil, 0, err
-		}
-		var lines []sessionSearchLine
-		if s.Path != "" {
-			info, found, ok := scanSessionForSearch(s.Path)
-			if ok {
-				s = mergeSessionInfo(s, info)
+	for i := range sessions {
+		select {
+		case <-ctx.Done():
+			stop()
+			workWG.Wait()
+			feedWG.Wait()
+			return nil, 0, ctx.Err()
+		case out := <-results[i]:
+			matches := out.matches
+			if remaining := SessionSearchLimit - total; len(matches) > remaining {
+				matches = matches[:remaining]
 			}
-			lines = found
-		}
-		// When a session's file cannot be read, its saved metadata still
-		// gives a keyword something to match, as the session menu showed it.
-		if len(lines) == 0 {
-			if s.FirstMessage != "" {
-				lines = append(lines, sessionSearchLine{message: 0, role: "user", text: strings.TrimSpace(s.FirstMessage)})
-			}
-			if s.LastMessage != "" && s.LastMessage != s.FirstMessage {
-				lines = append(lines, sessionSearchLine{message: 1, role: "user", text: strings.TrimSpace(s.LastMessage)})
-			}
-		}
-		matches := make([]SessionMatch, 0)
-		if s.Name != "" && opts.allows("name") {
-			matches = append(matches, matchSessionText(s, sessionSearchLine{
-				message: -1,
-				role:    "name",
-				line:    0,
-				text:    strings.TrimSpace(s.Name),
-			}, query, opts, re, SessionSearchLimit-total)...)
-		}
-		for _, line := range lines {
-			if total+len(matches) >= SessionSearchLimit {
-				break
-			}
-			if !opts.allows(line.role) {
+			if len(matches) == 0 {
 				continue
 			}
-			matches = append(matches, matchSessionText(s, line, query, opts, re, SessionSearchLimit-total-len(matches))...)
-		}
-		if len(matches) == 0 {
-			continue
-		}
-		if total+len(matches) > SessionSearchLimit {
-			matches = matches[:SessionSearchLimit-total]
-		}
-		total += len(matches)
-		groups = append(groups, SessionGroup{Session: s, Matches: matches})
-		if total >= SessionSearchLimit {
-			break
+			total += len(matches)
+			groups = append(groups, SessionGroup{Session: out.session, Matches: matches})
+			if total >= SessionSearchLimit {
+				stop()
+				workWG.Wait()
+				feedWG.Wait()
+				return groups, total, nil
+			}
 		}
 	}
+	workWG.Wait()
+	feedWG.Wait()
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
 	return groups, total, nil
+}
+
+// sessionSearchWorkers bounds the sessions a search reads at once.
+const sessionSearchWorkers = 8
+
+// searchSessionFile reads one session and finds up to the search limit of
+// its matches.
+func searchSessionFile(ctx context.Context, s SessionInfo, query string, opts SessionSearchOptions, re *regexp.Regexp) (out struct {
+	session SessionInfo
+	matches []SessionMatch
+}) {
+	var lines []sessionSearchLine
+	if s.Path != "" {
+		info, found, ok := scanSessionForSearch(s.Path)
+		if ok {
+			s = mergeSessionInfo(s, info)
+		}
+		lines = found
+	}
+	// When a session's file cannot be read, its saved metadata still gives
+	// a keyword something to match, as the session menu showed it.
+	if len(lines) == 0 {
+		if s.FirstMessage != "" {
+			lines = append(lines, sessionSearchLine{message: 0, role: "user", text: strings.TrimSpace(s.FirstMessage)})
+		}
+		if s.LastMessage != "" && s.LastMessage != s.FirstMessage {
+			lines = append(lines, sessionSearchLine{message: 1, role: "user", text: strings.TrimSpace(s.LastMessage)})
+		}
+	}
+	matches := make([]SessionMatch, 0)
+	if s.Name != "" && opts.allows("name") {
+		matches = append(matches, matchSessionText(s, sessionSearchLine{
+			message: -1,
+			role:    "name",
+			line:    0,
+			text:    strings.TrimSpace(s.Name),
+		}, query, opts, re, SessionSearchLimit)...)
+	}
+	for _, line := range lines {
+		if err := ctx.Err(); err != nil {
+			break
+		}
+		if len(matches) >= SessionSearchLimit {
+			break
+		}
+		if !opts.allows(line.role) {
+			continue
+		}
+		matches = append(matches, matchSessionText(s, line, query, opts, re, SessionSearchLimit-len(matches))...)
+	}
+	out.session = s
+	out.matches = matches
+	return out
 }
 
 // matchSessionText finds up to limit occurrences of re in one line of a
