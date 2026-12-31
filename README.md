@@ -124,7 +124,7 @@ shape. The layout tree and configuration live in the reusable `layout`
 package (see `../layout/lib/README.md`). The file tree and editor, including git
 marks, language servers, references, file watching and the interaction
 between tree and editor, live in the reusable library `github.com/turnon/editor/lib`
-(`../editor/lib`); `gt` imports it, while keeping its own sub-window header
+(`../editor/lib`, see `../editor/README.md`); `gt` imports it, while keeping its own sub-window header
 file tags built on the library's opened files.
 
 Application settings live apart from the layout in `~/.gt97/settings.json`:
@@ -445,8 +445,8 @@ prompt templates are handled by pi itself.
 | `robot.go` | robot-mode session listing for app tests |
 | `remote_run.go` | remote server/client mode startup |
 | `../layout/lib/` | workspaces, tabs, pane layout tree, chrome, and `layout.json` config; see `../layout/lib/README.md` |
-| `../editor/lib/` | reusable tree and editor library: opened files, editor tabs, git marks, LSP, references, watchers, rename/delete sync, and tree/editor interaction; `../editor/main.go` is a standalone single-editor app using it |
-| `../editor/lib/tree/` | folder tree, file search by name, content search and replace; see `../editor/lib/tree/README.md` |
+| `../editor/lib/` | reusable tree and editor library: opened files, editor tabs, git marks, LSP, references, watchers, rename/delete sync, and tree/editor interaction; `../editor/main.go` is a standalone single-editor app using it; see `../editor/README.md` |
+| `../editor/lib/tree/` | folder tree, file search by name, content search and replace |
 | `../editor/lib/backend/` | local/remote boundary for files, workspace paths, and trash |
 | `../editor/lib/search/` | workspace content search and replace |
 | `../editor/lib/git/` | git status and change queries |
