@@ -1,6 +1,6 @@
 # gt
 
-A native desktop window for [pi](../../pi)'s RPC mode. `gt` starts a
+A native desktop window for pi's RPC mode. `gt` starts a
 long-lived pi child process for each tag in each conversation pane, in the
 workspace folder the pane shows, and speaks the JSONL RPC protocol over its
 stdin/stdout. It then draws the conversation with MyGo's native UI: tabs of
@@ -121,11 +121,11 @@ started in when it is missing:
 Older files that use `"tabs"` for `active`, `"path"` for a workspace `id`, or
 `"layout"` for a node's direction are still read and rewritten in the current
 shape. The layout tree and configuration live in the reusable `layout`
-package (see `../layout/lib/README.md`). The file tree and editor, including git
+package. The file tree and editor, including git
 marks, language servers, references, file watching and the interaction
-between tree and editor, live in the reusable library `github.com/turnon/editor/lib`
-(`../editor/lib`, see `../editor/README.md`); `gt` imports it, while keeping its own sub-window header
-file tags built on the library's opened files.
+between tree and editor, live in the reusable editor library; `gt` imports it,
+while keeping its own sub-window header file tags built on the library's
+opened files.
 
 Application settings live apart from the layout in `~/.gt97/settings.json`:
 
@@ -437,21 +437,13 @@ prompt templates are handled by pi itself.
 | `conversation.go` | conversation pane tags: one pi agent per tag |
 | `extension.go` | extension dialogs and their queue |
 | `terminal.go` | terminal pane view, tags, and shell lifecycle |
-| `editorlib.go` | adapters from gt's layout and backend to `editor/lib` |
-| `opened.go` | `~/.gt97/opened.json`: editors from `editor/lib` and conversation tags per node |
-| `remoteeditor.go` | adapts the remote client to `editor/lib`'s watch and LSP interfaces |
+| `editorlib.go` | adapters from gt's layout and backend to the editor library |
+| `opened.go` | `~/.gt97/opened.json`: editors from the editor library and conversation tags per node |
+| `remoteeditor.go` | adapts the remote client to the editor library's watch and LSP interfaces |
 | `notify.go` | system notifications when a conversation run settles |
 | `settings.go`, `settingsconfig.go` | sidebar settings page and `~/.gt97/settings.json` |
 | `robot.go` | robot-mode session listing for app tests |
 | `remote_run.go` | remote server/client mode startup |
-| `../layout/lib/` | workspaces, tabs, pane layout tree, chrome, and `layout.json` config; see `../layout/lib/README.md` |
-| `../editor/lib/` | reusable tree and editor library: opened files, editor tabs, git marks, LSP, references, watchers, rename/delete sync, and tree/editor interaction; `../editor/main.go` is a standalone single-editor app using it; see `../editor/README.md` |
-| `../editor/lib/tree/` | folder tree, file search by name, content search and replace |
-| `../editor/lib/backend/` | local/remote boundary for files, workspace paths, and trash |
-| `../editor/lib/search/` | workspace content search and replace |
-| `../editor/lib/git/` | git status and change queries |
-| `../editor/lib/lsp/` | language-server clients for `gopls`, `ty`, and `jdtls` |
-| `../editor/lib/shellenv/` | user shell environment and workspace startup commands |
 | `pi/agent.go` | one pi child per conversation tag: RPC lifecycle and event routing |
 | `pi/rpc.go` | RPC child process client: framing, command/response correlation, events |
 | `pi/model.go` | conversation model: message/tool/thinking/compaction events → rows |
