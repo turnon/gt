@@ -1,10 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	layout "github.com/turnon/layout/lib"
 )
 
 // The sidebar's views.
@@ -45,6 +48,7 @@ var (
 		s.Width(s.Fill), s.Direction(s.Vertical), s.Gap(8),
 	)
 	settingsShellInput = s.Of(sheetInput, s.Width(s.Fill), s.MinHeight(0))
+	settingsDelete     = s.Of(s.TextColor(s.Palette.Danger))
 )
 
 // sidebar is the left rail outside the layout: the icons that switch the
@@ -122,6 +126,10 @@ func (a *app) settingsPage() {
 								promptField.Style(settingsShellInput)
 								promptField.OnChange(func() { a.setWorkspaceSystemPrompt(id, promptDraft.Peek()) })
 								promptField.OnSubmit(func() { a.setWorkspaceSystemPrompt(id, promptDraft.Peek()) })
+								ui.Row().Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Justify(s.Start)).Children(func() {
+									ui.Button("Delete").Style(settingsDelete).Tooltip("Delete workspace").
+										OnClick(func() { a.askDeleteWorkspace(id) })
+								})
 							})
 						})
 					})
@@ -219,4 +227,112 @@ func (a *app) saveSettingsFile() {
 		return
 	}
 	a.settingsErr = ""
+}
+
+// askDeleteWorkspace opens the confirmation for deleting a workspace from
+// gt. Deleting never removes files from the workspace folder.
+func (a *app) askDeleteWorkspace(id string) {
+	a.settingsDeleteID = id
+	a.settingsDeleteTitle.Set(fmt.Sprintf("Delete workspace %q?", workspaceLabel(id)))
+	a.settingsDeleteMessage.Set(id + "\nThe workspace is removed from gt, its tabs close, and its settings are deleted. Files in the folder are left alone.")
+	a.settingsDeleteOpen.Set(true)
+}
+
+// confirmDeleteWorkspace deletes the workspace the confirmation named.
+func (a *app) confirmDeleteWorkspace() {
+	id := a.settingsDeleteID
+	a.settingsDeleteID = ""
+	if id != "" {
+		a.deleteWorkspace(id)
+	}
+}
+
+func (a *app) deleteWorkspaceDialog() {
+	a.alertDialog(a.settingsDeleteOpen, a.settingsDeleteTitle, a.settingsDeleteMessage,
+		ui.AlertButton{Label: "Cancel"},
+		ui.AlertButton{Label: "Delete", Destructive: true, OnClick: a.confirmDeleteWorkspace},
+	)
+}
+
+// deleteWorkspace removes a workspace from the layout configuration and
+// settings, closes its tabs and the processes they own, and drops the open
+// files of its editor panes.
+func (a *app) deleteWorkspace(id string) {
+	tabs := append([]layout.Tab(nil), a.Tabs.Peek()...)
+	active := a.ActiveTab.Peek()
+	activeID := 0
+	if active >= 0 && active < len(tabs) {
+		activeID = tabs[active].ID
+	}
+	kept := make([]layout.Tab, 0, len(tabs))
+	var closed []int
+	for _, t := range tabs {
+		if t.Workspace == id {
+			closed = append(closed, t.ID)
+			if a.PendingSwap.Tab == t.ID {
+				a.PendingSwap = paneKey{}
+			}
+			if a.PendingCloseID == t.ID {
+				a.PendingCloseID = 0
+			}
+			if a.FocusedPane.Peek().Tab == t.ID {
+				a.FocusedPane.Set(paneKey{})
+			}
+			for k := range a.SplitSizes {
+				if k.Tab == t.ID {
+					delete(a.SplitSizes, k)
+				}
+			}
+			continue
+		}
+		kept = append(kept, t)
+	}
+	newActive := 0
+	if len(kept) > 0 {
+		newActive = active
+		for i, t := range kept {
+			if t.ID == activeID {
+				newActive = i
+				break
+			}
+		}
+		if newActive >= len(kept) {
+			newActive = len(kept) - 1
+		}
+		if newActive < 0 {
+			newActive = 0
+		}
+	}
+	if len(kept) != len(tabs) {
+		a.Tabs.Set(kept)
+		a.ActiveTab.Set(newActive)
+	}
+	for _, tabID := range closed {
+		a.closeTabProcesses(tabID)
+	}
+
+	list := append([]workspace(nil), a.Workspaces.Peek()...)
+	remaining := make([]workspace, 0, len(list))
+	for _, w := range list {
+		if w.ID != id {
+			remaining = append(remaining, w)
+		}
+	}
+	if len(remaining) != len(list) {
+		a.Workspaces.Set(remaining)
+		a.rebuildRoots(remaining)
+	}
+	a.syncEditors()
+	for k := range a.editorSplits {
+		if k.path == id {
+			delete(a.editorSplits, k)
+		}
+	}
+
+	a.settings.removeWorkspace(id)
+	delete(a.shellDrafts, id)
+	delete(a.systemPromptDrafts, id)
+	delete(a.settingsOpen, id)
+	a.saveSettingsFile()
+	a.PersistConfig()
 }

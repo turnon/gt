@@ -159,6 +159,18 @@ func (c *settingsConfig) setShell(id, shell string) {
 	}
 }
 
+// removeWorkspace deletes a workspace's entry, if it has one.
+func (c *settingsConfig) removeWorkspace(id string) {
+	id = backend.NormalizeWorkspacePath(id)
+	for i := range c.Workspaces {
+		if c.Workspaces[i].ID != id {
+			continue
+		}
+		c.Workspaces = append(c.Workspaces[:i], c.Workspaces[i+1:]...)
+		return
+	}
+}
+
 // setSystemPrompt sets a workspace's appended system prompt, removing the
 // workspace's entry when it and its shell commands are empty.
 func (c *settingsConfig) setSystemPrompt(id, prompt string) {

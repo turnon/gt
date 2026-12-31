@@ -242,7 +242,9 @@ a Windows server reports them as unsupported.
   icon and a gear icon. The folder shows the current layout view on the
   right; the gear shows the settings page, where each workspace's `shell`
   commands, one command per line, and `systemPrompt` can be edited and saved
-  to `~/.gt97/settings.json`.
+  to `~/.gt97/settings.json`. Each workspace also has a **Delete** button,
+  which asks for confirmation before removing the workspace from gt, closing
+  its tabs and deleting its settings; files in the folder stay untouched.
 - **Tabs.** The header lists the open tabs with a `×` to close one and a `+`
   to open another. A new tab's panel picks an existing workspace or creates
   one from a folder. Each tab shows its workspace's layout: `editor`,

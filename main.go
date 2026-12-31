@@ -189,6 +189,12 @@ type app struct {
 	nameOpen  *ui.Signal[bool]
 	nameDraft *ui.Signal[string]
 
+	// settingsDelete asks before removing a workspace from the settings page.
+	settingsDeleteOpen    *ui.Signal[bool]
+	settingsDeleteTitle   *ui.Signal[string]
+	settingsDeleteMessage *ui.Signal[string]
+	settingsDeleteID      string
+
 	// picker is the model/thinking chooser opened from the composer.
 	pickOpen  *ui.Signal[bool]
 	pickTitle *ui.Signal[string]
@@ -232,37 +238,40 @@ func newApp(cfg config) *app {
 	settingsFile := gtSettingsPath()
 	settings, settingsErr := loadSettings(settingsFile)
 	a := &app{
-		cfg:                cfg,
-		backend:            backend.Local{},
-		autoStart:          true,
-		md:                 markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
-		agents:             map[paneKey]*pi.Agent{},
-		convs:              map[paneKey]*conversation{},
-		retiring:           map[*pi.Agent]pi.SessionInfo{},
-		lists:              map[*pi.Agent]*ui.ListElement[int, int]{},
-		composers:          map[*pi.Agent]*ui.TextAreaElement{},
-		sidebarSection:     ui.NewSignal(sidebarFolder),
-		shellDrafts:        map[string]*ui.Signal[string]{},
-		systemPromptDrafts: map[string]*ui.Signal[string]{},
-		settingsOpen:       map[string]*ui.Signal[bool]{},
-		settingsFile:       settingsFile,
-		settings:           settings,
-		infoOpen:           ui.NewSignal(false),
-		infoTitle:          ui.NewSignal(""),
-		infoBody:           ui.NewSignal(""),
-		nameOpen:           ui.NewSignal(false),
-		nameDraft:          ui.NewSignal(""),
-		pickOpen:           ui.NewSignal(false),
-		pickTitle:          ui.NewSignal(""),
-		pickItems:          ui.NewSignalFunc[[]pi.PickItem](nil, nil),
-		sheets:             map[paneKey]*paneSheets{},
-		editorSplits:       map[editorKey]*ui.Signal[float32]{},
-		editorColumnWidths: map[paneKey]*ui.Signal[float32]{},
-		robotAgent:         ui.NewSignal[*pi.Agent](nil),
-		robotOpen:          ui.NewSignal(false),
-		robotSheets:        newPaneSheets(),
-		pending:            ui.NewSignal[*uiAsk](nil),
-		systemNotify:       showSystemNotification,
+		cfg:                   cfg,
+		backend:               backend.Local{},
+		autoStart:             true,
+		md:                    markdown.Options{Reveal: &markdown.Reveal{Unit: markdown.ByWord}},
+		agents:                map[paneKey]*pi.Agent{},
+		convs:                 map[paneKey]*conversation{},
+		retiring:              map[*pi.Agent]pi.SessionInfo{},
+		lists:                 map[*pi.Agent]*ui.ListElement[int, int]{},
+		composers:             map[*pi.Agent]*ui.TextAreaElement{},
+		sidebarSection:        ui.NewSignal(sidebarFolder),
+		shellDrafts:           map[string]*ui.Signal[string]{},
+		systemPromptDrafts:    map[string]*ui.Signal[string]{},
+		settingsOpen:          map[string]*ui.Signal[bool]{},
+		settingsFile:          settingsFile,
+		settings:              settings,
+		infoOpen:              ui.NewSignal(false),
+		infoTitle:             ui.NewSignal(""),
+		infoBody:              ui.NewSignal(""),
+		nameOpen:              ui.NewSignal(false),
+		nameDraft:             ui.NewSignal(""),
+		settingsDeleteOpen:    ui.NewSignal(false),
+		settingsDeleteTitle:   ui.NewSignal(""),
+		settingsDeleteMessage: ui.NewSignal(""),
+		pickOpen:              ui.NewSignal(false),
+		pickTitle:             ui.NewSignal(""),
+		pickItems:             ui.NewSignalFunc[[]pi.PickItem](nil, nil),
+		sheets:                map[paneKey]*paneSheets{},
+		editorSplits:          map[editorKey]*ui.Signal[float32]{},
+		editorColumnWidths:    map[paneKey]*ui.Signal[float32]{},
+		robotAgent:            ui.NewSignal[*pi.Agent](nil),
+		robotOpen:             ui.NewSignal(false),
+		robotSheets:           newPaneSheets(),
+		pending:               ui.NewSignal[*uiAsk](nil),
+		systemNotify:          showSystemNotification,
 	}
 	if settingsErr != nil {
 		a.settingsErr = settingsErr.Error()

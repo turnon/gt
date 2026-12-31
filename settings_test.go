@@ -499,3 +499,95 @@ func TestSettingsEditsMultipleCommands(t *testing.T) {
 		t.Fatalf("shell = %v, want two commands", got)
 	}
 }
+
+func TestSettingsDeletesWorkspaceAfterConfirmation(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	one, two := t.TempDir(), t.TempDir()
+	writeTestSettings(t, settingsConfig{Workspaces: []workspaceSettings{
+		{ID: one, Shell: "echo one", SystemPrompt: "one"},
+		{ID: two, Shell: "echo two"},
+	}})
+	a := newTestApp()
+	configPath := filepath.Join(t.TempDir(), "layout.json")
+	a.ConfigPath = configPath
+	a.setConfig(workspaceConfig{
+		Active: []string{one, two},
+		Workspaces: []workspace{
+			{ID: one, Layout: defaultLayout()},
+			{ID: two, Layout: defaultLayout()},
+		},
+	})
+
+	tt := ui.NewTester(a.view, 980, 760)
+	openSettingsWorkspace(t, tt, one)
+	settle(tt)
+	if r, ok := tt.Find("Delete"); ok {
+		row, _ := tt.Find(workspaceLabel(one))
+		if r.X > row.X+row.W/2 {
+			t.Fatalf("Delete button is not at the left: %+v", r)
+		}
+	}
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Delete workspace") || !tt.HasText("Files in the folder are left alone") {
+		t.Fatalf("no delete confirmation: %q", tt.Texts())
+	}
+	if workspaceByPath(a.Workspaces.Peek(), one) == nil {
+		t.Fatal("workspace deleted before confirmation")
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if workspaceByPath(a.Workspaces.Peek(), one) == nil {
+		t.Fatal("cancel deleted the workspace")
+	}
+
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Delete"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if workspaceByPath(a.Workspaces.Peek(), one) != nil {
+		t.Fatal("workspace stayed after confirmation")
+	}
+	if workspaceByPath(a.Workspaces.Peek(), two) == nil {
+		t.Fatal("deleting one workspace removed another")
+	}
+	if got := len(a.Tabs.Peek()); got != 1 || a.Tabs.Peek()[0].Workspace != two {
+		t.Fatalf("tabs after delete = %+v", a.Tabs.Peek())
+	}
+	if tt.HasText(workspaceLabel(one)) {
+		t.Fatalf("deleted workspace still shown: %q", tt.Texts())
+	}
+
+	settings, err := loadSettings(gtSettingsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.shell(one) != "" || settings.systemPrompt(one) != "" {
+		t.Fatalf("deleted workspace settings stayed: %+v", settings.Workspaces)
+	}
+	if settings.shell(two) != "echo two" {
+		t.Fatalf("other workspace settings changed: %+v", settings.Workspaces)
+	}
+	cfg, err := loadConfig(configPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if workspaceByPath(cfg.Workspaces, one) != nil {
+		t.Fatalf("deleted workspace saved in config: %+v", cfg.Workspaces)
+	}
+	if len(cfg.Workspaces) != 1 || cfg.Workspaces[0].ID != two {
+		t.Fatalf("saved workspaces = %+v", cfg.Workspaces)
+	}
+	if len(cfg.Active) != 1 || cfg.Active[0] != two {
+		t.Fatalf("saved tabs = %v", cfg.Active)
+	}
+}
