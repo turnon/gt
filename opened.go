@@ -237,11 +237,105 @@ func (a *app) openedConversationState(workspace, cell string) ([]string, string)
 	return sessions, active
 }
 
-// openedSessions lists the session ids open in one conversation pane, in
-// tag order.
-func (a *app) openedSessions(workspace, cell string) []string {
-	sessions, _ := a.openedConversationState(workspace, cell)
-	return sessions
+// terminalPaneFor finds the live terminal pane of a workspace cell, choosing
+// the active tab's pane when several tabs show the workspace.
+func (a *app) terminalPaneFor(workspace, cell string) *terminalPane {
+	var panes []*terminalPane
+	for _, p := range a.termPanes {
+		if p.path == workspace && p.key.Cell == cell {
+			panes = append(panes, p)
+		}
+	}
+	if len(panes) == 0 {
+		return nil
+	}
+	sort.Slice(panes, func(i, j int) bool { return panes[i].key.Tab < panes[j].key.Tab })
+	tabs := a.Tabs.Peek()
+	if i := a.ActiveTab.Peek(); i >= 0 && i < len(tabs) {
+		for _, p := range panes {
+			if p.key.Tab == tabs[i].ID {
+				return p
+			}
+		}
+	}
+	return panes[0]
+}
+
+// terminalPaneLive reports whether some terminal pane currently holds the
+// state of this layout pane.
+func (a *app) terminalPaneLive(workspace, cell string) bool {
+	return a.terminalPaneFor(workspace, cell) != nil
+}
+
+// openedTerminalState lists the working directories of one terminal pane's
+// tags, in tag order, the active tag's directory, and the active tag index.
+func (a *app) openedTerminalState(workspace, cell string) ([]string, string, int) {
+	p := a.terminalPaneFor(workspace, cell)
+	if p == nil {
+		return []string{}, "", 0
+	}
+	dirs := make([]string, 0, len(p.order))
+	active, activeIndex := "", 0
+	activeKey := p.Active.Peek()
+	for i, t := range p.order {
+		dir := t.dir.Peek()
+		dirs = append(dirs, dir)
+		if t.key == activeKey {
+			active = dir
+			activeIndex = i
+		}
+	}
+	return dirs, active, activeIndex
+}
+
+// restoredTerminalState reads the working directories and active tag index
+// opened.json saved for a terminal pane, falling back to one tag in fallback.
+func (a *app) restoredTerminalState(cell, fallback string) ([]string, int) {
+	entry, ok := a.openedEntries[cell]
+	if !ok {
+		return []string{fallback}, 0
+	}
+	var dirs []string
+	if len(entry.Fields["opened"]) > 0 {
+		if err := json.Unmarshal(entry.Fields["opened"], &dirs); err != nil {
+			dirs = nil
+		}
+	}
+	if len(dirs) == 0 {
+		return []string{fallback}, 0
+	}
+	for i, dir := range dirs {
+		if dir == "" {
+			dirs[i] = fallback
+		}
+	}
+	active := -1
+	if len(entry.Fields["activeIndex"]) > 0 {
+		var i int
+		if err := json.Unmarshal(entry.Fields["activeIndex"], &i); err == nil && i >= 0 && i < len(dirs) {
+			active = i
+		}
+	}
+	if active < 0 && len(entry.Fields["active"]) > 0 {
+		var dir string
+		if err := json.Unmarshal(entry.Fields["active"], &dir); err == nil {
+			for i, d := range dirs {
+				if d == dir {
+					active = i
+					break
+				}
+			}
+		} else {
+			var i int
+			if err := json.Unmarshal(entry.Fields["active"], &i); err == nil && i >= 0 && i < len(dirs) {
+				active = i
+			}
+		}
+	}
+	if active < 0 {
+		active = 0
+	}
+	return dirs, active
 }
 
 func mustRawJSON(v any) json.RawMessage {
@@ -366,6 +460,14 @@ func (a *app) restoreOpened() {
 			}
 			a.convAt(paneKey{Tab: tab.ID, Cell: node.ID})
 		}
+		// Terminal panes restore the working directories of their tags; their
+		// shells start fresh when the pane is shown.
+		for _, node := range layout.PanesOf(*ws.Layout, paneTerminal) {
+			if node.ID == "" {
+				continue
+			}
+			a.termPaneAt(paneKey{Tab: tab.ID, Cell: node.ID})
+		}
 	}
 }
 
@@ -434,8 +536,8 @@ func (a *app) restoreConversationSessions(c *conversation) {
 	c.RestoreSessions(infos, active)
 }
 
-// saveOpened keeps opened.json in step with the workspace layouts, editor
-// panes, and conversation panes, retaining any fields it does not own.
+// saveOpened keeps opened.json in step with the workspace layouts, editor,
+// conversation, and terminal panes, retaining any fields it does not own.
 func (a *app) saveOpened() {
 	if a.openedRestoring {
 		return
@@ -465,6 +567,7 @@ func (a *app) saveOpened() {
 		case paneEditor:
 			delete(fields, "files")
 			delete(fields, "sessions")
+			delete(fields, "activeIndex")
 			files, active := a.openedEditorState(pane.Workspace, pane.ID)
 			opened := make([]string, 0, len(files))
 			for _, f := range files {
@@ -477,6 +580,7 @@ func (a *app) saveOpened() {
 			}
 		case paneConversation:
 			delete(fields, "files")
+			delete(fields, "activeIndex")
 			if a.conversationPaneLive(pane.Workspace, pane.ID) {
 				sessions, active := a.openedConversationState(pane.Workspace, pane.ID)
 				fields["opened"] = mustRawJSON(sessions)
@@ -494,11 +598,37 @@ func (a *app) saveOpened() {
 				}
 			}
 			delete(fields, "sessions")
+		case paneTerminal:
+			delete(fields, "files")
+			delete(fields, "sessions")
+			if a.terminalPaneLive(pane.Workspace, pane.ID) {
+				dirs, active, activeIndex := a.openedTerminalState(pane.Workspace, pane.ID)
+				fields["opened"] = mustRawJSON(dirs)
+				fields["active"] = mustRawJSON(active)
+				delete(fields, "activeIndex")
+				same := 0
+				for _, dir := range dirs {
+					if dir == active {
+						same++
+					}
+				}
+				if same > 1 {
+					fields["activeIndex"] = mustRawJSON(activeIndex)
+				}
+			} else {
+				if len(fields["opened"]) == 0 {
+					fields["opened"] = mustRawJSON([]string{})
+				}
+				if len(fields["active"]) == 0 {
+					fields["active"] = mustRawJSON("")
+				}
+			}
 		default:
 			delete(fields, "files")
 			delete(fields, "sessions")
 			delete(fields, "opened")
 			delete(fields, "active")
+			delete(fields, "activeIndex")
 		}
 		var kept map[string]json.RawMessage
 		if len(fields) > 0 {

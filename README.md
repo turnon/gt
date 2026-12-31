@@ -109,9 +109,11 @@ started in when it is missing:
   a node; gt fills in unique UUID7 ids for nodes that lack one, and keeps them
   in the file. What is opened in each sub-window is saved in
   `~/.gt97/opened.json` under that node's id: an editor pane lists its open
-  files as `path:lineno` in `opened` and its active file in `active`, and a
+  files as `path:lineno` in `opened` and its active file in `active`, a
   conversation pane lists its open session ids in `opened` and its active
-  session in `active`. A split first makes a pane of type `new`, which lists the other
+  session in `active`, and a terminal pane lists its tags' working
+  directories in `opened` and its active tag's directory in `active`. A split
+  first makes a pane of type `new`, which lists the other
   types in its center; choosing one gives the pane that type. A newly created
   workspace starts as a single pane of type `new` for the same reason. Each
   tag in a `conversation` pane is a separate conversation with its own pi
@@ -307,8 +309,11 @@ a Windows server reports them as unsupported.
   (`$PWD`), with the whole path on hover and the active tag marked by the
   accent along its top, a `×` to close it, and a
   context menu offering **Close**, **Close Others**, **Close to the Right**,
-  and **Close All**. Its shells are hung up when their tag, the pane, its tab,
-  or the window closes. Click a pane to type in it; `⌘K`
+  and **Close All**. Its tags and their working directories are remembered
+  across restarts, starting fresh shells in those directories; a directory
+  that no longer exists falls back to the workspace folder. Its shells
+  are hung up when their tag, the pane, its tab, or the window closes. Click
+  a pane to type in it; `⌘K`
   clears it, and the shell's own prompt is the composer's, not gt's. The
   terminal draws with `monospace` at 12 DIPs and takes the window's light or
   dark appearance. The plugin loads libghostty-vt at run time: `mygo dev` and
@@ -426,6 +431,11 @@ prompt templates are handled by pi itself.
   written back when a tab is selected, opened or closed, a workspace is added,
   or a pane is split or closed, so the active workspace, the tree and its node
   ids survive the next launch.
+- **Terminal tags**: A terminal pane's tags, their working directories, and
+  the active tag are saved in `~/.gt97/opened.json` and restored at startup.
+  Each restored tag starts a fresh shell in its remembered directory, or in
+  the workspace folder when that directory is gone; the shells themselves do
+  not survive the restart.
 
 ## Layout
 
@@ -440,7 +450,7 @@ prompt templates are handled by pi itself.
 | `extension.go` | extension dialogs and their queue |
 | `terminal.go` | terminal pane view, tags, and shell lifecycle |
 | `editorlib.go` | adapters from gt's layout and backend to the editor library |
-| `opened.go` | `~/.gt97/opened.json`: editors from the editor library and conversation tags per node |
+| `opened.go` | `~/.gt97/opened.json`: editor files, conversation sessions, and terminal tag directories per node |
 | `remoteeditor.go` | adapts the remote client to the editor library's watch and LSP interfaces |
 | `notify.go` | system notifications when a conversation run settles |
 | `settings.go`, `settingsconfig.go` | sidebar settings page and `~/.gt97/settings.json` |

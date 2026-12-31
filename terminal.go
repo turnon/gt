@@ -111,8 +111,8 @@ func (a *app) termPaneAt(key paneKey) *terminalPane {
 		a.termPanes = map[paneKey]*terminalPane{}
 	}
 	// A pane asks for its terminal while its body runs, where signals may
-	// only be read: the first tag and the initial signal values are set
-	// here rather than through addTag, which activates and bumps.
+	// only be read: the tags and the initial signal values are set here
+	// rather than through addTag, which activates and bumps.
 	p := &terminalPane{
 		app:     a,
 		key:     key,
@@ -122,15 +122,18 @@ func (a *app) termPaneAt(key paneKey) *terminalPane {
 		Scroll:  ui.NewScrollState(),
 		reveal:  newTagActivation(),
 	}
-	p.seq = 1
-	t := &terminalTag{
-		key:    fmt.Sprintf("tag-%d", p.seq),
-		dir:    ui.NewSignal(p.path),
-		status: ui.NewSignal(terminal.ShellStatus{}),
+	dirs, active := a.restoredTerminalState(key.Cell, p.path)
+	for i, dir := range dirs {
+		t := &terminalTag{
+			key:    fmt.Sprintf("tag-%d", i+1),
+			dir:    ui.NewSignal(dir),
+			status: ui.NewSignal(terminal.ShellStatus{}),
+		}
+		p.order = append(p.order, t)
+		p.tags[t.key] = t
 	}
-	p.Active = ui.NewSignal(t.key)
-	p.order = append(p.order, t)
-	p.tags[t.key] = t
+	p.seq = len(p.order)
+	p.Active = ui.NewSignal(p.order[active].key)
 	a.termPanes[key] = p
 	return p
 }
@@ -160,6 +163,7 @@ func (p *terminalPane) bump() {
 // shows it.
 func (p *terminalPane) NewTag() {
 	p.addTag(true)
+	p.app.saveOpened()
 }
 
 // tagByKey finds a tag of the pane.
@@ -218,6 +222,7 @@ func (p *terminalPane) ActivateTag(key string) {
 		return
 	}
 	p.activate(key)
+	p.app.saveOpened()
 }
 
 func (p *terminalPane) activate(key string) {
@@ -236,12 +241,16 @@ func (p *terminalPane) setDir(t *terminalTag, dir string) {
 		return
 	}
 	if p.app.c == nil {
-		t.dir.Set(dir)
+		if t.dir.Peek() != dir {
+			t.dir.Set(dir)
+			p.app.saveOpened()
+		}
 		return
 	}
 	p.app.post(func() {
-		if p.app.termPanes[p.key] == p && p.tags[t.key] == t {
+		if p.app.termPanes[p.key] == p && p.tags[t.key] == t && t.dir.Peek() != dir {
 			t.dir.Set(dir)
+			p.app.saveOpened()
 		}
 	})
 }
@@ -261,8 +270,8 @@ func (p *terminalPane) setStatus(t *terminalTag, status terminal.ShellStatus) {
 }
 
 // ensureTerminal returns the terminal of one tag, starting its shell in the
-// pane's folder on first use. A tag whose shell could not start returns why,
-// kept so that the failure is not tried again on every frame.
+// tag's directory on first use. A tag whose shell could not start returns
+// why, kept so that the failure is not tried again on every frame.
 func (p *terminalPane) ensureTerminal(t *terminalTag) (*terminal.Terminal, string) {
 	if t.term != nil {
 		return t.term, ""
@@ -272,7 +281,19 @@ func (p *terminalPane) ensureTerminal(t *terminalTag) (*terminal.Terminal, strin
 	}
 	p.app.termSink = func(dir string) { p.setDir(t, dir) }
 	p.app.termStatusSink = func(status terminal.ShellStatus) { p.setStatus(t, status) }
-	term, err := p.app.newTerminal(p.path)
+	dir := t.dir.Peek()
+	if dir == "" {
+		dir = p.path
+	}
+	if dir != p.path {
+		if st, err := p.app.backend.Stat(dir); err != nil || !st.Dir {
+			// The directory a restored tag remembered is gone: start the
+			// fresh shell in the pane's workspace folder instead.
+			dir = p.path
+			p.setDir(t, dir)
+		}
+	}
+	term, err := p.app.newTerminal(dir)
 	p.app.termSink = nil
 	p.app.termStatusSink = nil
 	if err != nil {
@@ -389,6 +410,7 @@ func (p *terminalPane) CloseAllTags() {
 // Closing the active tag activates a neighbor, or a fresh tag when none
 // remains.
 func (p *terminalPane) closeTags(remove func(key string) bool) {
+	defer p.app.saveOpened()
 	first := -1
 	kept := make([]*terminalTag, 0, len(p.order))
 	var removed []*terminalTag

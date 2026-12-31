@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -267,5 +268,184 @@ func TestOpenedRestoresConversationSessions(t *testing.T) {
 	}
 	if active != "sess-1" {
 		t.Fatalf("saved active after restore = %q, want sess-1", active)
+	}
+}
+
+func TestOpenedSavesTerminalTags(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	paneID := "0190f5c2-7d4a-7b31-8a2f-6b1d2e3f4a5b"
+	a := newTestApp()
+	a.setConfig(workspaceConfig{
+		Active: []string{dir},
+		Workspaces: []workspace{{ID: dir, Layout: &layoutNode{
+			ID: paneID, Type: paneTerminal,
+		}}},
+	})
+	tabID := a.Tabs.Peek()[0].ID
+	p := a.termPanes[paneKey{Tab: tabID, Cell: paneID}]
+	if p == nil {
+		t.Fatal("terminal pane was not prepared")
+	}
+	p.NewTag()
+	first, second := p.order[0], p.order[1]
+	p.setDir(first, "/tmp/first")
+	p.setDir(second, "/tmp/second")
+	p.ActivateTag(first.key)
+
+	entry := openedEntryAt(t, paneID)
+	var opened []string
+	if err := json.Unmarshal(entry.Fields["opened"], &opened); err != nil {
+		t.Fatalf("opened = %s: %v", entry.Fields["opened"], err)
+	}
+	if want := []string{"/tmp/first", "/tmp/second"}; !slices.Equal(opened, want) {
+		t.Fatalf("opened = %v, want %v", opened, want)
+	}
+	var active string
+	if err := json.Unmarshal(entry.Fields["active"], &active); err != nil {
+		t.Fatal(err)
+	}
+	if active != "/tmp/first" {
+		t.Fatalf("active = %q, want /tmp/first", active)
+	}
+
+	p.CloseTag(first.key)
+	entry = openedEntryAt(t, paneID)
+	if err := json.Unmarshal(entry.Fields["opened"], &opened); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/tmp/second"}; !slices.Equal(opened, want) {
+		t.Fatalf("opened after close = %v, want %v", opened, want)
+	}
+	if err := json.Unmarshal(entry.Fields["active"], &active); err != nil {
+		t.Fatal(err)
+	}
+	if active != "/tmp/second" {
+		t.Fatalf("active after close = %q, want /tmp/second", active)
+	}
+}
+
+func TestOpenedRestoresTerminalTags(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	paneID := "0190f5c2-7d4a-7b31-8a2f-6b1d2e3f4a5b"
+	firstDir := filepath.Join(t.TempDir(), "first")
+	secondDir := filepath.Join(t.TempDir(), "second")
+	if err := os.MkdirAll(firstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(secondDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeOpened(gtOpenedPath(), openedConfig{List: []openedEntry{{
+		ID: paneID,
+		Fields: map[string]json.RawMessage{
+			"opened": mustRawJSON([]string{firstDir, secondDir}),
+			"active": mustRawJSON(secondDir),
+		},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newTestApp()
+	var started []string
+	a.newTerminal = func(dir string) (*terminal.Terminal, error) {
+		started = append(started, dir)
+		return nil, errNoTerminalTest
+	}
+	a.setConfig(workspaceConfig{
+		Active: []string{dir},
+		Workspaces: []workspace{{ID: dir, Layout: &layoutNode{
+			ID: paneID, Type: paneTerminal,
+		}}},
+	})
+	tabID := a.Tabs.Peek()[0].ID
+	p := a.termPanes[paneKey{Tab: tabID, Cell: paneID}]
+	if p == nil {
+		t.Fatal("terminal pane was not restored")
+	}
+	if got := len(p.order); got != 2 {
+		t.Fatalf("restored terminal tags = %d, want 2", got)
+	}
+	if got := []string{p.TagDir(p.order[0].key), p.TagDir(p.order[1].key)}; !slices.Equal(got, []string{firstDir, secondDir}) {
+		t.Fatalf("restored directories = %v", got)
+	}
+	if got := p.Active.Peek(); got != p.order[1].key {
+		t.Fatalf("restored active tag = %q, want %q", got, p.order[1].key)
+	}
+
+	tt := ui.NewTester(a.view, 640, 400)
+	tt.Frame()
+	if len(started) != 1 || started[0] != secondDir {
+		t.Fatalf("active tag started %q, want %q", started, secondDir)
+	}
+	p.ActivateTag(p.order[0].key)
+	tt.Frame()
+	if len(started) != 2 || started[1] != firstDir {
+		t.Fatalf("first tag started %q, want a shell in %q", started, firstDir)
+	}
+
+	entry := openedEntryAt(t, paneID)
+	var opened []string
+	if err := json.Unmarshal(entry.Fields["opened"], &opened); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{firstDir, secondDir}; !slices.Equal(opened, want) {
+		t.Fatalf("saved opened after restore = %v, want %v", opened, want)
+	}
+	var active string
+	if err := json.Unmarshal(entry.Fields["active"], &active); err != nil {
+		t.Fatal(err)
+	}
+	if active != firstDir {
+		t.Fatalf("saved active after restore = %q, want %q", active, firstDir)
+	}
+}
+
+func TestOpenedRestoresDeletedTerminalDirInWorkspace(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.MkdirAll(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	paneID := "0190f5c2-7d4a-7b31-8a2f-6b1d2e3f4a5b"
+	if err := writeOpened(gtOpenedPath(), openedConfig{List: []openedEntry{{
+		ID: paneID,
+		Fields: map[string]json.RawMessage{
+			"opened": mustRawJSON([]string{gone}),
+			"active": mustRawJSON(gone),
+		},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newTestApp()
+	var started []string
+	a.newTerminal = func(dir string) (*terminal.Terminal, error) {
+		started = append(started, dir)
+		return nil, errNoTerminalTest
+	}
+	a.setConfig(workspaceConfig{
+		Active: []string{dir},
+		Workspaces: []workspace{{ID: dir, Layout: &layoutNode{
+			ID: paneID, Type: paneTerminal,
+		}}},
+	})
+	tabID := a.Tabs.Peek()[0].ID
+	p := a.termPanes[paneKey{Tab: tabID, Cell: paneID}]
+	tt := ui.NewTester(a.view, 640, 400)
+	tt.Frame()
+	if len(started) != 1 || started[0] != dir {
+		t.Fatalf("deleted remembered dir started %q, want workspace %q", started, dir)
+	}
+	if got := p.TagDir(p.order[0].key); got != dir {
+		t.Fatalf("tag directory after fallback = %q, want %q", got, dir)
 	}
 }
