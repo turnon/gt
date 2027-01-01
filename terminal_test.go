@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -340,5 +341,148 @@ func TestTerminalTagShowsShellIdleState(t *testing.T) {
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once at %v", u)
+	}
+}
+
+// terminalHistoryApp sets up a terminal window with one pane whose shells
+// run /bin/cat, so tests can feed history without a shell prompt.
+func terminalHistoryApp(home, dir, paneID string) *app {
+	a := newTestApp()
+	a.newTerminal = func(dir string) (*terminal.Terminal, error) {
+		sink, statusSink := a.termSink, a.termStatusSink
+		return terminal.New(terminal.Options{
+			Command:       []string{"/bin/cat"},
+			Dir:           dir,
+			OnDirChange:   sink,
+			OnShellStatus: statusSink,
+		})
+	}
+	a.setConfig(workspaceConfig{
+		Active: []string{dir},
+		Workspaces: []workspace{{ID: dir, Layout: &layoutNode{
+			ID: paneID, Type: paneTerminal,
+		}}},
+	})
+	return a
+}
+
+// Each terminal tag's history is kept across restarts and comes back in its
+// own tag, above the fresh shell.
+func TestTerminalTagHistoryRestoredAcrossRestart(t *testing.T) {
+	if err := terminal.Load(); err != nil {
+		t.Skipf("libghostty-vt: %v", err)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	paneID := "0190f5c2-7d4a-7b31-8a2f-6b1d2e3f4a5b"
+
+	a := terminalHistoryApp(home, dir, paneID)
+	tt := ui.NewTester(a.view, 640, 400)
+	tt.Frame()
+	key := paneKey{Tab: a.Tabs.Peek()[0].ID, Cell: paneID}
+	p := a.termPanes[key]
+	if p == nil || len(p.order) != 1 {
+		t.Fatalf("terminal pane = %+v", p)
+	}
+	first := p.order[0]
+	if first.term == nil {
+		t.Fatalf("the pane started no shell: %v", a.termErrs)
+	}
+	first.term.Feed([]byte("first-tag-history\r\n"))
+	p.NewTag()
+	tt.Frame()
+	second := p.order[1]
+	if second.term == nil {
+		t.Fatalf("the second tag started no shell: %v", a.termErrs)
+	}
+	second.term.Feed([]byte("second-tag-history\r\n"))
+	a.saveOpened()
+	for _, tag := range []*terminalTag{first, second} {
+		if path := terminalHistoryPath(paneID, tag.historyID); path == "" {
+			t.Fatal("tag has no history path")
+		} else if data, err := os.ReadFile(path); err != nil || len(data) == 0 {
+			t.Fatalf("history file %q = %q, err %v", path, data, err)
+		}
+	}
+	stopTestTerminals(t, a)
+
+	b := terminalHistoryApp(home, dir, paneID)
+	ttb := ui.NewTester(b.view, 640, 400)
+	ttb.Frame()
+	defer stopTestTerminals(t, b)
+	pb := b.termPanes[paneKey{Tab: b.Tabs.Peek()[0].ID, Cell: paneID}]
+	if pb == nil || len(pb.order) != 2 {
+		t.Fatalf("restored terminal pane = %+v", pb)
+	}
+	// The pane shows the tag that was active, and starts a tag's shell when
+	// it is shown.
+	if got := pb.order[1].term; got == nil {
+		t.Fatalf("restored second tag started no shell: %v", b.termErrs)
+	} else if text := got.Text(); !strings.Contains(text, "second-tag-history") || strings.Contains(text, "first-tag-history") {
+		t.Fatalf("restored second tag history = %q", text)
+	}
+	pb.ActivateTag(pb.order[0].key)
+	ttb.Frame()
+	if got := pb.order[0].term; got == nil {
+		t.Fatalf("restored first tag started no shell: %v", b.termErrs)
+	} else if text := got.Text(); !strings.Contains(text, "first-tag-history") || strings.Contains(text, "second-tag-history") {
+		t.Fatalf("restored first tag history = %q", text)
+	}
+}
+
+// Closing a terminal tag deletes its saved history, while the tags that
+// remain keep theirs across the restart.
+func TestClosingTerminalTagDeletesItsHistory(t *testing.T) {
+	if err := terminal.Load(); err != nil {
+		t.Skipf("libghostty-vt: %v", err)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	paneID := "0190f5c2-7d4a-7b31-8a2f-6b1d2e3f4a5b"
+
+	a := terminalHistoryApp(home, dir, paneID)
+	tt := ui.NewTester(a.view, 640, 400)
+	tt.Frame()
+	key := paneKey{Tab: a.Tabs.Peek()[0].ID, Cell: paneID}
+	p := a.termPanes[key]
+	first := p.order[0]
+	firstTerm := first.term
+	first.term.Feed([]byte("closed-tag-history\r\n"))
+	p.NewTag()
+	tt.Frame()
+	second := p.order[1]
+	second.term.Feed([]byte("kept-tag-history\r\n"))
+	a.saveOpened()
+
+	firstPath := terminalHistoryPath(paneID, first.historyID)
+	if _, err := os.Stat(firstPath); err != nil {
+		t.Fatalf("first tag's history was not saved: %v", err)
+	}
+	p.CloseTag(first.key)
+	tt.Frame()
+	if _, err := os.Stat(firstPath); !os.IsNotExist(err) {
+		t.Fatalf("closing the tag left its history file: %v", err)
+	}
+	select {
+	case <-firstTerm.Done():
+	case <-time.After(10 * time.Second):
+		t.Error("closing the tag left its shell running")
+	}
+	stopTestTerminals(t, a)
+
+	b := terminalHistoryApp(home, dir, paneID)
+	ttb := ui.NewTester(b.view, 640, 400)
+	ttb.Frame()
+	defer stopTestTerminals(t, b)
+	pb := b.termPanes[paneKey{Tab: b.Tabs.Peek()[0].ID, Cell: paneID}]
+	if pb == nil || len(pb.order) != 1 {
+		t.Fatalf("restored terminal pane = %+v", pb)
+	}
+	if got := pb.order[0].term; got == nil {
+		t.Fatalf("restored tag started no shell: %v", b.termErrs)
+	} else if text := got.Text(); !strings.Contains(text, "kept-tag-history") || strings.Contains(text, "closed-tag-history") {
+		t.Fatalf("restored history = %q", text)
 	}
 }

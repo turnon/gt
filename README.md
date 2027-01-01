@@ -309,9 +309,11 @@ a Windows server reports them as unsupported.
   (`$PWD`), with the whole path on hover and the active tag marked by the
   accent along its top, a `×` to close it, and a
   context menu offering **Close**, **Close Others**, **Close to the Right**,
-  and **Close All**. Its tags and their working directories are remembered
-  across restarts, starting fresh shells in those directories; a directory
-  that no longer exists falls back to the workspace folder. Its shells
+  and **Close All**. Its tags, their working directories, and their
+  scrollback are remembered across restarts: a fresh shell starts in the
+  tag's directory under the history its tag showed before, and a directory
+  that no longer exists falls back to the workspace folder. Closing a tag
+  deletes its saved history. Its shells
   are hung up when their tag, the pane, its tab, or the window closes. Click
   a pane to type in it; `⌘K`
   clears it, and the shell's own prompt is the composer's, not gt's. The

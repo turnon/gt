@@ -675,9 +675,11 @@ func (a *app) onPaneClosed(key paneKey, workspace string) {
 		}
 		a.stopAgent(k)
 	}
-	a.stopTerminals(func(k paneKey) bool {
+	sel := func(k paneKey) bool {
 		return k.Cell == key.Cell && a.PaneWorkspace(k) == workspace
-	})
+	}
+	a.deleteTerminalHistories(sel)
+	a.stopTerminals(sel)
 	delete(a.editorSplits, a.editorKeyAt(key))
 	delete(a.editorColumnWidths, key)
 	a.lib.ClosePane(lib.PaneKey{Tab: key.Tab, Cell: key.Cell}, workspace)
@@ -750,7 +752,9 @@ func (a *app) closeTabProcesses(id int) {
 		}
 		a.stopAgent(k)
 	}
-	a.stopTerminals(func(k paneKey) bool { return k.Tab == id })
+	sel := func(k paneKey) bool { return k.Tab == id }
+	a.deleteTerminalHistories(sel)
+	a.stopTerminals(sel)
 	for k := range a.editorColumnWidths {
 		if k.Tab == id {
 			delete(a.editorColumnWidths, k)

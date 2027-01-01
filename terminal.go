@@ -46,9 +46,11 @@ type terminalPane struct {
 
 // terminalTag is one tag in a terminal pane's header and the shell it runs.
 type terminalTag struct {
-	key  string
-	term *terminal.Terminal
-	err  string
+	key string
+	// historyID names the tag's saved scrollback across restarts.
+	historyID string
+	term      *terminal.Terminal
+	err       string
 	// dir is the working directory the tag shows, from the workspace folder
 	// until the shell reports a change (OSC 7).
 	dir *ui.Signal[string]
@@ -122,12 +124,20 @@ func (a *app) termPaneAt(key paneKey) *terminalPane {
 		Scroll:  ui.NewScrollState(),
 		reveal:  newTagActivation(),
 	}
-	dirs, active := a.restoredTerminalState(key.Cell, p.path)
+	dirs, ids, active := a.restoredTerminalState(key.Cell, p.path)
 	for i, dir := range dirs {
+		id := ""
+		if i < len(ids) {
+			id = ids[i]
+		}
+		if id == "" {
+			id = newTerminalTagID()
+		}
 		t := &terminalTag{
-			key:    fmt.Sprintf("tag-%d", i+1),
-			dir:    ui.NewSignal(dir),
-			status: ui.NewSignal(terminal.ShellStatus{}),
+			key:       fmt.Sprintf("tag-%d", i+1),
+			historyID: id,
+			dir:       ui.NewSignal(dir),
+			status:    ui.NewSignal(terminal.ShellStatus{}),
 		}
 		p.order = append(p.order, t)
 		p.tags[t.key] = t
@@ -142,9 +152,10 @@ func (a *app) termPaneAt(key paneKey) *terminalPane {
 func (p *terminalPane) addTag(activate bool) *terminalTag {
 	p.seq++
 	t := &terminalTag{
-		key:    fmt.Sprintf("tag-%d", p.seq),
-		dir:    ui.NewSignal(p.path),
-		status: ui.NewSignal(terminal.ShellStatus{}),
+		key:       fmt.Sprintf("tag-%d", p.seq),
+		historyID: newTerminalTagID(),
+		dir:       ui.NewSignal(p.path),
+		status:    ui.NewSignal(terminal.ShellStatus{}),
 	}
 	p.order = append(p.order, t)
 	p.tags[t.key] = t
@@ -299,6 +310,9 @@ func (p *terminalPane) ensureTerminal(t *terminalTag) (*terminal.Terminal, strin
 	if err != nil {
 		t.err = err.Error()
 	} else {
+		if history := loadTerminalHistory(p.key.Cell, t.historyID); len(history) > 0 {
+			term.Feed(history)
+		}
 		t.term = term
 	}
 	p.app.syncActiveTerminal(p)
@@ -434,6 +448,9 @@ func (p *terminalPane) closeTags(remove func(key string) bool) {
 			activeRemoved = true
 		}
 		delete(p.tags, t.key)
+		if t.historyID != "" {
+			deleteTerminalHistory(p.key.Cell, t.historyID)
+		}
 		p.app.stopTerminalTag(t)
 	}
 	p.order = kept

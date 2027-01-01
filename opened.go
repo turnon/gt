@@ -269,31 +269,34 @@ func (a *app) terminalPaneLive(workspace, cell string) bool {
 
 // openedTerminalState lists the working directories of one terminal pane's
 // tags, in tag order, the active tag's directory, and the active tag index.
-func (a *app) openedTerminalState(workspace, cell string) ([]string, string, int) {
+func (a *app) openedTerminalState(workspace, cell string) ([]string, []string, string, int) {
 	p := a.terminalPaneFor(workspace, cell)
 	if p == nil {
-		return []string{}, "", 0
+		return []string{}, []string{}, "", 0
 	}
 	dirs := make([]string, 0, len(p.order))
+	ids := make([]string, 0, len(p.order))
 	active, activeIndex := "", 0
 	activeKey := p.Active.Peek()
-	for i, t := range p.order {
+	for _, t := range p.order {
 		dir := t.dir.Peek()
 		dirs = append(dirs, dir)
+		ids = append(ids, t.historyID)
 		if t.key == activeKey {
 			active = dir
-			activeIndex = i
+			activeIndex = len(dirs) - 1
 		}
 	}
-	return dirs, active, activeIndex
+	return dirs, ids, active, activeIndex
 }
 
-// restoredTerminalState reads the working directories and active tag index
-// opened.json saved for a terminal pane, falling back to one tag in fallback.
-func (a *app) restoredTerminalState(cell, fallback string) ([]string, int) {
+// restoredTerminalState reads the working directories, history ids and
+// active tag index opened.json saved for a terminal pane, falling back to one
+// tag in fallback.
+func (a *app) restoredTerminalState(cell, fallback string) ([]string, []string, int) {
 	entry, ok := a.openedEntries[cell]
 	if !ok {
-		return []string{fallback}, 0
+		return []string{fallback}, []string{newTerminalTagID()}, 0
 	}
 	var dirs []string
 	if len(entry.Fields["opened"]) > 0 {
@@ -302,12 +305,31 @@ func (a *app) restoredTerminalState(cell, fallback string) ([]string, int) {
 		}
 	}
 	if len(dirs) == 0 {
-		return []string{fallback}, 0
+		return []string{fallback}, []string{newTerminalTagID()}, 0
 	}
 	for i, dir := range dirs {
 		if dir == "" {
 			dirs[i] = fallback
 		}
+	}
+	var ids []string
+	if len(entry.Fields["tagIDs"]) > 0 {
+		if err := json.Unmarshal(entry.Fields["tagIDs"], &ids); err != nil {
+			ids = nil
+		}
+	}
+	if len(ids) != len(dirs) {
+		next := make([]string, len(dirs))
+		copy(next, ids)
+		ids = next
+	}
+	seen := make(map[string]bool, len(ids))
+	for i, id := range ids {
+		if id == "" || seen[id] {
+			id = newTerminalTagID()
+			ids[i] = id
+		}
+		seen[id] = true
 	}
 	active := -1
 	if len(entry.Fields["activeIndex"]) > 0 {
@@ -335,7 +357,7 @@ func (a *app) restoredTerminalState(cell, fallback string) ([]string, int) {
 	if active < 0 {
 		active = 0
 	}
-	return dirs, active
+	return dirs, ids, active
 }
 
 func mustRawJSON(v any) json.RawMessage {
@@ -538,10 +560,13 @@ func (a *app) restoreConversationSessions(c *conversation) {
 
 // saveOpened keeps opened.json in step with the workspace layouts, editor,
 // conversation, and terminal panes, retaining any fields it does not own.
+// It saves each terminal tag's history first, so the tags it records keep
+// theirs across restarts.
 func (a *app) saveOpened() {
 	if a.openedRestoring {
 		return
 	}
+	a.saveTerminalHistories()
 	path := gtOpenedPath()
 	if path == "" {
 		return
@@ -602,8 +627,9 @@ func (a *app) saveOpened() {
 			delete(fields, "files")
 			delete(fields, "sessions")
 			if a.terminalPaneLive(pane.Workspace, pane.ID) {
-				dirs, active, activeIndex := a.openedTerminalState(pane.Workspace, pane.ID)
+				dirs, ids, active, activeIndex := a.openedTerminalState(pane.Workspace, pane.ID)
 				fields["opened"] = mustRawJSON(dirs)
+				fields["tagIDs"] = mustRawJSON(ids)
 				fields["active"] = mustRawJSON(active)
 				delete(fields, "activeIndex")
 				same := 0
@@ -618,6 +644,7 @@ func (a *app) saveOpened() {
 			} else {
 				if len(fields["opened"]) == 0 {
 					fields["opened"] = mustRawJSON([]string{})
+					delete(fields, "tagIDs")
 				}
 				if len(fields["active"]) == 0 {
 					fields["active"] = mustRawJSON("")
